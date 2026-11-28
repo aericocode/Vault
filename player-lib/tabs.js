@@ -12,7 +12,13 @@
 
 let currentTab = 'library';
 
+/**
+ * Show a tab. A tab the user hid (player-lib/tab-visibility.js) is not
+ * opened: Vault stays where it is and says how to show it. Returns false
+ * then, so a caller with more to do there can stop.
+ */
 function switchTab(tab) {
+  if (typeof vaultTabBlocked === 'function' && vaultTabBlocked(tab)) return false;
   if (tab === currentTab) {
     if (tab === 'editor' && typeof renderEditor === 'function') renderEditor();
     if (tab === 'games' && typeof renderGames === 'function') renderGames();
@@ -66,12 +72,15 @@ function switchTab(tab) {
   if (typeof railSync === 'function') railSync();
   if (typeof renderSelectionBar === 'function') renderSelectionBar();
   try { localStorage.setItem('viewer_tab', tab); } catch {}
+  return true;
 }
 
 /** Restore last tab on boot (library stays the default landing view). */
 document.addEventListener('DOMContentLoaded', () => {
   let saved = null;
   try { saved = localStorage.getItem('viewer_tab'); } catch {}
-  if (saved === 'collections' || saved === 'faces') switchTab(saved);
+  // A tab hidden since is not restored (and not reported): Library it is.
+  const hidden = typeof vaultTabHidden === 'function' && vaultTabHidden(saved);
+  if ((saved === 'collections' || saved === 'faces') && !hidden) switchTab(saved);
   // Editor is not restored — it needs a mix/queue context to be useful
 });

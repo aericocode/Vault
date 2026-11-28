@@ -1,0 +1,123 @@
+/* ==========================================
+   TAB VISIBILITY - hidden header tabs, the ... button and its menu
+   (player-lib/tab-visibility.js), and the Tabs card in Settings.
+
+   <html data-hidden-tabs="games wall"> is set before the first paint, so a
+   hidden tab never flashes. The same attribute hides the buttons elsewhere
+   that lead to a hidden tab, live, without redrawing what is open.
+   ========================================== */
+
+/* ── Hidden tabs ─────────────────────────────────────────────────────── */
+
+.app-tab[hidden],
+html[data-hidden-tabs~="collections"] .app-tab[data-tab="collections"],
+html[data-hidden-tabs~="faces"] .app-tab[data-tab="faces"],
+html[data-hidden-tabs~="editor"] .app-tab[data-tab="editor"],
+html[data-hidden-tabs~="games"] .app-tab[data-tab="games"],
+html[data-hidden-tabs~="wall"] .app-tab[data-tab="wall"] { display: none; }
+
+/* Buttons that lead to a hidden tab go too. The places that draw them leave
+   them out as well; these rules cover what was already on screen. */
+html[data-hidden-tabs~="games"] .games-section,
+html[data-hidden-tabs~="editor"] .detail-mix-btn,
+html[data-hidden-tabs~="editor"] [data-qa="editor"],
+html[data-hidden-tabs~="editor"] [data-qa-item="editor"],
+html[data-hidden-tabs~="editor"] #settingsOpenSeedpacks,
+html[data-hidden-tabs~="faces"] .fsq-open,
+html[data-hidden-tabs~="faces"] [data-faces-open] { display: none !important; }
+/* A file's studio still shows, as plain text: its page is in Faces. */
+html[data-hidden-tabs~="faces"] .st-detail .st-detail-link,
+html[data-hidden-tabs~="faces"] .st-detail .st-detail-link span {
+  color: inherit;
+  cursor: default;
+  text-decoration: none;
+  pointer-events: none;
+}
+
+/* ── The ... button at the end of the tabs ───────────────────────────── */
+
+.app-tabs-more-wrap { position: relative; display: flex; }
+.app-tabs-more {
+  background: none;
+  border: none;
+  border-radius: 7px;
+  padding: 0.4rem 0.45rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  transition: background 0.15s, color 0.15s;
+}
+.header.tabs-tight .app-tabs-more { padding-left: 0.35rem; padding-right: 0.35rem; }
+.app-tabs-more svg { width: 15px; height: 15px; fill: currentColor; }
+.app-tabs-more:hover,
+.app-tabs-more[aria-expanded="true"] { background: var(--bg-hover); color: var(--text-primary); }
+.app-tabs-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* ── Its menu ───────────────────────────────────────────────────────── */
+
+/* In <body>, fixed where it opened (player-lib/tab-visibility.js place()):
+   over the top bar (100), the preview pane and the filter rail (150), under
+   modals and the player. */
+.app-tabs-menu {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 190;
+  min-width: 220px;
+  max-width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+.app-tabs-menu[hidden] { display: none; }
+
+.app-tabs-menu-h {
+  padding: 6px 10px 4px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.app-tabs-menu-item {
+  display: grid;
+  grid-template-columns: 18px 20px 1fr auto;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 0.45rem 0.6rem;
+  background: none;
+  border: none;
+  border-radius: 7px;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.app-tabs-menu-item.is-plain { grid-template-columns: 18px 1fr; }
+.app-tabs-menu-item:hover,
+.app-tabs-menu-item:focus-visible { background: var(--bg-hover); outline: none; }
+.app-tabs-menu-item:disabled { cursor: default; opacity: 0.55; }
+.app-tabs-menu-item:disabled:hover { background: none; }
+.atm-ck { color: var(--accent-fg); font-weight: 700; display: inline-flex; justify-content: center; }
+.atm-ck .vi { width: 15px; height: 15px; }
+.atm-ic { display: inline-flex; justify-content: center; color: var(--text-secondary); }
+.atm-ic .vi { width: 15px; height: 15px; margin: 0; }
+.atm-s { color: var(--text-secondary); font-size: 0.75rem; }
+.app-tabs-menu-sep { height: 1px; margin: 4px 6px; background: var(--border); }
+
+/* ── Tabs card in Settings ──────────────────────────────────────────── */
+
+.settings-tabs-title { display: inline-flex; align-items: center; }
+.settings-tabs-ic { display: inline-flex; align-items: center; margin-right: 0.4rem; color: var(--text-secondary); }
+.settings-tabs-ic .vi { margin: 0; }
+.settings-tabs-always { font-size: 0.8rem; font-style: italic; color: var(--text-muted); white-space: nowrap; }

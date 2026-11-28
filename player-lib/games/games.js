@@ -480,6 +480,8 @@ function gamesOverlayPick(mediaId) {
 /* ── Sidebar "Send to game" entry point ─────────────────────────────────── */
 
 function gamesSendToGame(key, mediaId) {
+  // The Games tab is hidden (its button is too): the file stays open.
+  if (typeof vaultTabBlocked === 'function' && vaultTabBlocked('games')) return;
   // "Send to game" sits on both detail surfaces, and each is a fixed
   // full-screen layer that would cover the Games tab — dismiss whichever
   // one launched us. The game plays the file itself; nothing needs playback.

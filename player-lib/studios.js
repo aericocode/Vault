@@ -334,6 +334,8 @@ function stNewStudio(anchor) {
 
 /** Open a studio's page (from a card, a chip, the File Info row). */
 function stOpenStudio(id) {
+  // The Faces tab is hidden (player-lib/tab-visibility.js): stay put.
+  if (!ftOnTab() && typeof vaultTabBlocked === 'function' && vaultTabBlocked('faces')) return;
   stClosePops();
   if (FT.mode !== 'studios') {
     FT.mode = 'studios';
@@ -1049,6 +1051,8 @@ function stDetailValHtml(s) {
   const edit = `<button class="st-detail-edit" type="button" data-st-detail-edit title="${s ? 'Change studio' : 'Put this file in a studio'}" aria-label="${s ? 'Change studio' : 'Put this file in a studio'}">${typeof vaultPanelIconSwap === 'function' ? vaultPanelIconSwap('✎', 'edit') : '✎'}</button>`;
   if (s === undefined) return '<span class="field-empty">…</span>';
   if (!s) return `<span class="field-empty">None yet</span>${edit}`;
+  // The studio's page is in Faces: while that tab is hidden, the name is plain text.
+  if (typeof vaultTabHidden === 'function' && vaultTabHidden('faces')) return `<span class="st-pm">${stEsc(s.name || 'Studio')}</span>${edit}`;
   return `<button class="st-detail-link" type="button" data-st-detail-open="${s.id}" title="Open this studio"><span class="st-pm">${stEsc(s.name || 'Studio')}</span></button>${edit}`;
 }
 
@@ -1281,6 +1285,8 @@ document.addEventListener('click', (e) => {
   const box = t.closest('[data-st-detail]');
   const id = box ? Number(box.dataset.stDetail) : null;
   if (open) {
+    // The studio's page is in Faces: while that tab is hidden the name is plain text.
+    if (typeof vaultTabBlocked === 'function' && vaultTabBlocked('faces')) return;
     if (t.closest('#mediaSidebarBody')) { if (typeof minimizePlayer === 'function') minimizePlayer(); }
     else if (typeof closeModal === 'function') closeModal();
     stOpenStudio(Number(open.dataset.stDetailOpen));

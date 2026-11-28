@@ -197,11 +197,12 @@ async function selectedVideoIds() {
 }
 
 async function openEditorWithSelection(layout) {
+  if (typeof vaultTabBlocked === 'function' && vaultTabBlocked('editor')) return;
   let ids;
   try { ids = await selectedVideoIds(); } catch (err) { bulkLoadFailed(err); return; }
   // No hard cap — the Editor warns above 4 (concurrent decode is drive-bound)
   if (ids.length < 2) { showToast('Select at least 2 videos'); return; }
-  switchTab('editor');
+  if (switchTab('editor') === false) return;
   if (typeof editorOpenMix === 'function') editorOpenMix(ids, layout);
 }
 

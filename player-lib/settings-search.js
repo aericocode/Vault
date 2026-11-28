@@ -100,6 +100,9 @@ const SETTINGS_INDEX = [
   { page: 'settings', id: 'gamifyHidden', label: 'Show or hide the Obsession Score',
     desc: 'The score chip and its toasts. Scoring carries on in the background.',
     keywords: ['gamify', 'points', 'streak', 'level', 'achievements', 'flame'] },
+  { page: 'settings', id: 'hiddenTabs', label: 'Tabs',
+    desc: 'Show or hide the tabs at the top: Collections, Faces, Editor, Games and Wall. Library always shows.',
+    keywords: ['hide tab', 'show tab', 'header', 'games', 'wall', 'editor', 'faces', 'collections', 'menu'] },
   { page: 'settings', id: 'aiScan', label: 'AI scan',
     desc: 'Off, On or Auto. Off never scans files with AI and never asks. Auto waits while something is playing.',
     keywords: ['ai', 'scan', 'tagging', 'lm studio', 'off', 'auto', 'analyse', 'analyze', 'describe', 'model'] },
@@ -257,12 +260,18 @@ const SETTINGS_INDEX = [
         + (settingsSearchOnWindows() ? 'Choose mpv.exe if Vault does not find it.' : 'Choose the mpv program if Vault does not find it.');
     },
     keywords: ['stage', 'mpv', 'player', 'basic', 'picture-in-picture', 'pip', 'path', 'program', 'discord'] },
-  { page: 'stage', id: 'stageShowName', label: 'Show the name as a file starts',
-    desc: 'The name of the file with the time left and a progress line, for a few seconds, on Stage and in the player.',
-    keywords: ['stage', 'title', 'name', 'discord', 'stream', 'card', 'time left', 'remaining', 'progress', 'player'] },
+  { page: 'stage', id: 'stagePicture', label: 'On the Stage picture',
+    desc: 'What Stage draws on the picture: the name, the time, the progress line, the countdown, or nothing at all. Full Stage only.',
+    keywords: ['stage', 'overlay', 'osd', 'name', 'title', 'time', 'time left', 'elapsed', 'length', 'duration', 'progress', 'line', 'countdown', 'nothing', 'hide', 'clean', 'ui', 'discord', 'stream'] },
+  { page: 'stage', id: 'stagePictureWhen', label: 'When the name, time and line show on Stage',
+    desc: 'As a file starts, always, or when the mouse moves over Stage.',
+    keywords: ['stage', 'when', 'start', 'always', 'mouse', 'hover', 'move', 'seconds', 'fade', 'name', 'time', 'line'] },
+  { page: 'stage', id: 'stageShowName', label: 'Show the name as a file opens',
+    desc: 'In the player: the name of the file with the time left and a progress line, for a few seconds.',
+    keywords: ['title', 'name', 'card', 'time left', 'remaining', 'progress', 'player'] },
   { page: 'stage', id: 'stageProgressAlways', label: 'Always show the progress line',
-    desc: 'Keep the pink line along the top of the picture on in the player, on Stage and on the Wall. The name and time left still fade.',
-    keywords: ['progress', 'line', 'bar', 'pink', 'position', 'time left', 'remaining', 'player', 'wall', 'stage', 'stream', 'always'] },
+    desc: 'Keep the pink line along the top of the picture on in the player and on the Wall. The name and time left still fade.',
+    keywords: ['progress', 'line', 'bar', 'pink', 'position', 'time left', 'remaining', 'player', 'wall', 'always'] },
   { page: 'stage', id: 'stageWarnings', label: 'Warnings before the end',
     desc: 'A short message on Stage, like 10 minutes left, at the minutes you list before the list ends. mpv Stage only.',
     keywords: ['stage', 'warning', 'warnings', 'minutes', 'left', 'end', 'countdown', 'timer', 'reminder', 'stream', 'mpv'] },
@@ -782,6 +791,9 @@ function settingsSearchFocusTarget(el) {
 
   window.vaultSettingsSearchMount = mount;
   window.vaultSettingsSearchReset = clear;
+  // Go to a setting from outside the search box ("Tab settings…" in the
+  // header's tab menu): 'page|anchor', scrolled to and flashed.
+  window.vaultSettingsGo = go;
   // Settings may already be built (this script loads after settings.js).
   mount();
 })();

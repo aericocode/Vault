@@ -296,6 +296,8 @@ async function renderMixPlayer(content, controlsContainer, filepath, filename, h
 
 /** Sidebar action: hand this mix to the Editor for tweaking. */
 function openMixInEditor(mediaId) {
+  // The Editor tab is hidden (the button is too): the player stays open.
+  if (typeof vaultTabBlocked === 'function' && vaultTabBlocked('editor')) return;
   if (typeof closeMediaPlayer === 'function') closeMediaPlayer();
   if (typeof editorPlayLibraryMix === 'function') editorPlayLibraryMix(mediaId);
 }

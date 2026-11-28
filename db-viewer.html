@@ -9,6 +9,9 @@
        flashes dark. Blocking on purpose, before the stylesheets. -->
   <script src="./player-lib/theme-colors.js"></script>
   <script src="./player-lib/theme-boot.js"></script>
+  <!-- Hidden header tabs: on <html> before the first paint too, so a hidden
+       tab never flashes; then the ... menu at the end of the tabs. -->
+  <script src="./player-lib/tab-visibility.js"></script>
 
   <!-- Modular CSS -->
   <link rel="stylesheet" href="./css/variables.css">
@@ -50,6 +53,8 @@
   <link rel="stylesheet" href="./css/import.css">
   <link rel="stylesheet" href="./css/music.css">
   <link rel="stylesheet" href="./css/editor.css">
+  <!-- Hidden header tabs, the ... menu and the Tabs card (player-lib/tab-visibility.js) -->
+  <link rel="stylesheet" href="./css/tab-visibility.css">
   <link rel="stylesheet" href="./css/pmv.css">
   <link rel="stylesheet" href="./css/games.css">
   <link rel="stylesheet" href="./css/settings.css">

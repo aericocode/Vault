@@ -15,8 +15,9 @@
 
    All preferences persist to localStorage under one JSON blob (vault_settings)
    and are applied at boot (the privacy-mode body class is applied the moment
-   this script parses, before first render). Everything is local; nothing here
-   talks to the network except GET /api/about (app name + version).
+   this script parses, before first render). The look and behaviour ones are
+   also kept in the server's settings file, which outlasts the browser's copy
+   (see "Lasting copy in vault-settings.json" below).
 
    Public globals used by other modules (all guarded at their call sites):
    - window.vaultSetting(key)          → current value of a setting
@@ -88,8 +89,18 @@
     // The selection bar's pinned buttons: action ids (selection.js SEL_ACTIONS),
     // set by the pins in its More menu; null = the default set.
     selBarPinned: null,
+    // Header tabs the user hid (ids from HIDEABLE_TABS; Library never).
+    // player-lib/tab-visibility.js draws the header from it.
+    hiddenTabs: [],
     _lastMediaId: null,     // internal: id for restoreSession
   };
+
+  /* The header tabs that can be hidden, in header order. Library cannot be:
+     Vault opens there. lib/ui-settings.js HIDEABLE_TABS is a copy (a test
+     checks they match, and match the tabs in db-viewer.html). */
+  const HIDEABLE_TABS = ['collections', 'faces', 'editor', 'games', 'wall'];
+  /** Only known ids, each once, in header order (so equal choices compare equal). */
+  const cleanHiddenTabs = (v) => (Array.isArray(v) ? HIDEABLE_TABS.filter(id => v.includes(id)) : []);
 
   let settings = { ...DEFAULTS };
 
@@ -264,6 +275,10 @@
     // A hand-edited or older blob: always a complete, valid theme in memory.
     // Not saved back, so a profile that never picked one stores nothing.
     settings.theme = normalizeThemeSetting(settings.theme);
+    // Same for every setting the settings file keeps: a value an older
+    // version saved out of range (a 15 s unlock hold, a 1000 px card) is put
+    // back in range in memory, so it is valid when it is uploaded.
+    for (const k of SYNC_KEYS) settings[k] = cleanSynced(k, settings[k]);
   }
 
   /* The theme's checks live in theme-colors.js; without it (tests that run
@@ -277,7 +292,441 @@
 
   function save() {
     try { localStorage.setItem(LS_KEY, JSON.stringify(settings)); } catch {}
+    noteSyncChanges();
   }
+
+  /* ── Lasting copy in vault-settings.json ────────────────────────────────
+     localStorage is lost when site data is cleared, and is a different store
+     in another browser, a private window, at 127.0.0.1 instead of localhost,
+     or on another port. So the settings below also live in the server's
+     settings file (lib/ui-settings.js, under `ui`), and localStorage is the
+     fast copy: the page (and theme-boot.js, before the first paint, the lock
+     screen included) still starts from it, then the file is asked once the
+     page is up.
+     - The file wins: a key it has replaces this browser's value, and only what
+       differs is put on the page again. The first time that happens in a
+       browser, its own settings are kept under vault_settings_backup.
+     - A key the file does not have yet is uploaded from this browser when the
+       user ever chose something other than the default. The first time, that
+       is the whole move from browser to file.
+     - Every change is saved here at once and sent a moment later: only the
+       keys that changed, and for theme, privacyHide and popSort only the parts
+       that changed (the server merges them in), so two tabs never wipe each
+       other's changes. Unsent changes wait in vault_settings_pending, which
+       survives a reload, and are sent again later; a change that is still
+       waiting is never replaced by the file's older value.
+     - A value the server refuses stays in this browser and is remembered in
+       vault_settings_rejected, so the same value is not sent again on every
+       load. Changing it sends the new value.
+     - Another tab of this browser saving its settings updates this tab's copy
+       too (the storage event), so this tab's next save does not write back
+       what it had before.
+     - While Vault is locked the server does not answer; the page reloads on
+       unlock and everything is sent then.
+     NOT here, on purpose (the file is plain text, outside the encrypted
+     library): the last opened file, the open/closed state and size of panes,
+     the Wall's controls (its source names a collection or saved search) and
+     the Settings page's own expanded sections. To store a new setting, add it
+     to SYNC_KEYS here and to SPECS in lib/ui-settings.js. */
+
+  const SYNC_KEYS = [
+    'layoutStyle', 'theme', 'cardSize', 'cardMinWidth', 'libraryLayout', 'libraryView', 'tableColumns',
+    'facesCardWidth', 'facesFileWidth', 'privacyMode', 'privacyHide', 'resumePlayback', 'restoreSession',
+    'repeatMode', 'unlockHoldSeconds', 'scanWorkers', 'gamifyHidden', 'popSort', 'selBarPinned',
+    'hiddenTabs',
+  ];
+  // Sent in parts (lib/ui-settings.js PARTIAL). tableColumns and selBarPinned
+  // are lists picked in one menu and are sent whole.
+  const SYNC_PARTS = ['theme', 'privacyHide', 'popSort'];
+  const SYNC_PENDING_KEY = 'vault_settings_pending';
+  const SYNC_REJECTED_KEY = 'vault_settings_rejected';
+  const SYNC_BACKUP_KEY = 'vault_settings_backup';
+  const SYNC_DEBOUNCE_MS = 700;
+  const SYNC_RETRY_MS = [3000, 10000, 30000, 60000];
+  // Tries before giving up until the next change, vault:online or page load
+  // (a settings file that cannot be written fails every time). The change
+  // stays in vault_settings_pending meanwhile.
+  const SYNC_MAX_TRIES = 8;
+  // Settings that change how the library grid or table is laid out.
+  const SYNC_RELAYOUT = ['layoutStyle', 'cardSize', 'cardMinWidth', 'libraryLayout', 'libraryView', 'tableColumns', 'facesCardWidth', 'facesFileWidth'];
+
+  let syncTracking = false;   // off while load() runs its own one-time fixes
+  let syncShadow = {};        // key -> what was last saved, as stable JSON
+  let syncShadowVal = {};     // key -> the same, as a value (to find the changed parts)
+  let syncSupported = false;  // this server keeps the settings file copy
+  let syncBooted = false;
+  let syncTimer = 0;
+  let syncFails = 0;
+  let syncBusy = false;
+  let syncAgain = false;
+
+  const syncHas = (o, k) => o != null && Object.prototype.hasOwnProperty.call(o, k);
+  const syncIsObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+  /** JSON with object keys sorted, so equal settings always compare equal. */
+  function stableJson(v) {
+    const sort = (x) => {
+      if (Array.isArray(x)) return x.map(sort);
+      if (x && typeof x === 'object') {
+        const o = {};
+        for (const k of Object.keys(x).sort()) o[k] = sort(x[k]);
+        return o;
+      }
+      return x;
+    };
+    return JSON.stringify(sort(v === undefined ? null : v));
+  }
+  const syncClone = (v) => JSON.parse(JSON.stringify(v === undefined ? null : v));
+
+  function readSyncStore(key) {
+    try {
+      const p = JSON.parse(localStorage.getItem(key) || 'null');
+      if (!syncIsObj(p)) return {};
+      const out = {};
+      for (const k of SYNC_KEYS) if (syncHas(p, k)) out[k] = p[k];
+      return out;
+    } catch { return {}; }
+  }
+  function writeSyncStore(key, p) {
+    try {
+      if (Object.keys(p).length) localStorage.setItem(key, JSON.stringify(p));
+      else localStorage.removeItem(key);
+    } catch {}
+  }
+  const readPending = () => readSyncStore(SYNC_PENDING_KEY);
+  const writePending = (p) => writeSyncStore(SYNC_PENDING_KEY, p);
+
+  /* selBarPinned keeps ids this build does not know (a later version's
+     buttons, see vaultSetSelBarPinned), but the server takes only ids it
+     knows, so only those are sent. The rest stay in this browser. */
+  function selKnownIds() {
+    return typeof SEL_ACTIONS !== 'undefined' && Array.isArray(SEL_ACTIONS) ? SEL_ACTIONS.map(a => a && a.id) : null;
+  }
+  /** A setting's value as it is sent to the settings file. */
+  function syncOut(k, v) {
+    const known = k === 'selBarPinned' && Array.isArray(v) ? selKnownIds() : null;
+    return known ? v.filter(id => known.includes(id)) : syncClone(v);
+  }
+
+  /** The parts of `cur` that differ from `prev` (one level; theme.custom one more). */
+  function diffParts(k, prev, cur) {
+    const p = syncIsObj(prev) ? prev : {};
+    const out = {};
+    for (const sk of Object.keys(syncIsObj(cur) ? cur : {})) {
+      if (k === 'theme' && sk === 'custom') {
+        const c = diffParts('', p.custom, cur.custom);
+        if (Object.keys(c).length) out.custom = c;
+      } else if (stableJson(cur[sk]) !== stableJson(p[sk])) {
+        out[sk] = syncClone(cur[sk]);
+      }
+    }
+    return out;
+  }
+  /** `part` laid over `base` (the server's merge, lib/ui-settings.js PARTIAL). */
+  function mergeParts(k, base, part) {
+    const b = syncIsObj(base) ? base : {};
+    const p = syncIsObj(part) ? part : {};
+    const out = { ...b, ...p };
+    if (k === 'theme' && (syncIsObj(b.custom) || syncIsObj(p.custom))) {
+      out.custom = { ...(syncIsObj(b.custom) ? b.custom : {}), ...(syncIsObj(p.custom) ? p.custom : {}) };
+    }
+    return out;
+  }
+
+  /**
+   * A valid value for this page from anything: the file, an older or
+   * hand-edited blob. The ranges are the server's (lib/ui-settings.js), so a
+   * value an older version saved out of range is put back in range here and
+   * uploads as a valid one.
+   */
+  function cleanSynced(k, v) {
+    const def = DEFAULTS[k];
+    const num = (x) => (typeof x === 'number' || (typeof x === 'string' && x.trim() !== '') ? Number(x) : NaN);
+    const inRange = (n, min, max) => Math.min(max, Math.max(min, Math.round(n)));
+    switch (k) {
+      case 'theme': return normalizeThemeSetting(v);
+      case 'privacyHide': {
+        const out = { ...DEFAULTS.privacyHide };
+        if (syncIsObj(v)) for (const pk of Object.keys(DEFAULTS.privacyHide)) if (typeof v[pk] === 'boolean') out[pk] = v[pk];
+        return out;
+      }
+      case 'popSort': {
+        const out = {};
+        if (syncIsObj(v)) for (const [pk, pv] of Object.entries(v)) if (POP_SORTS.includes(pv)) out[pk] = pv;
+        return out;
+      }
+      case 'tableColumns':
+      case 'selBarPinned':
+        return Array.isArray(v) ? [...new Set(v.filter(x => typeof x === 'string'))] : null;
+      case 'hiddenTabs': return cleanHiddenTabs(v);
+      case 'layoutStyle': return LAYOUT_STYLES.includes(v) ? v : def;
+      case 'cardSize': return CARD_SIZES.includes(v) ? v : def;
+      case 'libraryLayout': return LAYOUTS.includes(v) ? v : def;
+      case 'libraryView': return LIBRARY_VIEWS.includes(v) ? v : def;
+      case 'repeatMode': return REPEAT_MODES.includes(v) ? v : def;
+      case 'scanWorkers': {
+        const n = num(v);
+        return Number.isFinite(n) ? inRange(n, WORKERS_MIN, WORKERS_MAX) : def;
+      }
+      case 'unlockHoldSeconds': {
+        const n = num(v);
+        return Number.isFinite(n) ? inRange(n, 0, 10) : def;
+      }
+      case 'cardMinWidth': {           // 0 = follow cardSize; else 120-480 in steps of 10
+        const n = num(v);
+        if (!Number.isFinite(n) || n <= 0) return 0;
+        return Math.min(CARD_MAX_W, Math.max(CARD_MIN_W, Math.round(n / CARD_STEP_W) * CARD_STEP_W));
+      }
+      case 'facesCardWidth':
+      case 'facesFileWidth': {
+        const spec = k === 'facesCardWidth' ? FACES_SIZES.people : FACES_SIZES.files;
+        return clampFacesSize(spec, v);
+      }
+      default:                          // the on/off settings
+        return typeof def === 'boolean' ? (typeof v === 'boolean' ? v : def) : v;
+    }
+  }
+
+  /** Called by save(): note which file-backed settings changed, and send them soon. */
+  function noteSyncChanges() {
+    if (!syncTracking) return;
+    let changed = null;
+    for (const k of SYNC_KEYS) {
+      const s = stableJson(settings[k]);
+      if (s === syncShadow[k]) continue;
+      let change = syncOut(k, settings[k]);
+      if (SYNC_PARTS.includes(k) && syncIsObj(settings[k]) && syncIsObj(syncShadowVal[k])) {
+        change = diffParts(k, syncShadowVal[k], settings[k]);
+      }
+      syncShadow[k] = s;
+      syncShadowVal[k] = syncClone(settings[k]);
+      if (syncIsObj(change) && SYNC_PARTS.includes(k) && !Object.keys(change).length) continue;
+      if (!changed) changed = {};
+      changed[k] = change;
+    }
+    if (!changed) return;
+    const pending = readPending();
+    for (const k of Object.keys(changed)) {
+      pending[k] = SYNC_PARTS.includes(k) && syncHas(pending, k) ? mergeParts(k, pending[k], changed[k]) : changed[k];
+    }
+    writePending(pending);
+    syncFails = 0;                              // a new change starts the tries over
+    scheduleSync(SYNC_DEBOUNCE_MS);
+  }
+
+  function startSyncTracking() {
+    syncShadow = {};
+    syncShadowVal = {};
+    for (const k of SYNC_KEYS) {
+      syncShadow[k] = stableJson(settings[k]);
+      syncShadowVal[k] = syncClone(settings[k]);
+    }
+    syncTracking = true;
+  }
+
+  function scheduleSync(delay) {
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => { syncTimer = 0; flushSync(); }, delay);
+  }
+
+  /** Send everything waiting. Never throws; a failure keeps it waiting. */
+  async function flushSync({ keepalive = false } = {}) {
+    if (!syncSupported) return;                 // not known yet, or an older server
+    if (syncBusy) { syncAgain = true; return; }
+    const sent = readPending();
+    if (!Object.keys(sent).length) return;
+    syncBusy = true;
+    let retry = false;
+    let locked = false;
+    try {
+      const resp = await fetch('/api/settings/app', {
+        method: 'POST',
+        // Background: a settings sync is not the user being present, so it
+        // must not hold off the autolock.
+        headers: { 'Content-Type': 'application/json', 'X-Vault-Background': '1' },
+        body: JSON.stringify({ ui: sent }),
+        keepalive,
+      });
+      const st = resp.status;
+      if (st === 423) {
+        locked = true;
+      } else if (st === 408 || st === 429 || st >= 500) {
+        retry = true;                           // worth asking again later
+      } else {
+        // Saved, or refused for good (any other 4xx: a value this server will
+        // never take, or a route it does not have). Either way it is done;
+        // a refused value stays in this browser only.
+        const d = await resp.json().catch(() => ({}));
+        const refused = resp.ok
+          ? (Array.isArray(d.uiRejected) ? d.uiRejected : [])
+          : (Array.isArray(d.uiRejected) ? d.uiRejected : Object.keys(sent));
+        if (refused.length) console.warn('[Settings] the settings file did not take', refused);
+        const rejected = readSyncStore(SYNC_REJECTED_KEY);
+        for (const k of Object.keys(sent)) {
+          if (refused.includes(k)) rejected[k] = stableJson(sent[k]);
+          else if (resp.ok) delete rejected[k];
+        }
+        writeSyncStore(SYNC_REJECTED_KEY, rejected);
+        const now = readPending();
+        for (const k of Object.keys(sent)) {
+          if (syncHas(now, k) && stableJson(now[k]) === stableJson(sent[k])) delete now[k];
+        }
+        writePending(now);
+        syncFails = 0;
+      }
+    } catch {
+      retry = true;
+    } finally {
+      syncBusy = false;
+    }
+    if (locked) return;                         // the page reloads on unlock and sends it then
+    if (retry) {
+      syncFails++;
+      if (syncFails < SYNC_MAX_TRIES) scheduleSync(SYNC_RETRY_MS[Math.min(syncFails - 1, SYNC_RETRY_MS.length - 1)]);
+    } else if (syncAgain || Object.keys(readPending()).length) {
+      syncAgain = false;
+      if (!syncTimer) scheduleSync(SYNC_DEBOUNCE_MS);
+    }
+  }
+
+  /** Keep this browser's settings once, before the file replaces any of them. */
+  function backupOnce() {
+    try {
+      if (localStorage.getItem(SYNC_BACKUP_KEY)) return;
+      const raw = localStorage.getItem(LS_KEY);
+      if (!raw) return;
+      localStorage.setItem(SYNC_BACKUP_KEY, JSON.stringify({ savedAt: new Date().toISOString(), vault_settings: raw }));
+    } catch {}
+  }
+
+  /** Put on the page again only what changed. fromTab: another tab of this browser changed it. */
+  function reapplySynced(keys, { fromTab = false } = {}) {
+    const has = (k) => keys.includes(k);
+    const quiet = (fn) => { try { fn(); } catch {} };
+    if (has('layoutStyle')) quiet(applyLayoutStyle);
+    else if (has('theme')) quiet(applyTheme);
+    if (has('theme') || has('layoutStyle')) quiet(syncThemeUI);
+    if (has('privacyMode') || has('privacyHide')) {
+      quiet(() => applyPrivacyMode(settings.privacyMode));
+      quiet(syncPrivacyToggleUI);
+    }
+    if (has('gamifyHidden')) quiet(() => window.vaultApplyGamifyHidden?.(settings.gamifyHidden));
+    if (has('hiddenTabs')) quiet(() => window.vaultApplyHiddenTabs?.(settings.hiddenTabs));
+    if (has('scanWorkers')) {
+      const v = clampWorkers(settings.scanWorkers);
+      if (!fromTab) quiet(() => pushWorkers(v));   // the other tab told the server already
+      quiet(() => syncScanWorkersUI(v));
+    }
+    if (SYNC_RELAYOUT.some(has)) {
+      if (typeof tvSyncControls === 'function') quiet(tvSyncControls);
+      quiet(() => window.vaultRelayoutLibrary?.({ reason: 'settings-file' }));
+    }
+    if (isOpen() && (currentPage === 'settings' || currentPage === 'general' || currentPage === 'privacy')) {
+      quiet(() => selectSection(currentPage));
+    }
+  }
+
+  /**
+   * The server's answer to GET /api/settings/app: take the file's values, and
+   * queue up what the file does not have yet. Runs once per page.
+   */
+  function syncFromServer(data) {
+    if (syncBooted) return;
+    if (!data || !syncHas(data, 'ui')) return;  // an older server: settings stay in this browser
+    syncBooted = true;
+    syncSupported = true;
+    const fileUi = syncIsObj(data.ui) ? data.ui : {};
+    const pending = readPending();
+
+    const incoming = {};
+    for (const k of SYNC_KEYS) {
+      if (!syncHas(fileUi, k)) continue;
+      let v;
+      if (!syncHas(pending, k)) {
+        v = cleanSynced(k, fileUi[k]);
+        // The file never has this browser's unknown selection bar ids: keep them.
+        const known = k === 'selBarPinned' && Array.isArray(v) && Array.isArray(settings[k]) ? selKnownIds() : null;
+        if (known && stableJson(v) === stableJson(syncOut(k, settings[k]))) v = settings[k];   // same pins
+        else if (known) v = [...v, ...settings[k].filter(id => !known.includes(id) && !v.includes(id))];
+      }
+      // A change still waiting wins: whole, or (for a setting sent in parts)
+      // its parts laid over the file's value.
+      else if (SYNC_PARTS.includes(k)) v = cleanSynced(k, mergeParts(k, cleanSynced(k, fileUi[k]), pending[k]));
+      else continue;
+      if (stableJson(v) !== stableJson(settings[k])) incoming[k] = v;
+    }
+    const changed = Object.keys(incoming);
+    if (changed.length) {
+      backupOnce();
+      syncTracking = false;
+      for (const k of changed) settings[k] = incoming[k];
+      save();
+      startSyncTracking();
+      reapplySynced(changed);
+    }
+
+    const rejected = readSyncStore(SYNC_REJECTED_KEY);
+    const up = {};
+    for (const k of SYNC_KEYS) {
+      if (syncHas(fileUi, k) || syncHas(pending, k)) continue;
+      const out = syncOut(k, settings[k]);
+      if (rejected[k] === stableJson(out)) continue;   // refused before: not again until it changes
+      if (stableJson(settings[k]) !== stableJson(cleanSynced(k, DEFAULTS[k]))) up[k] = out;
+    }
+    if (Object.keys(up).length) writePending({ ...readPending(), ...up });
+    if (Object.keys(readPending()).length) scheduleSync(0);
+  }
+
+  /* Another tab of this browser saved: take its values in memory, so this
+     tab's next save does not write back what it had. Its file changes are
+     already queued by that tab (vault_settings_pending is shared). */
+  window.addEventListener('storage', (e) => {
+    if (!e || e.key !== LS_KEY || !e.newValue) return;
+    let next;
+    try { next = JSON.parse(e.newValue); } catch { return; }
+    if (!syncIsObj(next)) return;
+    // Only the settings the file keeps. The browser-only ones (pane open and
+    // width, the Wall, the last opened file...) stay this tab's own, as they
+    // always were: the screen shows them, and taking another tab's without
+    // redrawing would make the next Dock or Filters click do nothing. On save
+    // this tab writes its own values for those, so in localStorage the last
+    // tab to save wins for them, as before.
+    const changed = [];
+    for (const k of SYNC_KEYS) {
+      if (!syncHas(next, k)) continue;
+      const v = cleanSynced(k, next[k]);
+      if (stableJson(v) === stableJson(settings[k])) continue;
+      settings[k] = v;
+      changed.push(k);
+    }
+    startSyncTracking();
+    if (changed.length) reapplySynced(changed, { fromTab: true });
+  });
+
+  // Leaving the page with a change still in its short wait: send it now.
+  // (If that is lost too, it is still in vault_settings_pending for next time.)
+  const flushOnLeave = () => {
+    if (!syncTimer) return;
+    clearTimeout(syncTimer);
+    syncTimer = 0;
+    flushSync({ keepalive: true });
+  };
+  window.addEventListener('pagehide', flushOnLeave);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushOnLeave(); });
+  // Vault answered again after it stopped answering (vault-ui.js). If the
+  // boot read never got through, ask again; this request is only for the
+  // sync, so it is marked as background and does not count as the user
+  // being present.
+  window.addEventListener('vault:online', async () => {
+    if (syncBooted) {
+      syncFails = 0;
+      if (Object.keys(readPending()).length) scheduleSync(0);
+      return;
+    }
+    try {
+      const r = await fetch('/api/settings/app', { headers: { 'X-Vault-Background': '1' } });
+      if (r.ok) syncFromServer(await r.json());
+    } catch {}
+  });
 
   // Read a setting from anywhere in the app.
   window.vaultSetting = (key) => settings[key];
@@ -517,6 +966,25 @@
     save();
   };
 
+  /* ── Hidden header tabs ─────────────────────────────────
+     Set from the ... menu at the end of the tabs, a right-click on a tab and
+     the Tabs card here; player-lib/tab-visibility.js draws the header. Hiding
+     only hides: nothing in the tab is turned off or forgotten. */
+  window.vaultHideableTabs = () => [...HIDEABLE_TABS];
+  window.vaultHiddenTabs = () => cleanHiddenTabs(settings.hiddenTabs);
+  window.vaultSetHiddenTabs = function (ids) {
+    const next = cleanHiddenTabs(ids);
+    if (stableJson(next) === stableJson(cleanHiddenTabs(settings.hiddenTabs))) return;
+    settings.hiddenTabs = next;
+    save();
+    try { window.vaultApplyHiddenTabs?.(next); } catch {}
+    syncTabsCardUI();
+  };
+  window.vaultSetTabHidden = (id, hide) => {
+    const cur = cleanHiddenTabs(settings.hiddenTabs).filter(t => t !== id);
+    window.vaultSetHiddenTabs(hide ? [...cur, id] : cur);
+  };
+
   /* ── Repeat mode ───────────────────────────────────────────
      One answer to "what happens when a file ends", set by the repeat button in
      the player's control bar. 'off' plays the next file and stops at the end of
@@ -665,6 +1133,7 @@
   // (The separate "blur thumbnails" switch was folded into the Thumbnails chip
   // of privacy mode; an old stored blurThumbs value is simply ignored.)
   load();
+  startSyncTracking();   // from here on every save() also queues the settings file copy
   if (settings.privacyMode) document.body.classList.add('privacy-mode');
   applyPrivacyHideClasses(settings.privacyMode);
   applyLayoutStyle();
@@ -1262,6 +1731,10 @@
       ${instanceRow()}
       ${aiScanRow()}
 
+      <h3 class="settings-h" data-sfind="hiddenTabs">Tabs</h3>
+      <p class="settings-note">${TABS_NOTE} The score chip on the right has its own switch: Hide Obsession Score, above.</p>
+      ${tabsCardRowsHtml()}
+
       <h3 class="settings-h" data-sfind="modelDownloads">AI model downloads</h3>
       <p class="settings-note">${modelDl.envAllows
         ? (modelDl.explicit
@@ -1423,6 +1896,50 @@
     syncThemeUI();
   }
 
+  /* ── Tabs card (both looks) ──────────────────────────────────────────────
+     One switch per header tab, in step with the ... menu at the end of the
+     tabs (player-lib/tab-visibility.js). Library has no switch. */
+  const TAB_ROWS = [
+    { id: 'library', label: 'Library', emoji: '📚', vi: 'library', desc: 'Vault opens here.' },
+    { id: 'collections', label: 'Collections', emoji: '📁', vi: 'folder', desc: 'Playlists and collections.' },
+    { id: 'faces', label: 'Faces', emoji: '👤', vi: 'person', desc: 'People found by face search.' },
+    { id: 'editor', label: 'Editor', emoji: '🎨', vi: 'editor', desc: 'Mixes and seed packs.' },
+    { id: 'games', label: 'Games', emoji: '🎮', vi: 'games', desc: 'Games played with your files.' },
+    { id: 'wall', label: 'Wall', emoji: '🧱', vi: 'wall', desc: 'Many videos playing at once.' },
+  ];
+
+  function tabsCardRowsHtml() {
+    const hidden = cleanHiddenTabs(settings.hiddenTabs);
+    return TAB_ROWS.map(t => {
+      const ic = typeof vaultIconSwap === 'function' ? vaultIconSwap(`${t.emoji} `, t.vi) : `${t.emoji} `;
+      const title = `<span class="settings-tabs-title"><span class="settings-tabs-ic" aria-hidden="true">${ic}</span>${esc(t.label)}</span>`;
+      if (t.id === 'library') {
+        return settingsRowHtml({ title, desc: t.desc, control: '<span class="settings-tabs-always">Always shown</span>' });
+      }
+      return settingsRowHtml({
+        tag: 'label', title, desc: t.desc,
+        control: `<input type="checkbox" data-tab-show="${t.id}" aria-label="Show the ${esc(t.label)} tab"${hidden.includes(t.id) ? '' : ' checked'}>
+        <span class="settings-switch" aria-hidden="true"></span>`,
+      });
+    }).join('');
+  }
+
+  const TABS_NOTE = 'The tabs at the top of Vault. A hidden tab keeps everything in it.';
+
+  /** The switches, from the stored choice (the ... menu changed it, or another tab did). */
+  function syncTabsCardUI() {
+    const hidden = cleanHiddenTabs(settings.hiddenTabs);
+    document.querySelectorAll('#settingsBody input[data-tab-show]').forEach(inp => {
+      inp.checked = !hidden.includes(inp.dataset.tabShow);
+    });
+  }
+
+  function wireTabsCard(body) {
+    body.querySelectorAll('input[data-tab-show]').forEach(inp => {
+      inp.addEventListener('change', () => window.vaultSetTabHidden(inp.dataset.tabShow, !inp.checked));
+    });
+  }
+
   function RENDERERS_general() {
     return settingsCardHtml({ title: 'Look', body:
       themeBlockHtml()
@@ -1432,6 +1949,11 @@
         desc: 'Pages of whole rows, or one long scroll.', options: LAYOUT_OPTIONS })
       + toggleRow({ key: 'gamifyHidden', invert: true, title: 'Show the Obsession Score',
         desc: 'The score chip and its toasts. Scoring carries on either way.' }),
+    })
+    + settingsCardHtml({ title: 'Tabs', sfind: 'hiddenTabs', body:
+      `<p class="settings-note">${TABS_NOTE}</p>`
+      + tabsCardRowsHtml()
+      + '<p class="settings-note">The score chip on the right has its own switch: Show the Obsession Score, in Look.</p>',
     })
     + settingsCardHtml({ title: 'Playback', body:
       toggleRow({ key: 'resumePlayback', title: 'Continue where I left off',
@@ -1508,6 +2030,7 @@
     wireInstanceRow();
     wirePassRow();
     wireThemeBlock(body);
+    wireTabsCard(body);
     body.querySelectorAll('input[data-setting]').forEach(input => {
       if (input.disabled) return;
       input.addEventListener('change', async () => {
@@ -3068,13 +3591,19 @@
 
   /* ── Section: Seed packs ─────────────────────────────────────────────────── */
 
+  /* Seed packs are imported in the Editor. While the Editor tab is hidden
+     the button goes and a line says how to get it back. */
+  const editorTabHidden = () => cleanHiddenTabs(settings.hiddenTabs).includes('editor');
+  const SEEDPACKS_HIDDEN_NOTE = '<p class="settings-note" data-seedpacks-hidden>Seed packs open in the Editor, and the Editor tab is hidden. Show it again in General, under Tabs.</p>';
+
   function RENDERERS_seedpacks() {
+    const editorHidden = editorTabHidden();
     if (settingsIsModern()) {
       return settingsCardHtml({ title: 'Song seed packs', sfind: 'seedpacks', body: settingsRowHtml({
         title: 'Song seed packs',
         desc: 'Song fingerprints without the audio. Import one to name the songs in your files.',
-        control: '<button class="settings-btn settings-btn-quiet" id="settingsOpenSeedpacks" type="button">Open in the Editor</button>',
-      }) + `
+        control: editorHidden ? '' : '<button class="settings-btn settings-btn-quiet" id="settingsOpenSeedpacks" type="button">Open in the Editor</button>',
+      }) + (editorHidden ? SEEDPACKS_HIDDEN_NOTE : '') + `
         <p class="settings-note">A seed pack (for example <code>vault-songseed.json</code>) adds songs and their
         reference fingerprints straight to your library, with no MP3s needed on disk. Files you already
         fingerprinted are checked against just the new songs. Nothing is fetched for you: you download and
@@ -3084,7 +3613,9 @@
       <h3 class="settings-h" data-sfind="seedpacks">Song seed packs</h3>
       <p>A seed pack (eg <code>vault-songseed.json</code>) is a portable bundle of song <b>reference fingerprints</b>, no audio inside. Importing one lands the songs and their fingerprints straight in your database without needing the MP3s on disk, and every already-fingerprinted file is rescanned against just the new references.</p>
       <p>It's strictly a manual pull: you download and pick the pack yourself, nothing auto-fetches. Re-importing is idempotent, so updated packs only add what's new.</p>
-      <button class="settings-btn" id="settingsOpenSeedpacks">Open seed packs in Editor</button>
+      ${editorHidden
+        ? SEEDPACKS_HIDDEN_NOTE.replace('General, under Tabs', 'Settings, under Tabs')
+        : '<button class="settings-btn" id="settingsOpenSeedpacks">Open seed packs in Editor</button>'}
     `;
   }
 
@@ -3092,6 +3623,7 @@
     const btn = document.getElementById('settingsOpenSeedpacks');
     if (!btn) return;
     btn.addEventListener('click', () => {
+      if (window.vaultTabBlocked?.('editor')) return;
       closeModal();
       if (typeof switchTab === 'function') switchTab('editor');
       if (typeof editorOpenSeedPacks === 'function') editorOpenSeedPacks();
@@ -4819,7 +5351,8 @@
     pushWorkers(clampWorkers(settings.scanWorkers));
     // Warm the server-owned cache so the first modal open shows real values
     // rather than the defaults. Best-effort — a locked vault answers 423.
-    loadServerSettings();
+    // The same answer carries the settings file copy (see "Lasting copy").
+    loadServerSettings().then(ok => { if (ok) syncFromServer(server); });
   }
 
   if (document.readyState === 'loading') {

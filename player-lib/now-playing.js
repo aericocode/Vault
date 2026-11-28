@@ -131,6 +131,8 @@ const NowPlaying = (() => {
    */
   async function goTo(cid) {
     if (cid != null && typeof getCollectionById === 'function' && !getCollectionById(cid)) return false;
+    // The Collections tab is hidden (player-lib/tab-visibility.js): not a place to go.
+    if (cid != null && typeof vaultTabHidden === 'function' && vaultTabHidden('collections')) return false;
     const before = Library.spec;
     if (cid != null) {
       if (tabNow() !== 'collections') switchTab('collections');

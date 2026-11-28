@@ -60,7 +60,9 @@ const PanelLayout = (() => {
     const aiOff = typeof window !== 'undefined' && window.vaultAiScan && window.vaultAiScan.isOff();
     if (m.processing_error && !aiOff) row.push(m.processing_error === 'unscanned' ? 'scan' : 'rescan');
     row.push('collections');
-    if (mix) row.push('editor');
+    // Open in Editor: not while the Editor tab is hidden (player-lib/tab-visibility.js).
+    const editorHidden = typeof window !== 'undefined' && typeof window.vaultTabHidden === 'function' && window.vaultTabHidden('editor');
+    if (mix && !editorHidden) row.push('editor');
     return { row, more: ['remove'] };
   }
 

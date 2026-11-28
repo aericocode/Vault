@@ -14,6 +14,8 @@ const GAMES_SIDEBAR_ENTRIES = [
 
 function renderGamesSidebarSection(media) {
   if (!media) return '';
+  // Not while the Games tab is hidden (player-lib/tab-visibility.js).
+  if (typeof vaultTabHidden === 'function' && vaultTabHidden('games')) return '';
   const usable = GAMES_SIDEBAR_ENTRIES.filter(g => g.accept.includes(media.media_type));
   if (!usable.length) return '';
 

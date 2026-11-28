@@ -27,6 +27,7 @@ video_metadata.db-shm
 /wizard-settings.json
 /gamify-config.json
 /vault-settings.json
+/vault-settings.json.*.tmp
 /.env
 
 # downloaded tools (GPL): .exe on Windows, bare names on Linux

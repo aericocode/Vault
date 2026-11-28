@@ -1452,6 +1452,8 @@ async function ftNamedAfterMerge(p, how = {}) {
  * fromStudio {id, name}: opened from that studio's page; the breadcrumb goes back there.
  */
 function facesOpenPerson(id, { fromStudio = null } = {}) {
+  // The Faces tab is hidden (player-lib/tab-visibility.js): stay put.
+  if (!ftOnTab() && typeof vaultTabBlocked === 'function' && vaultTabBlocked('faces')) return;
   FT.fromStudio = fromStudio;
   ftCloseNaming();
   ftUnpin();

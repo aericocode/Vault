@@ -327,8 +327,14 @@ async function facesChipFocus(chip) {
   else if (typeof closeModal === 'function') closeModal();
 }
 
+/** The Faces tab is hidden (player-lib/tab-visibility.js): no button leads there. */
+function facesTabHidden() {
+  return typeof vaultTabHidden === 'function' && vaultTabHidden('faces');
+}
+
 /** Chip menu: the person's page in the Faces tab, with the surface out of the way. */
 function facesOpenInFaces(chip, personId) {
+  if (typeof vaultTabBlocked === 'function' && vaultTabBlocked('faces')) return;
   if (chip.closest('#mediaSidebarBody')) { if (typeof minimizePlayer === 'function') minimizePlayer(); }
   else if (typeof closeModal === 'function') closeModal();
   facesOpenPerson(personId);
@@ -582,7 +588,7 @@ function facesRenderBanner(bar) {
       <div class="faces-brow2">
         ${html}
         ${b.addable.length ? '<button type="button" class="faces-blink" data-faces-pick>Pick which</button>' : ''}
-        ${T && T.id != null ? `<button type="button" class="faces-blink" data-faces-open>Open ${whoT} in Faces</button>` : ''}
+        ${T && T.id != null && !facesTabHidden() ? `<button type="button" class="faces-blink" data-faces-open>Open ${whoT} in Faces</button>` : ''}
       </div>`;
   }
   bar.innerHTML = `
@@ -2346,7 +2352,7 @@ document.addEventListener('contextmenu', (e) => {
     const g = ((facesInfo.get(mediaId) || {}).groups || []).find(x => x.id === groupId);
     facesMenu(e.clientX, e.clientY, [
       { label: 'Find this person', run: () => facesChipFocus(chip) },
-      ...(g && g.personId && typeof facesOpenPerson === 'function'
+      ...(g && g.personId && typeof facesOpenPerson === 'function' && !facesTabHidden()
         ? [{ label: 'Open in Faces', run: () => facesOpenInFaces(chip, g.personId) }] : []),
       { label: 'Hide this face', run: () => { facesConfirm = { mediaId, groupId }; facesPaint(mediaId); } },
       { label: 'Not a face', run: () => facesNotAFace(mediaId, groupId) },

@@ -556,6 +556,8 @@ const StageControl = (() => {
   function canGoBack() {
     if (!stageOn() || !source || !source.kind) return false;
     if (source.kind === 'collection' && typeof getCollectionById === 'function' && !getCollectionById(source.cid)) return false;
+    // Its collection is in the Collections tab, which is hidden (player-lib/tab-visibility.js).
+    if (source.kind === 'collection' && typeof vaultTabHidden === 'function' && vaultTabHidden('collections')) return false;
     return !sameView(source, viewNow());
   }
 

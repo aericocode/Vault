@@ -815,6 +815,7 @@ async function editorOpenMix(mediaIds, layout = 'stack', songId = null, opts = {
  * config and opens the Editor mix with everything restored.
  */
 async function editorPlayLibraryMix(mediaId) {
+  if (typeof vaultTabBlocked === 'function' && vaultTabBlocked('editor')) return;
   let mix;
   try { mix = await fetch(`/api/music/mixes/${mediaId}`).then(r => r.json()); } catch {}
   if (!mix || mix.error) { showToast('⚠ Mix config missing. Was it saved with an older version?'); return; }
@@ -826,7 +827,7 @@ async function editorPlayLibraryMix(mediaId) {
     showToast(`⚠ ${seedN(mix.media_ids.length - ids.length, 'source video is', 'source videos are')} missing. Playing the rest`);
   }
 
-  switchTab('editor');
+  if (switchTab('editor') === false) return;
   await editorOpenMix(ids, mix.config?.l === 'grid' ? 'grid' : 'stack', mix.song_id || null, {
     presetCfg: mix.config,
     libraryMediaId: mediaId,

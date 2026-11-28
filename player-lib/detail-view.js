@@ -166,7 +166,7 @@ function renderDetailBody(media, opts = {}) {
         </button>` : ''}
       </div>
 
-      ${media.media_type === 'mix' ? `
+      ${media.media_type === 'mix' && !(typeof vaultTabHidden === 'function' && vaultTabHidden('editor')) ? `
       <div style="margin: 0.75rem 0;">
         <button onclick="openMixInEditor(${media.id})" class="detail-mix-btn" title="Tweak layers, effects, sync, or update the saved mix">
           🎛 Open in Editor

@@ -467,12 +467,12 @@ const SEL_ACTIONS = [
   { id: 'stack', group: 'create', bar: 'Stack', menu: 'Stack in the Editor', emoji: '▤', cls: 'sel-mix',
     n: (c) => c.video,
     title: (c) => `Open ${c.video} videos in the Editor, layered in sync${selManyVideos(c)}`,
-    visible: (c) => c.musicReady && c.video >= 2,
+    visible: (c) => c.musicReady && c.video >= 2 && !selEditorHidden(),
     run: () => openEditorWithSelection('stack') },
   { id: 'grid', group: 'create', bar: 'Grid', menu: 'Grid in the Editor', emoji: '▦', cls: 'sel-mix',
     n: (c) => c.video,
     title: (c) => `Open ${c.video} videos in the Editor, side by side in sync${selManyVideos(c)}`,
-    visible: (c) => c.musicReady && c.video >= 2,
+    visible: (c) => c.musicReady && c.video >= 2 && !selEditorHidden(),
     run: () => openEditorWithSelection('grid') },
   { id: 'musicid', group: 'create', bar: 'Music ID', emoji: '🎵', cls: 'sel-music',
     n: (c) => c.av,
@@ -537,6 +537,11 @@ const SEL_ACTION_BY_ID = new Map(SEL_ACTIONS.map(a => [a.id, a]));
 
 function selManyVideos(c) {
   return c.video > 4 ? ' (playback smoothness depends on drive speed)' : '';
+}
+
+/** Stack and Grid open the Editor: not while its tab is hidden (player-lib/tab-visibility.js). */
+function selEditorHidden() {
+  return typeof vaultTabHidden === 'function' && vaultTabHidden('editor');
 }
 
 /** What the actions ask of the selection, counted once per render. */

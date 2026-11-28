@@ -33,6 +33,7 @@ const secureAssets = require('../lib/secure-assets');
 const importQueue = require('../lib/import-queue');
 const facesService = require('../lib/faces/service');
 const appSettings = require('../lib/app-settings');
+const uiSettings = require('../lib/ui-settings');
 const setupNotices = require('../lib/setup-notices');
 const aiSlots = require('../lib/ai-slots');
 const lmsCli = require('../lib/lms-cli');
@@ -396,9 +397,11 @@ app.use('/api/gamify', (req, res, next) => {
 });
 
 /* ── Settings the SERVER owns ─────────────────────────────────────────────
-   Everything else the Settings modal offers is browser-side (localStorage).
-   These two aren't: the tracker decides which routes answer, and the autolock
-   clock has to be correct from process start — before anyone opens the viewer.
+   The look and behaviour settings are browser-side (localStorage), with a
+   lasting copy in vault-settings.json under `ui` (lib/ui-settings.js) that
+   travels through /api/settings/app below. These two are the server's own:
+   the tracker decides which routes answer, and the autolock clock has to be
+   correct from process start — before anyone opens the viewer.
    Both persist to disk so they survive a restart with no env vars set, which is
    the only situation a Vault.exe user is ever in. */
 
@@ -460,18 +463,23 @@ app.get('/api/settings/app', (req, res) => {
     restartNeeded: _savedPort() !== config.server.port,
     // Settings > General > AI scan: 'off' | 'on' | 'auto' (lib/ai-scan-mode.js).
     aiScan: aiScanMode.get(),
+    // The look and behaviour settings (lib/ui-settings.js); null until a
+    // browser has uploaded its own. Like everything on this route it is only
+    // answered while unlocked: the lock screen paints from the browser's copy.
+    ui: uiSettings.read(),
   });
 });
 
 app.post('/api/settings/app', (req, res) => {
   const body = req.body || {};
-  const out = {};
+  const bad = (status, error, extra = {}) => res.status(status).json({ error, ...extra });
+  const want = {};
 
+  /* 1. Check everything first. One bad field refuses the whole request, and
+        nothing in it has been applied yet. */
   if ('gamify' in body) {
-    if (typeof body.gamify !== 'boolean') {
-      return res.status(400).json({ error: 'gamify must be true or false' });
-    }
-    out.gamify = setGamifyEnabled(body.gamify);
+    if (typeof body.gamify !== 'boolean') return bad(400, 'gamify must be true or false');
+    want.gamify = body.gamify;
   }
 
   if ('autolockMinutes' in body) {
@@ -479,57 +487,85 @@ app.post('/api/settings/app', (req, res) => {
     const n = typeof raw === 'number' ? raw
       : (typeof raw === 'string' && /^\s*\d+\s*$/.test(raw) ? Number(raw) : NaN);
     if (!Number.isInteger(n) || n < 0 || n > 1440) {
-      return res.status(400).json({ error: 'autolockMinutes must be an integer 0-1440 (0 = never)' });
+      return bad(400, 'autolockMinutes must be an integer 0-1440 (0 = never)');
     }
-    out.autolockMinutes = vault.setAutolockMinutes(n);
-    appSettings.set({ autolockMinutes: out.autolockMinutes });
+    want.autolockMinutes = n;
   }
 
   if ('aiScan' in body) {
-    if (!aiScanMode.MODES.includes(body.aiScan)) {
-      return res.status(400).json({ error: 'aiScan must be off, on or auto' });
-    }
-    out.aiScan = aiScanMode.set(body.aiScan);
+    if (!aiScanMode.MODES.includes(body.aiScan)) return bad(400, 'aiScan must be off, on or auto');
+    want.aiScan = body.aiScan;
   }
 
   if ('passwordPromptSeen' in body) {
-    if (typeof body.passwordPromptSeen !== 'boolean') {
-      return res.status(400).json({ error: 'passwordPromptSeen must be true or false' });
-    }
-    appSettings.set({ passwordPromptSeen: body.passwordPromptSeen });
-    out.passwordPromptSeen = body.passwordPromptSeen;
+    if (typeof body.passwordPromptSeen !== 'boolean') return bad(400, 'passwordPromptSeen must be true or false');
+    want.passwordPromptSeen = body.passwordPromptSeen;
   }
 
   if ('instanceName' in body) {
-    if (typeof body.instanceName !== 'string') {
-      return res.status(400).json({ error: 'instanceName must be text' });
-    }
-    const name = body.instanceName.trim().slice(0, INSTANCE_NAME_MAX);
-    instanceName = name;
-    appSettings.set({ instanceName: name });
-    out.instanceName = name;
+    if (typeof body.instanceName !== 'string') return bad(400, 'instanceName must be text');
+    want.instanceName = body.instanceName.trim().slice(0, INSTANCE_NAME_MAX);
   }
 
   if ('serverPort' in body) {
     // A port set in the environment is not ours to overwrite: silently saving a
     // value that the next launch would ignore is worse than refusing.
     if (config.server.portSource === 'env') {
-      return res.status(409).json({ error: 'The port is set by MEDIA_TAGGER_PORT when Vault starts, so it cannot be changed here.' });
+      return bad(409, 'The port is set by MEDIA_TAGGER_PORT when Vault starts, so it cannot be changed here.');
     }
     const raw = body.serverPort;
     const n = typeof raw === 'number' ? raw
       : (typeof raw === 'string' && /^\s*\d+\s*$/.test(raw) ? Number(raw) : NaN);
     if (!Number.isInteger(n) || n < 1024 || n > 65535) {
-      return res.status(400).json({ error: 'serverPort must be a whole number from 1024 to 65535' });
+      return bad(400, 'serverPort must be a whole number from 1024 to 65535');
     }
-    appSettings.set({ serverPort: n });
-    out.savedPort = n;
-    out.port = config.server.port;
-    out.restartNeeded = n !== config.server.port;
+    want.serverPort = n;
   }
 
-  if (Object.keys(out).length === 0) {
-    return res.status(400).json({ error: 'nothing to change' });
+  // The look and behaviour settings (lib/ui-settings.js). They only ever go
+  // under the file's `ui` key, never the port, autolock or Stage settings.
+  let uiPlan = null;
+  if ('ui' in body) {
+    uiPlan = uiSettings.plan(body.ui);
+    if (!uiPlan.ok) return bad(uiPlan.status, uiPlan.error, uiPlan.code ? { code: uiPlan.code } : {});
+    if (uiPlan.accepted.length === 0 && uiPlan.rejected.length > 0) {
+      return bad(400, 'None of those settings can be saved.', { uiRejected: uiSettings.echoRejected(uiPlan.rejected) });
+    }
+    if (uiPlan.accepted.length === 0) uiPlan = null;     // ui: {} changes nothing
+  }
+
+  if (Object.keys(want).length === 0 && !uiPlan) return bad(400, 'nothing to change');
+
+  /* 2. Everything vault-settings.json keeps, in one write. */
+  const filePatch = {};
+  for (const k of ['autolockMinutes', 'aiScan', 'passwordPromptSeen', 'instanceName', 'serverPort']) {
+    if (k in want) filePatch[k] = want[k];
+  }
+  if (uiPlan) filePatch[uiSettings.FILE_KEY] = uiPlan.fileValue;
+  if (Object.keys(filePatch).length && !appSettings.trySet(filePatch) && uiPlan) {
+    // The look settings exist only to be kept, so say so. (The others go on
+    // being applied for this run, as they always were.)
+    return bad(500, 'Vault could not save its settings file.', { code: 'UI_SETTINGS_WRITE_FAILED' });
+  }
+
+  /* 3. Put it in force. */
+  const out = {};
+  if ('gamify' in want) out.gamify = setGamifyEnabled(want.gamify);   // its own file, gamify-config.json
+  if ('autolockMinutes' in want) out.autolockMinutes = vault.setAutolockMinutes(want.autolockMinutes);
+  if ('aiScan' in want) out.aiScan = aiScanMode.set(want.aiScan, { persist: false });
+  if ('passwordPromptSeen' in want) out.passwordPromptSeen = want.passwordPromptSeen;
+  if ('instanceName' in want) {
+    instanceName = want.instanceName;
+    out.instanceName = want.instanceName;
+  }
+  if ('serverPort' in want) {
+    out.savedPort = want.serverPort;
+    out.port = config.server.port;
+    out.restartNeeded = want.serverPort !== config.server.port;
+  }
+  if (uiPlan) {
+    out.ui = uiPlan.next;
+    if (uiPlan.rejected.length) out.uiRejected = uiSettings.echoRejected(uiPlan.rejected);
   }
   res.json({ ...out, encrypted: vault.isEncrypted() });
 });
