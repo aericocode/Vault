@@ -12,8 +12,10 @@
    the page never sends a path, and the server checks what was picked.
 
    Four tabs (Window, On screen, Sound, Flow order) over the rows, in both
-   looks; Lanes and stream tags stay below them. Countdown and warnings is
-   one row whose Set up opens its three rows in place.
+   looks; Lanes and stream tags stay below them. On screen opens with "On
+   the Stage picture": pills for what mpv Stage draws (Name, Time, Line,
+   Countdown, Nothing) and when; Set up beside Countdown opens the countdown's
+   three rows in place. The player's and the Wall's own two rows follow.
 
    Modern: a card of rows (settings-kit.js). Classic: its own heading and the
    same rows, the seconds inside the sentence ("for 3 s").
@@ -26,6 +28,8 @@ const STAGE_SETTINGS_DEFAULTS = {
   xwayland: true,
   warnOn: false, warnMinutes: [30, 15, 10], countdownOn: false, countdownMinutes: 5,
   countdownCorner: 'top-right', countdownSize: 'medium',
+  pictureNothing: false, pictureName: true, pictureTime: true, pictureLine: true, pictureTimeFormat: 'left',
+  pictureStart: true, pictureSeconds: 3, pictureAlways: false, pictureMouse: true, pictureCountdownWas: 'both',
 };
 
 // The countdown on mpv Stage's picture (player-lib/stage-countdown.js).
@@ -55,9 +59,168 @@ const STAGE_FLOW_EDGES_OPTIONS = [
   { value: '30', label: '30 s' },
 ];
 
-// The name, the time left beside it and the pink progress line (player-lib/track-progress.js).
-const STAGE_NAME_DESC = 'With the time left and a pink progress line. Bottom left on Stage, top left in the player. They come back when the mouse moves.';
-const STAGE_PROGRESS_DESC = 'The pink line along the top of the picture stays on in the player, on Stage and on the Wall. The name and time left still fade.';
+// The player's name moment and progress line (player-lib/track-progress.js fromStage):
+// the player and the Wall only. Stage has its own pills ("On the Stage picture").
+const STAGE_NAME_DESC = 'The name of the file, top left in the player, with the time left and the pink progress line, for this many seconds as a file opens.';
+const STAGE_PROGRESS_DESC = 'The pink line along the top of the picture stays on in the player and on the Wall. The name and time left still fade.';
+
+/* ── "On the Stage picture": what mpv Stage draws, and when ─────────────────
+   Pills, one click each (lib/stage/settings.js picture* keys; the engine
+   reads them through TrackProgress.stagePicture). Nothing clears the four
+   and a second click brings back the ones that were on: they stay stored,
+   pictureNothing hides them. The Countdown pill is warnOn and countdownOn. */
+
+const STAGE_PIC_ITEMS = [
+  { id: 'name', key: 'pictureName', label: 'Name' },
+  { id: 'time', key: 'pictureTime', label: 'Time' },
+  { id: 'line', key: 'pictureLine', label: 'Line' },
+  { id: 'countdown', label: 'Countdown' },
+];
+const STAGE_PIC_WHEN = [
+  { key: 'pictureStart', label: 'As a file starts' },
+  { key: 'pictureAlways', label: 'Always' },
+  { key: 'pictureMouse', label: 'When the mouse moves' },
+];
+const STAGE_PIC_FORMATS = [
+  { value: 'both', label: '6:22 / 15:12', title: 'Time played and length' },
+  { value: 'left', label: '8:50 left', title: 'Time left in the file' },
+];
+const STAGE_CD_NOTHING = 'Nothing is on, so the countdown and warnings do not show on Stage. Click Nothing again to bring back what was on.';
+const STAGE_PIC_NOTE ='These apply to Stage only. The main player and the Wall keep their own behavior. Full Stage only: Basic Stage is the browser’s picture-in-picture window and shows the video alone.';
+
+/** What the pills show: each pill's state, Nothing, and the "When" row's. */
+function _stPicState(s) {
+  const raw = {
+    name: s.pictureName !== false,
+    time: s.pictureTime !== false,
+    line: s.pictureLine !== false,
+    countdown: s.warnOn === true || s.countdownOn === true,
+  };
+  const hidden = s.pictureNothing === true;
+  const items = hidden ? { name: false, time: false, line: false, countdown: false } : raw;
+  const nothing = !items.name && !items.time && !items.line && !items.countdown;
+  const when = { start: s.pictureStart !== false, always: s.pictureAlways === true, mouse: s.pictureMouse !== false };
+  return {
+    items, nothing, when,
+    format: s.pictureTimeFormat === 'both' ? 'both' : 'left',
+    // Always keeps the time and the line on: the other two then matter only for the name.
+    moot: nothing || (when.always && !items.name),
+  };
+}
+
+/** Which of the countdown's two are on: 'both', 'warn', 'clock', or '' for neither. */
+function _stCountdownWas(s) {
+  const w = s.warnOn === true, c = s.countdownOn === true;
+  return w && c ? 'both' : w ? 'warn' : c ? 'clock' : '';
+}
+
+/** The patch for a click on Name, Time, Line or Countdown. */
+function _stPicItemPatch(s, id) {
+  const st = _stPicState(s);
+  const on = !st.items[id];
+  const patch = {};
+  const was = _stCountdownWas(s);
+  if (s.pictureNothing === true) {
+    // Leaving Nothing by turning one pill on: only that one is on.
+    Object.assign(patch, { pictureNothing: false, pictureName: false, pictureTime: false, pictureLine: false, warnOn: false, countdownOn: false });
+    if (was) patch.pictureCountdownWas = was;
+  }
+  if (id === 'countdown') {
+    if (s.pictureNothing === true && was) {
+      // The warnings and the clock kept as they were.
+      delete patch.warnOn; delete patch.countdownOn; delete patch.pictureCountdownWas;
+    } else if (on) {
+      // Back to the ones that were on when the pill went off (both, the first time).
+      const back = s.pictureCountdownWas === 'warn' || s.pictureCountdownWas === 'clock' ? s.pictureCountdownWas : 'both';
+      patch.warnOn = back !== 'clock';
+      patch.countdownOn = back !== 'warn';
+    } else {
+      // Off: both, and which were on is kept for the next click.
+      Object.assign(patch, { warnOn: false, countdownOn: false, pictureCountdownWas: was });
+    }
+  } else {
+    patch[STAGE_PIC_ITEMS.find(i => i.id === id).key] = on;
+  }
+  return patch;
+}
+
+/** The patch for a click on Nothing: on, or back to what was on before. */
+function _stPicNothingPatch(s) {
+  const st = _stPicState(s);
+  if (!st.nothing) return { pictureNothing: true };
+  const hidden = s.pictureNothing === true;
+  const kept = hidden && (s.pictureName !== false || s.pictureTime !== false || s.pictureLine !== false || s.warnOn === true || s.countdownOn === true);
+  if (kept) return { pictureNothing: false };
+  // Nothing was on before either (each pill turned off by hand): the name, the time and the line.
+  return { pictureNothing: false, pictureName: true, pictureTime: true, pictureLine: true };
+}
+
+/** The line under the "When" row. */
+function _stPicHint(st) {
+  if (st.nothing) return 'Nothing is on, so When does not matter. Click a pill above to bring something back.';
+  if (!st.when.start && !st.when.always && !st.when.mouse) return 'None picked: the name, time and line never show. The countdown keeps its own timing.';
+  if (st.when.always && !st.items.name) return 'Always: the time and line stay on, so the other two pills do not matter. The countdown keeps its own timing.';
+  return 'Always keeps the time and line on; the name still fades, so it follows the other two. The countdown keeps its own timing.';
+}
+
+/** The two pill rows, with the countdown rows (Set up) between them. */
+function _stagePictureRows(s, modern) {
+  const st = _stPicState(s);
+  const press = (on) => `aria-pressed="${on ? 'true' : 'false'}"`;
+  const item = (i) => `<button type="button" class="stage-pic-chip" data-stage-pic="${i.id}" ${press(st.items[i.id])}>${i.label}</button>`;
+  const fmt = `<span class="stage-pic-fmt" role="group" aria-label="How the time shows" data-stage-pic-fmts${st.items.time ? '' : ' hidden'}>${STAGE_PIC_FORMATS.map(f => `<button type="button" data-stage-pic-fmt="${f.value}" title="${_stEsc(f.title)}" ${press(st.format === f.value)}>${_stEsc(f.label)}</button>`).join('')}</span>`;
+  // The rows may be open with the pill off (Settings search opens them): Done shows whenever they do.
+  const open = _stageCdOpen;
+  const setup = `<button type="button" class="stage-pic-link" data-stage-cd-toggle aria-controls="stageCdMore" aria-expanded="${open}"${st.items.countdown || open ? '' : ' hidden'}>${open ? 'Done' : 'Set up'}</button>`;
+  const chips = `<span class="stage-pic-chips" role="group" aria-label="What Stage draws on the picture">`
+    + item(STAGE_PIC_ITEMS[0]) + item(STAGE_PIC_ITEMS[1]) + fmt + item(STAGE_PIC_ITEMS[2])
+    + `<span class="stage-pic-pair">${item(STAGE_PIC_ITEMS[3])}${setup}</span>`
+    + '<span class="stage-pic-sep" aria-hidden="true"></span>'
+    + `<button type="button" class="stage-pic-chip stage-pic-nothing" data-stage-pic="nothing" ${press(st.nothing)}>Nothing</button>`
+    + '</span>';
+  const startOn = st.when.start;
+  const when = `<span class="stage-pic-chips" role="group" aria-label="When they show">`
+    + `<span class="stage-pic-chip stage-pic-with${startOn ? ' on' : ''}${st.moot ? ' dim' : ''}" data-stage-pic-wrap="pictureStart">`
+    + `<button type="button" class="stage-pic-in" data-stage-pic-when="pictureStart" ${press(startOn)}>${STAGE_PIC_WHEN[0].label}</button>`
+    + _stNum('pictureSeconds', s.pictureSeconds, 1, 30, 'Seconds they show') + '</span>'
+    + `<button type="button" class="stage-pic-chip${st.nothing ? ' dim' : ''}" data-stage-pic-when="pictureAlways" ${press(st.when.always)}>${STAGE_PIC_WHEN[1].label}</button>`
+    + `<button type="button" class="stage-pic-chip${st.moot ? ' dim' : ''}" data-stage-pic-when="pictureMouse" ${press(st.when.mouse)}>${STAGE_PIC_WHEN[2].label}</button>`
+    + '</span>';
+  return settingsRowHtml({ cls: 'stage-pic-row', sfind: 'stagePicture', title: 'On the Stage picture', extra: chips })
+    + `<div class="stage-cd-more" id="stageCdMore" data-stage-cd-more${open ? '' : ' hidden'}>`
+    + `<p class="settings-note stage-cd-nothing" data-stage-cd-nothing${s.pictureNothing === true ? '' : ' hidden'}>${_stEsc(STAGE_CD_NOTHING)}</p>`
+    + `${_stageCountdownRows(s, modern)}</div>`
+    + settingsRowHtml({
+      cls: 'stage-pic-row', sfind: 'stagePictureWhen', title: 'When',
+      extra: `${when}<span class="settings-toggle-desc stage-pic-hint" data-stage-pic-hint>${_stEsc(_stPicHint(st))}</span>`,
+    })
+    + `<p class="settings-note stage-pic-note">${_stEsc(STAGE_PIC_NOTE)}</p>`;
+}
+
+/** Put the pills back as the settings say (after a save, or the first load). */
+function _stagePicPaint(root, s) {
+  const st = _stPicState(s);
+  const press = (el, on) => el.setAttribute('aria-pressed', on ? 'true' : 'false');
+  root.querySelectorAll('[data-stage-pic]').forEach((b) => {
+    const id = b.dataset.stagePic;
+    press(b, id === 'nothing' ? st.nothing : st.items[id]);
+  });
+  root.querySelectorAll('[data-stage-pic-fmts]').forEach((el) => { el.hidden = !st.items.time; });
+  root.querySelectorAll('[data-stage-pic-fmt]').forEach((b) => press(b, b.dataset.stagePicFmt === st.format));
+  root.querySelectorAll('[data-stage-pic-when]').forEach((b) => {
+    const k = b.dataset.stagePicWhen;
+    press(b, k === 'pictureStart' ? st.when.start : k === 'pictureAlways' ? st.when.always : st.when.mouse);
+    if (k === 'pictureAlways') b.classList.toggle('dim', st.nothing);
+    if (k === 'pictureMouse') b.classList.toggle('dim', st.moot);
+  });
+  root.querySelectorAll('[data-stage-pic-wrap]').forEach((w) => {
+    w.classList.toggle('on', st.when.start);
+    w.classList.toggle('dim', st.moot);
+  });
+  root.querySelectorAll('[data-stage-pic-hint]').forEach((el) => { el.textContent = _stPicHint(st); });
+  root.querySelectorAll('[data-stage-cd-toggle]').forEach((b) => { b.hidden = !st.items.countdown && !_stageCdOpen; });
+  root.querySelectorAll('[data-stage-cd-nothing]').forEach((el) => { el.hidden = s.pictureNothing !== true; });
+}
 
 const STAGE_BASIC_WORDS = 'Basic (picture-in-picture): no extra program. It shows the address and controls when your mouse is over it, plays videos only, and stays on top.';
 let _stageSettings = { ...STAGE_SETTINGS_DEFAULTS };
@@ -267,43 +430,22 @@ function _stageCountdownRows(s, modern) {
     + settingsRowHtml({ sfind: 'stageCountdownLook', title: 'Countdown corner and size', desc: lookDesc, attrs: _stTip(lookFull), control: where });
 }
 
-/** What the closed "Countdown and warnings" row says: what is on right now. */
-function _stageCountdownSummary(s) {
-  const clock = s.countdownOn ? `Countdown for the last ${Number(s.countdownMinutes) || 0} min` : '';
-  const mins = _stWarnText(s.warnMinutes);
-  const warn = s.warnOn ? (mins ? `warnings at ${mins} min` : 'warnings on') : '';
-  if (clock && warn) return `${clock}, ${warn}`;
-  if (clock) return `${clock}. Warnings off`;
-  if (warn) return `${warn.charAt(0).toUpperCase()}${warn.slice(1)}. Countdown off`;
-  return 'Off';
-}
-
-// The details under "Countdown and warnings" stay open while Settings is redrawn.
+// The countdown's rows (Set up beside the Countdown pill) stay open while Settings is redrawn.
 let _stageCdOpen = false;
 
-/** "Countdown and warnings": one row; Set up opens its three rows in place. */
-function _stageCountdownGroup(s, modern) {
-  const open = _stageCdOpen;
-  return settingsRowHtml({
-    cls: 'stage-cd-row', title: 'Countdown and warnings',
-    desc: 'A clock and “10 minutes left” messages near the end of the list.',
-    control: `<span class="stage-cd-acts">
-          <span class="stage-cd-sum" data-stage-cd-sum${open ? ' hidden' : ''}>${_stEsc(_stageCountdownSummary(s))}</span>
-          <button type="button" class="settings-btn settings-btn-quiet" data-stage-cd-toggle aria-controls="stageCdMore" aria-expanded="${open}">${open ? 'Done' : 'Set up'}</button>
-        </span>`,
-  }) + `<div class="stage-cd-more" id="stageCdMore" data-stage-cd-more${open ? '' : ' hidden'}>${_stageCountdownRows(s, modern)}</div>`;
-}
-
-/** Open or close the countdown details. */
+/** Open or close the countdown rows. */
 function _stageCdSet(root, open) {
   _stageCdOpen = !!open;
   if (!root) return;
   const more = root.querySelector('[data-stage-cd-more]');
   if (more) more.hidden = !open;
   const btn = root.querySelector('[data-stage-cd-toggle]');
-  if (btn) { btn.setAttribute('aria-expanded', open ? 'true' : 'false'); btn.textContent = open ? 'Done' : 'Set up'; }
-  const sum = root.querySelector('[data-stage-cd-sum]');
-  if (sum) { sum.hidden = !!open; sum.textContent = _stageCountdownSummary(_stageSettings); }
+  if (btn) {
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btn.textContent = open ? 'Done' : 'Set up';
+    // Done shows whenever the rows do; Set up only with the Countdown pill on.
+    btn.hidden = !open && !_stPicState(_stageSettings).items.countdown;
+  }
 }
 
 /* ── Tabs: Window, On screen, Sound, Flow order ──────────────────────────
@@ -375,8 +517,10 @@ function stageSettingsHtml() {
   const shuffleFull = 'A collection’s Shuffle lines files up so each one tends to flow into the next, instead of pure random. It still mixes things up.';
   const shuffleDesc = 'Shuffle that flows from file to file. It still mixes things up.';
   const setLogFull = 'What Stage played, with the times, for when someone asks what a video was. The last 20 sets are kept. Never shown on Stage.';
-  const nameDesc = 'With the time left. Bottom left on Stage, top left in the player.';
-  const progressDesc = 'The pink line along the top stays on in the player, on Stage and on the Wall.';
+  const nameDesc = 'With the time left and the line, top left in the player.';
+  const progressDesc = 'The pink line along the top stays on in the player and on the Wall.';
+  // The player and the Wall keep their own two rows, under Stage's.
+  const playerHead = '<div class="stage-sub-h" role="heading" aria-level="4">In the player and on the Wall</div>';
   const sizeFull = 'Free size keeps the size and spot you last left it at.';
   const nameField = `<input class="settings-text" type="text" maxlength="60" spellcheck="false" autocomplete="off"
           data-stage-text="windowName" placeholder="Vault Stage" value="${_stEsc(s.windowName)}" aria-label="Window name">`;
@@ -413,15 +557,16 @@ function stageSettingsHtml() {
         + xwRow
         + setLogRow
         + settingsRowHtml({ tag: 'label', sfind: 'stageTips', title: 'Tips when Stage opens', desc: 'How to share it in Discord.', control: _stSwitch('tips', s.tips) }),
-      screen: settingsRowHtml({
-        sfind: 'stageShowName', title: 'Show the name as a file starts', desc: nameDesc, attrs: _stTip(STAGE_NAME_DESC),
-        control: `<span class="stage-set-pair">${_stNum('nameSeconds', s.nameSeconds, 1, 30, 'Seconds the name shows')}
-        <label class="stage-set-sw" title="Show the name">${_stSwitch('showName', s.showName)}</label></span>`,
-      })
-        + settingsRowHtml({ tag: 'label', sfind: 'stageProgressAlways', title: 'Always show the progress line', desc: progressDesc, attrs: _stTip(STAGE_PROGRESS_DESC), control: _stSwitch('progressAlways', s.progressAlways) })
+      screen: _stagePictureRows(s, true)
         + settingsRowHtml({ sfind: 'stageImageSeconds', title: 'Show pictures for', desc: 'GIFs play at least one full loop.', control: _stNum('imageSeconds', s.imageSeconds, 1, 600, 'Seconds a picture shows') })
         + settingsRowHtml({ sfind: 'stageCursor', title: 'Hide the cursor', desc: 'After it stops moving over Stage.', control: _stNum('cursorSeconds', s.cursorSeconds, 1, 60, 'Seconds before the cursor hides') })
-        + _stageCountdownGroup(s, true),
+        + playerHead
+        + settingsRowHtml({
+          sfind: 'stageShowName', title: 'Show the name as a file opens', desc: nameDesc, attrs: _stTip(STAGE_NAME_DESC),
+          control: `<span class="stage-set-pair">${_stNum('nameSeconds', s.nameSeconds, 1, 30, 'Seconds the name shows')}
+        <label class="stage-set-sw" title="Show the name">${_stSwitch('showName', s.showName)}</label></span>`,
+        })
+        + settingsRowHtml({ tag: 'label', sfind: 'stageProgressAlways', title: 'Always show the progress line', desc: progressDesc, attrs: _stTip(STAGE_PROGRESS_DESC), control: _stSwitch('progressAlways', s.progressAlways) }),
       sound: settingsRowHtml({ tag: 'label', sfind: 'stageMuteVault', title: 'Mute Vault while Stage is open', desc: 'So viewers don’t hear the file twice.', control: _stSwitch('muteVault', s.muteVault) })
         + settingsRowHtml({ tag: 'label', sfind: 'stageEvenLoudness', title: 'Even out loudness on Stage', desc: loudDesc, attrs: _stTip(loudFull), control: _stSwitch('evenLoudness', s.evenLoudness) }),
       flow: settingsRowHtml({ sfind: 'stageFlowMeasure', title: 'Measure for Flow', desc: measureDesc, attrs: _stTip(measureFull), control: measureSel })
@@ -443,11 +588,12 @@ function stageSettingsHtml() {
       + xwRow
       + setLogRow
       + settingsRowHtml({ tag: 'label', sfind: 'stageTips', title: 'Tips when Stage opens', control: _stSwitch('tips', s.tips) }),
-    screen: settingsRowHtml({ sfind: 'stageShowName', title: lbl('Show the name as a file starts, for', _stNum('nameSeconds', s.nameSeconds, 1, 30, 'Seconds the name shows')), desc: nameDesc, attrs: _stTip(STAGE_NAME_DESC), control: `<label class="stage-set-sw">${_stSwitch('showName', s.showName)}</label>` })
-      + settingsRowHtml({ tag: 'label', sfind: 'stageProgressAlways', title: 'Always show the progress line', desc: progressDesc, attrs: _stTip(STAGE_PROGRESS_DESC), control: _stSwitch('progressAlways', s.progressAlways) })
+    screen: _stagePictureRows(s, false)
       + settingsRowHtml({ sfind: 'stageImageSeconds', title: lbl('Show pictures for', _stNum('imageSeconds', s.imageSeconds, 1, 600, 'Seconds a picture shows')), desc: 'GIFs play at least one full loop.' })
       + settingsRowHtml({ sfind: 'stageCursor', title: lbl('Hide the cursor after', _stNum('cursorSeconds', s.cursorSeconds, 1, 60, 'Seconds before the cursor hides')) })
-      + _stageCountdownGroup(s, false),
+      + playerHead
+      + settingsRowHtml({ sfind: 'stageShowName', title: lbl('Show the name as a file opens, for', _stNum('nameSeconds', s.nameSeconds, 1, 30, 'Seconds the name shows')), desc: nameDesc, attrs: _stTip(STAGE_NAME_DESC), control: `<label class="stage-set-sw">${_stSwitch('showName', s.showName)}</label>` })
+      + settingsRowHtml({ tag: 'label', sfind: 'stageProgressAlways', title: 'Always show the progress line', desc: progressDesc, attrs: _stTip(STAGE_PROGRESS_DESC), control: _stSwitch('progressAlways', s.progressAlways) }),
     sound: settingsRowHtml({ tag: 'label', sfind: 'stageMuteVault', title: 'Mute Vault while Stage is open', control: _stSwitch('muteVault', s.muteVault) })
       + settingsRowHtml({ tag: 'label', sfind: 'stageEvenLoudness', title: 'Even out loudness on Stage', desc: loudDesc, attrs: _stTip(loudFull), control: _stSwitch('evenLoudness', s.evenLoudness) }),
     flow: settingsRowHtml({ sfind: 'stageFlowMeasure', title: 'Measure for Flow', desc: measureDesc, attrs: _stTip(measureFull), control: measureSel })
@@ -462,19 +608,46 @@ function stageSettingsHtml() {
       ${lanes}`;
 }
 
+/*
+ * Saves in flight. A pill click changes the page at once (optimistic), so a
+ * second quick click works from the first one's result; the server's answer
+ * then settles it: what the server last said, with the clicks it has not
+ * answered yet on top. A save that fails is taken back out.
+ */
+let _stageConfirmed = null;    // the server's settings as last answered (null: none since the load)
+const _stagePending = [];      // patches sent and not yet answered, oldest first
+let _stageSaveSeq = 0;
+let _stageAnsweredSeq = 0;
+
+function _stageSettle() {
+  _stageSettings = _stagePending.reduce((s, e) => ({ ...s, ...e.patch }), { ..._stageConfirmed });
+}
+
 async function _stageSettingsSave(patch, root) {
+  if (!_stageConfirmed) _stageConfirmed = { ..._stageSettings };
+  const entry = { patch, seq: ++_stageSaveSeq };
+  _stagePending.push(entry);
+  _stageSettle();
+  _stageSettingsPaint(root);
+  const done = () => { const i = _stagePending.indexOf(entry); if (i >= 0) _stagePending.splice(i, 1); };
   try {
     const r = await fetch('/api/stage/settings', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
     });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw Object.assign(new Error(data.error || `Server returned ${r.status}`), { status: r.status });
-    _stageSettings = { ..._stageSettings, ...data };
+    done();
+    // An answer older than one already taken is not the server's latest word.
+    if (entry.seq > _stageAnsweredSeq) { _stageAnsweredSeq = entry.seq; _stageConfirmed = { ..._stageConfirmed, ...data }; }
+    _stageSettle();
     if (typeof TrackProgress !== 'undefined') TrackProgress.update(_stageSettings);
     if (typeof showToast === 'function') showToast('Saved');
     // An open Flow panel works its order out again (no measuring: player-lib/flow.js).
     if ('flowEdges' in patch && typeof flowSettingsChanged === 'function') flowSettingsChanged();
   } catch (err) {
+    // Not saved: back to what the server has, with any other clicks still on their way.
+    done();
+    _stageSettle();
     if (typeof showErrorToast === 'function') showErrorToast(err, 'saving the Stage settings');
   }
   _stageSettingsPaint(root);
@@ -490,7 +663,7 @@ function _stageSettingsPaint(root) {
   root.querySelectorAll('[data-stage-sel]').forEach((el) => { el.value = s[el.dataset.stageSel]; });
   root.querySelectorAll('[data-stage-xw]').forEach((el) => { el.checked = s.xwayland !== false; });
   root.querySelectorAll('[data-stage-warn]').forEach((el) => { if (document.activeElement !== el) el.value = _stWarnText(s.warnMinutes); });
-  root.querySelectorAll('[data-stage-cd-sum]').forEach((el) => { el.textContent = _stageCountdownSummary(s); });
+  _stagePicPaint(root, s);
 }
 
 /**
@@ -534,6 +707,27 @@ function stageSettingsWire(root) {
       const tab = e.target.closest('[data-stage-tab]');
       if (tab) { _stageTabSelect(root, tab.dataset.stageTab, false); return; }
       if (e.target.closest('[data-stage-cd-toggle]')) { _stageCdSet(root, !_stageCdOpen); return; }
+      // "On the Stage picture": one click, one save.
+      const pic = e.target.closest('[data-stage-pic]');
+      if (pic) {
+        const id = pic.dataset.stagePic;
+        // The Countdown pill (or Nothing) turned off: its rows close with it.
+        const st = _stPicState(_stageSettings);
+        if (_stageCdOpen && st.items.countdown && (id === 'countdown' || id === 'nothing')) _stageCdSet(root, false);
+        _stageSettingsSave(id === 'nothing' ? _stPicNothingPatch(_stageSettings) : _stPicItemPatch(_stageSettings, id), root);
+        return;
+      }
+      const fmt = e.target.closest('[data-stage-pic-fmt]');
+      if (fmt) {
+        if (fmt.dataset.stagePicFmt !== _stageSettings.pictureTimeFormat) _stageSettingsSave({ pictureTimeFormat: fmt.dataset.stagePicFmt }, root);
+        return;
+      }
+      const when = e.target.closest('[data-stage-pic-when]');
+      if (when) {
+        const k = when.dataset.stagePicWhen;
+        _stageSettingsSave({ [k]: !(k === 'pictureAlways' ? _stageSettings[k] === true : _stageSettings[k] !== false) }, root);
+        return;
+      }
       if (e.target.closest('[data-stage-setlog]')) {
         if (typeof SetLog !== 'undefined' && SetLog) SetLog.show();
         return;
@@ -567,7 +761,9 @@ function stageSettingsWire(root) {
   if (!_stageSettingsLoaded) {
     fetch('/api/stage/settings').then(r => (r.ok ? r.json() : null)).then((s) => {
       if (!s) return;
-      _stageSettings = { ...STAGE_SETTINGS_DEFAULTS, ...s };
+      // A save answered meanwhile is newer than this read.
+      if (!_stageAnsweredSeq) _stageConfirmed = { ...STAGE_SETTINGS_DEFAULTS, ...s };
+      _stageSettle();
       _stageSettingsLoaded = true;
       if (typeof TrackProgress !== 'undefined') TrackProgress.update(_stageSettings);
       _stageSettingsPaint(root);

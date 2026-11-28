@@ -499,15 +499,85 @@ body.layout-modern .stage-tips .st-btn:not(.st-pri) { background: var(--m-btn, r
 .settings-seg.stage-tabs { flex-wrap: wrap; margin: 0 0 12px; border-radius: 10px; max-width: 100%; }
 .stage-tabs .settings-seg-btn { font-size: 0.85rem; padding: 0.3rem 0.95rem; border-radius: 7px; }
 .stage-tabs .settings-seg-btn[aria-selected="true"] { background: var(--accent); color: var(--on-accent); }
-.stage-tab-panel[hidden], .stage-cd-more[hidden], .stage-cd-sum[hidden] { display: none; }
+.stage-tab-panel[hidden], .stage-cd-more[hidden] { display: none; }
 body.layout-modern .settings-card .stage-tab-panel > .settings-toggle:first-child { border-top: 0; }
 body:not(.layout-modern) .stage-tab-panel { margin-bottom: 1.25rem; }
-/* Countdown and warnings: what is on, then Set up; its rows open indented below */
-.stage-cd-row { cursor: default; align-items: center; }
-.stage-cd-acts { display: inline-flex; align-items: center; gap: 12px; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; }
-.stage-cd-sum { font-size: 0.8rem; color: var(--text-muted); text-align: right; }
+/* The countdown's rows: Set up beside the Countdown pill opens them indented below */
 .stage-cd-more > .settings-toggle { padding-left: 1.5rem; }
 body.layout-modern .settings-card .stage-cd-more > .settings-toggle { padding-left: 1.5rem; }
+.stage-cd-more { border-left: 2px solid var(--border); margin-left: 0.2rem; }
+
+/* "On the Stage picture": two rows of round pills, one click each (the
+   privacy chips' look, settings.css .settings-chip). Pressed: the accent
+   tint and a check mark. Nothing pressed: a quiet grey, not the accent. */
+.stage-pic-row { cursor: default; }
+.stage-pic-row .settings-toggle-text { flex: 1 1 100%; min-width: 0; }
+.stage-pic-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin-top: 0.45rem; }
+.stage-pic-chip {
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  padding: 0.3rem 0.75rem;
+  border: 1px solid var(--border); border-radius: 999px;
+  background: transparent; color: var(--text-secondary);
+  font-size: 0.8rem; font-family: inherit; line-height: 1.2;
+  cursor: pointer; white-space: nowrap; user-select: none;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+button.stage-pic-chip:hover, .stage-pic-in:hover { border-color: var(--accent); color: var(--text-primary); }
+.stage-pic-chip[aria-pressed="true"], .stage-pic-with.on {
+  background: var(--accent-bg); border-color: var(--accent); color: var(--text-primary);
+}
+.stage-pic-chip[aria-pressed="true"]::before, .stage-pic-with.on .stage-pic-in::before {
+  content: '\2713'; font-size: 0.72rem; font-weight: 700; color: var(--accent-hover-fg);
+}
+.stage-pic-nothing[aria-pressed="true"] { background: var(--tint-08); border-color: var(--text-secondary); }
+.stage-pic-nothing[aria-pressed="true"]::before { color: var(--text-primary); }
+.stage-pic-chip:focus-visible, .stage-pic-in:focus-visible, .stage-pic-fmt button:focus-visible, .stage-pic-link:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+/* "As a file starts" holds its seconds box: the words are the button. */
+.stage-pic-with { padding: 0.15rem 0.3rem 0.15rem 0.75rem; cursor: default; }
+.stage-pic-in {
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  background: none; border: 0; padding: 0.15rem 0; color: inherit; font: inherit; cursor: pointer;
+}
+.stage-pic-with .settings-num-wrap { display: inline-flex; align-items: center; gap: 4px; margin: 0; }
+.stage-pic-with .settings-num { width: 3.2rem; padding: 0.1rem 0.3rem; font-size: 0.8rem; margin: 0; }
+.stage-pic-with .settings-num-unit { font-size: 0.78rem; }
+.stage-pic-chip.dim { opacity: 0.4; }
+.stage-pic-sep { width: 1px; height: 1.3rem; background: var(--border); margin: 0 0.15rem; }
+/* The time's two looks, a small segmented choice beside Time */
+.stage-pic-fmt {
+  display: inline-flex; gap: 2px; padding: 2px;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--bg-tertiary);
+}
+.stage-pic-fmt[hidden], .stage-pic-link[hidden] { display: none; }
+.stage-pic-fmt button {
+  padding: 0.15rem 0.55rem; border: 0; border-radius: 999px; background: transparent;
+  color: var(--text-secondary); font: inherit; font-size: 0.74rem; cursor: pointer;
+  white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.stage-pic-fmt button:hover { color: var(--text-primary); }
+/* Pressed: the pressed pill's tint and edge, so its text reads at 4.5:1 in every palette */
+.stage-pic-fmt button[aria-pressed="true"] { background: var(--accent-bg); color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--accent); }
+.stage-pic-pair { display: inline-flex; align-items: center; gap: 0.3rem; }
+.stage-pic-link {
+  background: none; border: 0; padding: 0.2rem 0.25rem; cursor: pointer;
+  color: var(--accent-hover-fg); font: inherit; font-size: 0.78rem;
+  text-decoration: underline; text-underline-offset: 2px;
+}
+.stage-cd-nothing { margin: 0.5rem 0 0.2rem 1.5rem; }
+.stage-cd-nothing[hidden] { display: none; }
+.stage-pic-hint { display: block; margin-top: 0.45rem; }
+.settings-note.stage-pic-note { margin: 0.1rem 0 0.6rem; }
+/* The player's and the Wall's own rows, under a small heading */
+.stage-sub-h {
+  font-size: 0.7rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--text-muted); padding: 0.7rem 0 0.1rem; border-top: 1px solid var(--border);
+}
+body.layout-modern .settings-card .stage-sub-h + .settings-toggle { border-top: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .stage-pic-chip { transition: none; }
+}
 
 /* ── Basic Stage (picture-in-picture, player-lib/stage-control.js) ───── */
 

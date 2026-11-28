@@ -9,13 +9,14 @@
    When it shows:
    - The player: with the controls, and for the "name as a file starts"
      seconds when a file opens (Settings > Stage, showName / nameSeconds).
-   - mpv Stage: as a file starts (the same setting) and when the mouse moves
-     over the Stage window.
    - The Wall: on the block the mouse is over.
-   One switch for all three, "Always show the progress line" (Settings >
-   Stage, progressAlways, kept on the server with the other Stage settings so
-   mpv Stage can read it too): the line stays on at rest; the name and the
-   time left still fade.
+   "Always show the progress line" (Settings > Stage, progressAlways, kept
+   on the server with the other Stage settings) for the player and the Wall:
+   the line stays on at rest; the name and the time left still fade.
+   - mpv Stage has its own switches since 3.12.1 ("On the Stage picture":
+     stagePicture, stageShows): the name, the time (time left, or played and
+     length), the line and the countdown, or Nothing; as a file starts, always,
+     when the mouse moves.
 
    The pure parts (time left in words, how far along) run in Node for the
    tests. The browser part keeps that one setting (and the name seconds) for
@@ -72,6 +73,73 @@ const TrackProgress = (() => {
     return mode === 'clip' ? clipProgress(o) : fileProgress(o && o.t, o && o.d);
   }
 
+  /**
+   * The time played and the length, "6:22 / 15:12": the time played rounded
+   * down (it reads 0:00 at the start), the length as clock() reads it.
+   */
+  function playedText(t, d) {
+    const dur = Number(d);
+    if (!Number.isFinite(dur) || dur <= 0) return '';
+    const pos = Math.max(0, Math.min(dur, Number(t) || 0));
+    return `${clock(Math.floor(pos + 1e-6))} / ${clock(dur)}`;
+  }
+
+  /**
+   * The time beside the name on mpv Stage, in the chosen format: 'left'
+   * "8:50" (the time left, as before 3.12.1), 'both' "6:22 / 15:12".
+   * '' when the length is not known.
+   */
+  function timeText(t, d, format) {
+    const p = fileProgress(t, d);
+    if (!p) return '';
+    return format === 'both' ? playedText(t, d) : leftText(p.left);
+  }
+
+  /* ── What mpv Stage draws on its picture (Settings › Stage, "On the
+        Stage picture"). Stage only: the player and the Wall read the
+        older keys through fromStage below. ─────────────────────────── */
+
+  /**
+   * The Stage picture settings, from Stage settings (lib/stage/settings.js
+   * gives every key; a key missing falls back to the older ones the same way
+   * it does there, so Stage looks as before 3.12.1).
+   */
+  function stagePicture(s) {
+    const src = s && typeof s === 'object' ? s : {};
+    const bool = (k, dflt) => (typeof src[k] === 'boolean' ? src[k] : dflt);
+    const showName = src.showName !== false;
+    const n = Math.round(Number(src.pictureSeconds != null ? src.pictureSeconds : src.nameSeconds));
+    return {
+      nothing: bool('pictureNothing', false),
+      name: bool('pictureName', showName),
+      time: bool('pictureTime', true),
+      line: bool('pictureLine', true),
+      countdown: src.warnOn === true || src.countdownOn === true,
+      format: src.pictureTimeFormat === 'both' ? 'both' : 'left',
+      start: bool('pictureStart', showName),
+      always: bool('pictureAlways', src.progressAlways === true),
+      mouse: bool('pictureMouse', true),
+      seconds: Number.isFinite(n) ? Math.max(1, Math.min(30, n)) : DEFAULTS.nameSeconds,
+    };
+  }
+
+  /**
+   * What shows on the picture at a moment. brief: within the seconds after a
+   * file started or the mouse moved (only when that "When" is on, which the
+   * engine decides). The name shows only then; Always keeps the time and the
+   * line on at rest too. The countdown keeps its own timing
+   * (stage-countdown.js). Nothing: nothing at all, at every moment.
+   */
+  function stageShows(p, { brief = false } = {}) {
+    if (!p || p.nothing) return { name: false, time: false, line: false, countdown: false };
+    return {
+      name: p.name && brief,
+      time: p.time && (brief || p.always),
+      line: p.line && (brief || p.always),
+      countdown: p.countdown,
+    };
+  }
+
   /* ── The setting, in the browser ──────────────────────────────────── */
 
   const DEFAULTS = Object.freeze({ always: false, showName: true, nameSeconds: 3 });
@@ -118,7 +186,7 @@ const TrackProgress = (() => {
   /** Load once (a locked library refuses the first try: asked again when a page needs it). */
   function ensure() { return loaded ? Promise.resolve(cur) : load(); }
 
-  return { clock, leftText, fileProgress, clipProgress, wallProgress, fromStage, settings, update, load, ensure, DEFAULTS };
+  return { clock, leftText, playedText, timeText, fileProgress, clipProgress, wallProgress, stagePicture, stageShows, fromStage, settings, update, load, ensure, DEFAULTS };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = TrackProgress;

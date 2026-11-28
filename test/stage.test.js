@@ -157,6 +157,56 @@ test('settings: defaults, and a stored object normalised', () => {
   assert.ok(!('extra' in s));
 });
 
+test('settings: "On the Stage picture" keys, their defaults, and a file from before 3.12.1 starting from the old keys', () => {
+  const D = stageSettings.DEFAULTS;
+  assert.deepStrictEqual(
+    ['pictureNothing', 'pictureName', 'pictureTime', 'pictureLine', 'pictureTimeFormat', 'pictureStart', 'pictureSeconds', 'pictureAlways', 'pictureMouse'].map(k => D[k]),
+    [false, true, true, true, 'left', true, 3, false, true]);
+  // An old file: the name and its moment follow "Show the name", the seconds follow
+  // its seconds, Always follows "Always show the progress line"; time, line and mouse on.
+  const old = stageSettings.normalize({ showName: false, nameSeconds: 9, progressAlways: true, windowName: 'Mine' });
+  assert.deepStrictEqual(
+    [old.pictureName, old.pictureStart, old.pictureSeconds, old.pictureAlways, old.pictureTime, old.pictureLine, old.pictureMouse, old.pictureNothing, old.pictureTimeFormat],
+    [false, false, 9, true, true, true, true, false, 'left']);
+  // The old keys are kept as they were, for the player and the Wall.
+  assert.deepStrictEqual([old.showName, old.nameSeconds, old.progressAlways], [false, 9, true]);
+  // Once stored, the Stage keys win, and a change to the old ones (the player's rows) leaves Stage alone.
+  const stored = stageSettings.normalize(old);
+  const v = stageSettings.validatePatch({ showName: true, nameSeconds: 4, progressAlways: false }, stored);
+  assert.strictEqual(v.ok, true);
+  assert.deepStrictEqual([v.settings.pictureName, v.settings.pictureStart, v.settings.pictureSeconds, v.settings.pictureAlways], [false, false, 9, true]);
+  assert.deepStrictEqual([v.settings.showName, v.settings.nameSeconds, v.settings.progressAlways], [true, 4, false]);
+  // And the Stage keys change Stage only.
+  const w = stageSettings.validatePatch({ pictureName: true, pictureSeconds: 12, pictureNothing: true, pictureTimeFormat: 'both' }, stored);
+  assert.deepStrictEqual([w.settings.pictureName, w.settings.pictureSeconds, w.settings.pictureNothing, w.settings.pictureTimeFormat], [true, 12, true, 'both']);
+  assert.deepStrictEqual([w.settings.showName, w.settings.nameSeconds, w.settings.progressAlways], [false, 9, true]);
+  // A stored bad value falls back to what the old keys say, not to a made-up default.
+  assert.strictEqual(stageSettings.normalize({ showName: false, pictureName: 'yes' }).pictureName, false);
+  assert.strictEqual(stageSettings.normalize({ pictureSeconds: 99 }).pictureSeconds, 30);
+  assert.strictEqual(stageSettings.normalize({ pictureTimeFormat: 'elapsed' }).pictureTimeFormat, 'left');
+});
+
+test('settings: the Stage picture keys are checked like the rest (true or false, whole seconds 1 to 30, left or both)', () => {
+  const base = stageSettings.normalize({});
+  for (const k of ['pictureNothing', 'pictureName', 'pictureTime', 'pictureLine', 'pictureStart', 'pictureAlways', 'pictureMouse']) {
+    assert.strictEqual(stageSettings.validatePatch({ [k]: false }, base).ok, true, k);
+    assert.strictEqual(stageSettings.validatePatch({ [k]: false }, base).settings[k], false, k);
+    const bad = stageSettings.validatePatch({ [k]: 'no' }, base);
+    assert.strictEqual(bad.ok, false, k);
+    assert.match(bad.error, new RegExp(`${k} must be true or false`));
+  }
+  assert.strictEqual(stageSettings.validatePatch({ pictureSeconds: 30 }, base).settings.pictureSeconds, 30);
+  for (const n of [0, 31, 2.5, 'lots']) assert.strictEqual(stageSettings.validatePatch({ pictureSeconds: n }, base).ok, false, String(n));
+  assert.strictEqual(stageSettings.validatePatch({ pictureTimeFormat: 'both' }, base).settings.pictureTimeFormat, 'both');
+  assert.strictEqual(stageSettings.DEFAULTS.pictureCountdownWas, 'both');
+  for (const v of ['warn', 'clock', 'both']) assert.strictEqual(stageSettings.validatePatch({ pictureCountdownWas: v }, base).settings.pictureCountdownWas, v);
+  assert.strictEqual(stageSettings.validatePatch({ pictureCountdownWas: 'none' }, base).ok, false);
+  assert.strictEqual(stageSettings.normalize({ pictureCountdownWas: 'x' }).pictureCountdownWas, 'both');
+  const f = stageSettings.validatePatch({ pictureTimeFormat: 'elapsed' }, base);
+  assert.strictEqual(f.ok, false);
+  assert.match(f.error, /left or both/);
+});
+
 test('settings: a POST body is checked strictly', () => {
   const base = stageSettings.normalize({});
   assert.strictEqual(stageSettings.validatePatch({ imageSeconds: 5 }, base).settings.imageSeconds, 5);
@@ -543,6 +593,15 @@ test('Settings › Stage: read, saved, checked; the mpv path is not a setting a 
   const stored = JSON.parse(fs.readFileSync(process.env.VAULT_SETTINGS_FILE, 'utf8'));
   assert.strictEqual(stored.stage.windowName, 'Friday show');
   assert.ok(!stored.stageMpv);
+  // "On the Stage picture": saved to the file and read back the same.
+  const p = await post('/api/stage/settings', { pictureNothing: true, pictureTimeFormat: 'both', pictureSeconds: 7, pictureMouse: false });
+  assert.strictEqual(p.status, 200);
+  const again = await (await fetch(base + '/api/stage/settings')).json();
+  assert.deepStrictEqual([again.pictureNothing, again.pictureTimeFormat, again.pictureSeconds, again.pictureMouse], [true, 'both', 7, false]);
+  const file = JSON.parse(fs.readFileSync(process.env.VAULT_SETTINGS_FILE, 'utf8')).stage;
+  assert.deepStrictEqual([file.pictureNothing, file.pictureTimeFormat, file.pictureSeconds, file.pictureMouse], [true, 'both', 7, false]);
+  assert.strictEqual((await post('/api/stage/settings', { pictureTimeFormat: 'elapsed' })).status, 400);
+  assert.strictEqual((await post('/api/stage/settings', { pictureNothing: false })).status, 200);
 });
 
 test('Choose mpv: the native picker only (never a path from the request); off on test servers; Find it again forgets the pick', async () => {

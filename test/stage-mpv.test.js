@@ -31,6 +31,7 @@ const { makeIpcPath, loadfileTakesIndex, createMpvHost } = require('../lib/stage
 const Overlay = require('../lib/stage/mpv-overlay');
 const { parseLine, watchWindow } = require('../lib/stage/mpv-window');
 const { createEngine, WAIT_UPCOMING_MS, LOAD_TIMEOUT_MS } = require('../lib/stage/engine');
+const TrackProgress = require('../player-lib/track-progress.js');
 
 // mpv-ipc's connect and reconnect retry timers are unref'd (they must never
 // hold Vault open), and in the server something always holds the event loop.
@@ -952,20 +953,23 @@ test('track: as a file starts the name shows with the time left beside it and th
   assert.deepStrictEqual(e.mpv.log.filter(l => l[0] === 'named' && l[2] === Overlay.PROGRESS_ID).pop(), ['named', 'osd-overlay', Overlay.PROGRESS_ID, 'none']);
 });
 
-test('track: with Always show the progress line the line stays at rest and keeps moving; the name and time left still fade', async () => {
+test('track: with Always the time and the line stay at rest and keep moving; the name still fades', async () => {
+  // A settings file from before 3.12.1 with "Always show the progress line" on: Stage's Always.
   const e = await trackEngine({ progressAlways: true });
   await e.clock.tick(4000);
   let s = track(e);
-  assert.strictEqual(s.label, '');
+  assert.match(s.label, /^\{\\an1[^}]*\\1a&H00&[^}]*\}\{\\b0\\1a&H1A&\}1:30$/, 'the time alone, at full');
+  assert.ok(!s.label.includes('city-night'), 'the name has faded');
   assert.match(s.line, /l 128 0 128 3 0 3/);
   await e.prop('time-pos', 75);
   e.engine.sendStatus(true);
   assert.match(track(e).line, /l 960 0 960 3 0 3/);
+  assert.match(track(e).label, /0:25$/);
   // Turned off from Settings: gone at once.
-  e.engine.settingsChanged({ showName: true, nameSeconds: 3, progressAlways: false });
-  assert.strictEqual(track(e).line, '');
+  e.engine.settingsChanged({ showName: true, nameSeconds: 3, pictureAlways: false });
+  assert.deepStrictEqual([track(e).label, track(e).line], ['', '']);
   // Hold (black) hides it; Hold off brings it back.
-  e.engine.settingsChanged({ showName: true, nameSeconds: 3, progressAlways: true });
+  e.engine.settingsChanged({ showName: true, nameSeconds: 3, pictureAlways: true });
   e.engine.command({ type: 'hold', on: true });
   assert.strictEqual(track(e).line, '');
   e.engine.command({ type: 'hold', on: false });
@@ -1014,6 +1018,124 @@ test('track: names off, no start moment; the mouse then shows only the time left
   await p.clock.tick(400);
   assert.ok(!track(p).label.includes('city-night'));
   assert.match(track(p).label, /1:30$/);
+});
+
+/* ── "On the Stage picture": every what x when, both time formats, Nothing ── */
+
+const PIC_WHATS = [];
+for (const name of [false, true]) for (const time of [false, true]) for (const line of [false, true]) PIC_WHATS.push({ name, time, line });
+const PIC_WHENS = [];
+for (const start of [false, true]) for (const always of [false, true]) for (const mouse of [false, true]) PIC_WHENS.push({ start, always, mouse });
+
+/** What should show at a moment, worked out on its own (the mockup's rules). */
+function picWant(what, when, moment) {
+  const brief = moment === 'start' ? when.start : moment === 'mouse' ? when.mouse : false;
+  return { name: what.name && brief, time: what.time && (brief || when.always), line: what.line && (brief || when.always) };
+}
+
+/** What the engine drew: the name, the time and the line, as true or false (after a status tick, 4 a second on Stage). */
+function picDrawn(e, timeRe) {
+  e.engine.sendStatus(true);
+  const s = track(e);
+  return { name: s.label.includes('city-night-drive'), time: timeRe.test(s.label), line: s.line !== '' };
+}
+
+const picSettings = (what, when, extra = {}) => ({
+  pictureName: what.name, pictureTime: what.time, pictureLine: what.line,
+  pictureStart: when.start, pictureAlways: when.always, pictureMouse: when.mouse, pictureSeconds: 3, ...extra,
+});
+
+test('Stage picture: every what (name, time, line) with every when (as a file starts, always, mouse), at the start, at rest and after a mouse move', async () => {
+  for (const what of PIC_WHATS) {
+    for (const when of PIC_WHENS) {
+      const tag = `${JSON.stringify(what)} ${JSON.stringify(when)}`;
+      const e = await trackEngine(picSettings(what, when));
+      await e.clock.tick(400);
+      assert.deepStrictEqual(picDrawn(e, /1:30$/), picWant(what, when, 'start'), `start ${tag}`);
+      await e.clock.tick(4000);
+      assert.deepStrictEqual(picDrawn(e, /1:30$/), picWant(what, when, 'rest'), `rest ${tag}`);
+      await e.prop('mouse-pos', { x: 1, y: 1, hover: true });
+      await e.prop('mouse-pos', { x: 9, y: 1, hover: true });
+      await e.clock.tick(400);
+      assert.deepStrictEqual(picDrawn(e, /1:30$/), picWant(what, when, 'mouse'), `mouse ${tag}`);
+      await e.clock.tick(4000);
+      assert.deepStrictEqual(picDrawn(e, /1:30$/), picWant(what, when, 'rest'), `rest again ${tag}`);
+    }
+  }
+});
+
+test('Stage picture: the time as time left ("1:30") or as played and length ("0:10 / 1:40"), as a file starts and with Always', async () => {
+  for (const always of [false, true]) {
+    const left = await trackEngine({ pictureTimeFormat: 'left', pictureAlways: always });
+    await left.clock.tick(400);
+    assert.match(track(left).label, /\}city-night-drive\\h\\h\\h\{\\b0[^}]*\}1:30$/);
+    const both = await trackEngine({ pictureTimeFormat: 'both', pictureAlways: always });
+    await both.clock.tick(400);
+    assert.match(track(both).label, /\}city-night-drive\\h\\h\\h\{\\b0[^}]*\}0:10 \/ 1:40$/);
+    await both.prop('time-pos', 62.7);
+    both.engine.sendStatus(true);
+    assert.match(track(both).label, /1:02 \/ 1:40$/, 'the time played rounds down');
+    await both.clock.tick(4000);
+    assert.strictEqual(/1:02 \/ 1:40$/.test(track(both).label), always, `at rest only with Always (${always})`);
+  }
+  // Changed while Stage is open: the next draw has it.
+  const e = await trackEngine({ pictureAlways: true });
+  await e.clock.tick(4000);
+  assert.match(track(e).label, /\}1:30$/);
+  e.engine.settingsChanged({ pictureAlways: true, pictureTimeFormat: 'both' });
+  assert.match(track(e).label, /\}0:10 \/ 1:40$/);
+});
+
+test('Stage picture: Always keeps the time at full while the name fades on its own', async () => {
+  const e = await trackEngine({ pictureAlways: true });
+  await e.clock.tick(400);
+  assert.match(track(e).label, /city-night-drive\\h\\h\\h\{\\b0\\1a&H1A&\}1:30$/, 'both shown, one fade');
+  // Into the fade out: the name dims, the time keeps its full edge.
+  await e.clock.tick(3000 + 120);
+  const mid = track(e).label;
+  assert.ok(track(e).fade > 0 && track(e).fade < 1, 'fading');
+  assert.match(mid, /city-night-drive\\h\\h\\h\{\\b0\\1a&H1A&\\3a&H50&\\4a&H60&\}1:30$/);
+});
+
+test('Stage picture: Nothing draws nothing at every moment, a mouse move brings nothing back, and turning it off brings back what was on', async () => {
+  const all = { pictureName: true, pictureTime: true, pictureLine: true, pictureStart: true, pictureAlways: true, pictureMouse: true };
+  const e = await trackEngine({ ...all, pictureNothing: true });
+  const none = () => assert.deepStrictEqual([track(e).fade, track(e).label, track(e).line], [0, '', '']);
+  await e.clock.tick(400);
+  none();
+  await e.clock.tick(4000);
+  none();
+  await e.prop('mouse-pos', { x: 1, y: 1, hover: true });
+  await e.prop('mouse-pos', { x: 40, y: 30, hover: true });
+  await e.clock.tick(400);
+  none();
+  e.engine.sendStatus(true);
+  none();
+  const drawn = e.mpv.log.filter(l => l[0] === 'named' && (l[2] === Overlay.NAME_ID || l[2] === Overlay.PROGRESS_ID) && l[3] === 'data');
+  assert.deepStrictEqual(drawn, [], 'nothing ever sent to mpv to draw');
+  // Turned off while it plays: Always brings the time and line back at once.
+  e.engine.settingsChanged({ ...all, pictureNothing: false });
+  assert.match(track(e).label, /1:30$/);
+  assert.notStrictEqual(track(e).line, '');
+  // And on again: gone at once.
+  e.engine.settingsChanged({ ...all, pictureNothing: true });
+  none();
+});
+
+test('Stage picture: settings from before 3.12.1 draw as they did (name and its seconds, mouse brings the time and line)', async () => {
+  // showName off: no start moment; the mouse shows the time and the line (the test above, "names off").
+  const off = TrackProgress.stagePicture({ showName: false, nameSeconds: 7, progressAlways: false });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(off)), { nothing: false, name: false, time: true, line: true, countdown: false, format: 'left', start: false, always: false, mouse: true, seconds: 7 });
+  const on = TrackProgress.stagePicture({ showName: true, nameSeconds: 3, progressAlways: true, warnOn: true });
+  assert.deepStrictEqual([on.name, on.start, on.always, on.countdown, on.seconds], [true, true, true, true, 3]);
+  // The Stage keys win over the old ones once they are there.
+  const set = TrackProgress.stagePicture({ showName: false, nameSeconds: 7, pictureName: true, pictureStart: true, pictureSeconds: 12, pictureMouse: false });
+  assert.deepStrictEqual([set.name, set.start, set.seconds, set.mouse], [true, true, 12, false]);
+  const e = await trackEngine({ showName: true, nameSeconds: 5 });
+  await e.clock.tick(400 + 4500);
+  assert.strictEqual(track(e).fade, 1, 'the name seconds still count for Stage');
+  await e.clock.tick(1000);
+  assert.strictEqual(track(e).fade, 0);
 });
 
 test('track: a picture shows only its name (no time left, no line); a long name is cut so the time left fits', async () => {

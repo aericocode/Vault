@@ -92,8 +92,10 @@ test('countdown settings: rows in both looks, in Settings search, the error line
     assert.ok(ui.includes(`sfind: '${id}'`), `${id} row`);
     assert.ok(read('player-lib/settings-search.js').includes(`id: '${id}'`), `${id} in Settings search`);
   }
-  assert.match(ui, /_stageCountdownGroup\(s, true\)/, 'Modern');
-  assert.match(ui, /_stageCountdownGroup\(s, false\)/, 'Classic');
+  // Under the Countdown pill of "On the Stage picture", in both looks.
+  assert.match(ui, /_stagePictureRows\(s, true\)/, 'Modern');
+  assert.match(ui, /_stagePictureRows\(s, false\)/, 'Classic');
+  assert.match(ui, /data-stage-cd-more[\s\S]{0,400}\$\{_stageCountdownRows\(s, modern\)\}/);
   assert.match(read('css/stage-remote.css'), /\.stage-warn-err\[hidden\] \{ display: none; \}/);
   for (const f of ['player-lib/stage-countdown.js', 'player-lib/stage-settings-ui.js', 'lib/stage/mpv-overlay.js']) assert.ok(!read(f).includes('—'), `${f}: no em dash`);
   const html = read('db-viewer.html');
@@ -414,6 +416,21 @@ test('engine: the time left is the rest of the file plus what follows, sent with
   await e.at(1);
   assert.strictEqual(e.lastStatus().left, 299);
   assert.match(e.drawn(), /\}4:59/);
+});
+
+test('engine: Nothing on the Stage picture draws no countdown and no warning; turned off, the clock is back', async () => {
+  const e = engineFor({ settings: { pictureNothing: true } });
+  await playing(e);
+  for (let t = 298; t <= 301; t++) await e.at(t);
+  assert.ok(!e.overlays.some(d => /minutes left/.test(d)), 'no warning');
+  await e.at(400, { wall: 99000 });
+  await e.at(600);
+  assert.strictEqual(e.lastStatus().left, 300, 'the time left still goes to Control (the Stage bar)');
+  assert.ok(!e.overlays.some(Boolean), 'nothing drawn in the corner');
+  e.setSettings({ pictureNothing: false });
+  assert.match(e.drawn(), /\}5:00$/);
+  e.setSettings({ pictureNothing: true });
+  assert.strictEqual(e.drawn(), '');
 });
 
 test('engine: an automatic hand-over to a file with a saved spot counts from 0 (mpv starts it there), never a dip', async () => {
