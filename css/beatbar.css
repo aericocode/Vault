@@ -160,17 +160,8 @@
   outline: 2px solid #7aa8ff;
 }
 
-/* Toggle + settings buttons in the player controls */
-.beatbar-toggle,
-.beatbar-settings-btn { opacity: 0.8; }
-
-.beatbar-settings-btn:hover { opacity: 1; }
-
-.beatbar-settings-btn.gear-open {
-  opacity: 1;
-  border-color: #7aa8ff !important;
-  background: rgba(122, 168, 255, 0.18);
-}
+/* The toggle in the Editor's mix player controls */
+.beatbar-toggle { opacity: 0.8; }
 
 /* Unmistakable ON/OFF state on the toggle. Fixed footprint: ON and OFF take
    exactly the same space, so flipping the state can never nudge the row. */
@@ -206,14 +197,9 @@
 
 body.layout-modern .beatbar-gear { display: inline-flex; align-items: center; justify-content: center; }
 body.layout-modern .beatbar-gear .vi { width: 14px; height: 14px; }
-body.layout-modern .beatbar-toggle .nav-icon .vi,
-body.layout-modern .beatbar-settings-btn .nav-icon .vi { width: 16px; height: 16px; }
+body.layout-modern .beatbar-toggle .nav-icon .vi { width: 16px; height: 16px; }
 body.layout-modern .beatbar-toggle.beatbar-btn-on {
   border-color: color-mix(in srgb, var(--pl-accent-text) 50%, transparent) !important;
   background: color-mix(in srgb, var(--pl-accent-text) 14%, transparent);
 }
 body.layout-modern .beatbar-toggle.beatbar-btn-on .beatbar-state { background: var(--pl-accent-text); color: #16161b; }
-body.layout-modern .beatbar-settings-btn.gear-open {
-  border-color: color-mix(in srgb, var(--pl-accent-text) 50%, transparent) !important;
-  background: color-mix(in srgb, var(--pl-accent-text) 14%, transparent);
-}

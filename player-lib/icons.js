@@ -15,7 +15,7 @@
    - vaultIconSwap(emoji, name)    emoji for Classic + icon for Modern
    - vaultTypeIcon(mediaType)      the file type icon tiles show with no picture
    - vaultStripLeadingEmoji(text)  "💾 Saved" -> "Saved" (toasts, in Modern)
-   - vaultToastText(text)          the toast's words for the current look
+   - vaultToastText(text)          the toast's words, leading emoji dropped
    - vaultIconsUpgrade(root)       fill static markup: <span data-vi="name">📚 </span>
    ========================================================================= */
 
@@ -263,13 +263,14 @@ function vaultStripLeadingEmoji(text) {
   return out.trim() ? out : s;
 }
 
+/** Always true: Classic was removed in 3.12.1. Kept for callers that still ask. */
 function vaultIsModern() {
-  return typeof window !== 'undefined' && typeof window.isModernLayout === 'function' && window.isModernLayout();
+  return true;
 }
 
-/** What a toast says in the current look: Modern drops the leading emoji. */
+/** What a toast says: the leading emoji is dropped. */
 function vaultToastText(text) {
-  return vaultIsModern() ? vaultStripLeadingEmoji(text) : String(text == null ? '' : text);
+  return vaultStripLeadingEmoji(text);
 }
 
 /**

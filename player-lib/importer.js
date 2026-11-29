@@ -249,7 +249,6 @@
 
   /* Icons: the emoji for Classic, a line icon for Modern, side by side. */
   const ico = (emoji, name) => (typeof vaultIconSwap === 'function' ? vaultIconSwap(emoji, name) : escapeHtml(emoji));
-  const modernLook = () => (typeof vaultIsModern === 'function' && vaultIsModern());
   /** Settings > General > AI scan is Off: no scan panel, no scan toast, no nudge. */
   const aiOff = () => !!(window.vaultAiScan && window.vaultAiScan.isOff());
   const n0 = (v) => Number(v) || 0;
@@ -1625,15 +1624,14 @@
      after a moment also gets a toast saying where to look. */
   const PICKER_HINT_MS = 900;
   const PICKER_LABELS = {
-    // busy: what the Modern Add menu shows; classicBusy: short enough for
-    // Classic's header row, where the button itself shows.
-    folder: { idle: '📁 Add folder', busy: '📁 Waiting for the folder picker…', classicBusy: '📁 Picker open…' },
-    files: { idle: '📄 Add files', busy: '📄 Waiting for the file picker…', classicBusy: '📄 Picker open…' },
+    // busy: what the Add menu shows (player-lib/header-fit.js copies it).
+    folder: { idle: '📁 Add folder', busy: '📁 Waiting for the folder picker…' },
+    files: { idle: '📄 Add files', busy: '📄 Waiting for the file picker…' },
   };
   /** @returns {{ answered(): void, done(): void }} */
   function pickerBusy(btn, kind) {
     const labels = PICKER_LABELS[kind];
-    if (btn) { btn.disabled = true; btn.textContent = modernLook() ? labels.busy : labels.classicBusy; }
+    if (btn) { btn.disabled = true; btn.textContent = labels.busy; }
     const hint = setTimeout(() => {
       showToast(`Waiting for the ${kind === 'folder' ? 'folder' : 'file'} picker. It may be behind this window.`);
     }, PICKER_HINT_MS);

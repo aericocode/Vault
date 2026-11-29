@@ -1,17 +1,14 @@
 /* =========================================================================
    SETTINGS — the app's info + preferences hub (replaces the old license UI)
 
-   A dim ⚙ button at the end of .header-buttons opens a house-style modal with
-   left-nav sections: Settings · Library · Face search · Keyboard shortcuts · Guides ·
-   Models · Seed packs · Backend · About.
-
-   Modern has its own menu, grouped with line icons (player-lib/settings-kit.js
+   A dim gear button at the end of .header-buttons opens a house-style modal.
+   Its menu is grouped, with line icons (player-lib/settings-kit.js
    SETTINGS_PAGES_MODERN): General · Privacy and security · Keyboard shortcuts ·
-   Library and files · Face search · Models and scanning · AI servers · Seed
-   packs · Guides · About. Its pages are built from the kit's cards and rows;
-   Classic's pages are drawn as they always were. A page id from either look
-   finds its page in the other (settingsResolvePage), so deep links keep
-   working whichever look is on.
+   Stage · Library and files · Face search · Private sharing · Models and
+   scanning · AI servers · Seed packs · Guides · About. Its pages are built
+   from the kit's cards and rows. The older page ids (settings, backend, from
+   the Classic look removed in 3.12.1) still land on their pages
+   (settingsResolvePage), so deep links keep working.
 
    All preferences persist to localStorage under one JSON blob (vault_settings)
    and are applied at boot (the privacy-mode body class is applied the moment
@@ -65,25 +62,24 @@
     scanWorkers: 2,         // files the vision model scans in parallel after an import
     unlockHoldSeconds: 0,   // press-and-hold on the lock before the password box (0 = single click)
     gamifyHidden: false,    // hide the Obsession chip + toasts (scoring continues)
-    libraryView: 'grid',    // Modern: 'grid' (tiles) | 'table' (rows, player-lib/table-view.js)
-    tableColumns: null,     // Modern table: visible column keys; null = the default set
+    libraryView: 'grid',    // 'grid' (tiles) | 'table' (rows, player-lib/table-view.js)
+    tableColumns: null,     // Table view: visible column keys; null = the default set
     libraryLayout: 'pages', // 'pages' (whole rows, one screenful) | 'continuous' (free scroll)
     cardSize: 'M',          // 'S' | 'M' | 'L' — minimum tile width, mapped in cards.js
-    layoutStyle: 'modern',  // 'modern' (the default since 3.9) | 'classic' (the original look)
-    // Modern only: { mode: 'dark'|'light'|'system', palette, custom: { accent, second, tint } }
+    // (layoutStyle is gone: the Classic look was removed in 3.12.1, load() drops a stored one.)
+    // { mode: 'dark'|'light'|'system', palette, custom: { accent, second, tint } }
     // (player-lib/theme-colors.js normalizeTheme; put on the page by theme-boot.js).
     theme: null,
-    cardMinWidth: 0,        // Modern's size slider, px (120-480); 0 = follow cardSize
+    cardMinWidth: 0,        // The library Size slider, px (120-480); 0 = follow cardSize
     facesCardWidth: 180,    // Faces tab: person card width in px (its Size slider)
     facesFileWidth: 0,      // Faces person page: file tile width in px (0 = follow cardSize)
-    libraryDeepOpen: false, // Settings > Library: is the deep-search section expanded
     // How each list filter's popover orders its options: 'az' or 'count', one
     // entry per filter key (popSort.language, popSort.theme...). Not in the
     // Settings modal: it is set by the toggle in the popover itself.
     popSort: {},
-    dockOpen: false,        // Modern: is the docked preview pane open (player-lib/dock.js)
-    dockWidth: 380,         // Modern: its width in px, clamped to 300..50% of the window
-    railOpen: null,         // Modern: left filter rail open (true/false); null = by window width
+    dockOpen: false,        // Is the docked preview pane open (player-lib/dock.js)
+    dockWidth: 380,         // Its width in px, clamped to 300..50% of the window
+    railOpen: null,         // Left filter rail open (true/false); null = by window width
     collectionFiltersOpen: false, // Collections tab: filters shown (rail or chip rows); off by default
     wall: {},               // Wall tab controls (validated in wall.js)
     // The selection bar's pinned buttons: action ids (selection.js SEL_ACTIONS),
@@ -92,7 +88,9 @@
     // Header tabs the user hid (ids from HIDEABLE_TABS; Library never).
     // player-lib/tab-visibility.js draws the header from it.
     hiddenTabs: [],
-    _lastMediaId: null,     // internal: id for restoreSession
+    // The order of those tabs after Library; [] = the usual order (see cleanTabOrder).
+    tabOrder: [],
+    _lastMediaId: null,    // internal: id for restoreSession
   };
 
   /* The header tabs that can be hidden, in header order. Library cannot be:
@@ -101,6 +99,18 @@
   const HIDEABLE_TABS = ['collections', 'faces', 'editor', 'games', 'wall'];
   /** Only known ids, each once, in header order (so equal choices compare equal). */
   const cleanHiddenTabs = (v) => (Array.isArray(v) ? HIDEABLE_TABS.filter(id => v.includes(id)) : []);
+  /** All five, in the user's order: the known ids of a stored list, each once,
+      then the ones it leaves out in the usual order (a tab added later lands
+      at the end). */
+  const tabOrderFull = (v) => {
+    const picked = Array.isArray(v) ? [...new Set(v.filter(id => HIDEABLE_TABS.includes(id)))] : [];
+    return [...picked, ...HIDEABLE_TABS.filter(id => !picked.includes(id))];
+  };
+  /** The stored form: [] for the usual order (so it is never sent), else all five. */
+  const cleanTabOrder = (v) => {
+    const full = tabOrderFull(v);
+    return full.every((id, i) => id === HIDEABLE_TABS[i]) ? [] : full;
+  };
 
   let settings = { ...DEFAULTS };
 
@@ -272,6 +282,24 @@
       repeatChanged = true;
     }
     if (repeatChanged) save();
+    // The Classic look was removed in 3.12.1: a stored layoutStyle (either
+    // value) is dropped from this browser's copy, so nothing reads it and
+    // an older Vault opened later starts on its default, Modern. The settings
+    // file is not asked for it any more either (not in SYNC_KEYS).
+    if ('layoutStyle' in settings) {
+      delete settings.layoutStyle;
+      save();
+    }
+    for (const key of [SYNC_PENDING_KEY, SYNC_REJECTED_KEY]) {
+      try {
+        const p = JSON.parse(localStorage.getItem(key) || 'null');
+        if (p && typeof p === 'object' && !Array.isArray(p) && 'layoutStyle' in p) {
+          delete p.layoutStyle;
+          if (Object.keys(p).length) localStorage.setItem(key, JSON.stringify(p));
+          else localStorage.removeItem(key);
+        }
+      } catch {}
+    }
     // A hand-edited or older blob: always a complete, valid theme in memory.
     // Not saved back, so a profile that never picked one stores nothing.
     settings.theme = normalizeThemeSetting(settings.theme);
@@ -330,10 +358,10 @@
      to SYNC_KEYS here and to SPECS in lib/ui-settings.js. */
 
   const SYNC_KEYS = [
-    'layoutStyle', 'theme', 'cardSize', 'cardMinWidth', 'libraryLayout', 'libraryView', 'tableColumns',
+    'theme', 'cardSize', 'cardMinWidth', 'libraryLayout', 'libraryView', 'tableColumns',
     'facesCardWidth', 'facesFileWidth', 'privacyMode', 'privacyHide', 'resumePlayback', 'restoreSession',
     'repeatMode', 'unlockHoldSeconds', 'scanWorkers', 'gamifyHidden', 'popSort', 'selBarPinned',
-    'hiddenTabs',
+    'hiddenTabs', 'tabOrder',
   ];
   // Sent in parts (lib/ui-settings.js PARTIAL). tableColumns and selBarPinned
   // are lists picked in one menu and are sent whole.
@@ -348,7 +376,7 @@
   // stays in vault_settings_pending meanwhile.
   const SYNC_MAX_TRIES = 8;
   // Settings that change how the library grid or table is laid out.
-  const SYNC_RELAYOUT = ['layoutStyle', 'cardSize', 'cardMinWidth', 'libraryLayout', 'libraryView', 'tableColumns', 'facesCardWidth', 'facesFileWidth'];
+  const SYNC_RELAYOUT = ['cardSize', 'cardMinWidth', 'libraryLayout', 'libraryView', 'tableColumns', 'facesCardWidth', 'facesFileWidth'];
 
   let syncTracking = false;   // off while load() runs its own one-time fixes
   let syncShadow = {};        // key -> what was last saved, as stable JSON
@@ -458,7 +486,7 @@
       case 'selBarPinned':
         return Array.isArray(v) ? [...new Set(v.filter(x => typeof x === 'string'))] : null;
       case 'hiddenTabs': return cleanHiddenTabs(v);
-      case 'layoutStyle': return LAYOUT_STYLES.includes(v) ? v : def;
+      case 'tabOrder': return cleanTabOrder(v);
       case 'cardSize': return CARD_SIZES.includes(v) ? v : def;
       case 'libraryLayout': return LAYOUTS.includes(v) ? v : def;
       case 'libraryView': return LIBRARY_VIEWS.includes(v) ? v : def;
@@ -602,15 +630,18 @@
   function reapplySynced(keys, { fromTab = false } = {}) {
     const has = (k) => keys.includes(k);
     const quiet = (fn) => { try { fn(); } catch {} };
-    if (has('layoutStyle')) quiet(applyLayoutStyle);
-    else if (has('theme')) quiet(applyTheme);
-    if (has('theme') || has('layoutStyle')) quiet(syncThemeUI);
+    if (has('theme')) {
+      quiet(applyTheme);
+      quiet(syncThemeUI);
+    }
     if (has('privacyMode') || has('privacyHide')) {
       quiet(() => applyPrivacyMode(settings.privacyMode));
       quiet(syncPrivacyToggleUI);
     }
     if (has('gamifyHidden')) quiet(() => window.vaultApplyGamifyHidden?.(settings.gamifyHidden));
     if (has('hiddenTabs')) quiet(() => window.vaultApplyHiddenTabs?.(settings.hiddenTabs));
+    if (has('tabOrder')) quiet(() => window.vaultApplyTabOrder?.(tabOrderFull(settings.tabOrder)));
+    if (has('hiddenTabs') || has('tabOrder')) quiet(syncTabsCardUI);
     if (has('scanWorkers')) {
       const v = clampWorkers(settings.scanWorkers);
       if (!fromTab) quiet(() => pushWorkers(v));   // the other tab told the server already
@@ -620,8 +651,10 @@
       if (typeof tvSyncControls === 'function') quiet(tvSyncControls);
       quiet(() => window.vaultRelayoutLibrary?.({ reason: 'settings-file' }));
     }
-    if (isOpen() && (currentPage === 'settings' || currentPage === 'general' || currentPage === 'privacy')) {
-      quiet(() => selectSection(currentPage));
+    if (isOpen() && (currentPage === 'general' || currentPage === 'privacy')) {
+      // Not in the middle of a pill drag: once it ends (tabPress).
+      const page = currentPage;
+      quiet(() => tabPress.redraw(() => { if (isOpen() && currentPage === page) selectSection(page); }));
     }
   }
 
@@ -754,24 +787,18 @@
   window.vaultCardSize = () =>
     CARD_SIZES.includes(settings.cardSize) ? settings.cardSize : 'M';
 
-  /* ── Library look (Classic / Modern) ─────────────────────────────────
-     One body class, layout-modern, carries the whole Modern look: every
-     Modern CSS rule hangs off it and every Modern JS path asks
-     isModernLayout(). Classic is the default and is exactly today's layout,
-     so switching back is always safe. Applied the moment this script parses
-     (below, next to the privacy classes) so a reload never flashes the other
-     look. */
+  /* ── Library look ────────────────────────────────────────────────────
+     The body class layout-modern carries the look: the CSS rules hang off
+     it. It is in db-viewer.html's <body> tag and is put on again here. There
+     used to be a second look (Classic), removed in 3.12.1; isModernLayout()
+     stays, always true, for code that still asks. */
 
-  const LAYOUT_STYLES = ['classic', 'modern'];
   const CARD_MIN_W = 120, CARD_MAX_W = 480, CARD_STEP_W = 10;
   // What the slider starts on before it has ever been moved: the S / M / L
-  // width the user already had, so switching to Modern changes nothing at first.
+  // width from the older card size setting.
   const CARD_SIZE_WIDTHS = { S: 130, M: 170, L: 230 };
 
-  const layoutStyle = () =>
-    LAYOUT_STYLES.includes(settings.layoutStyle) ? settings.layoutStyle : 'modern';
-  window.vaultLayoutStyle = layoutStyle;
-  window.isModernLayout = () => layoutStyle() === 'modern';
+  window.isModernLayout = () => true;
 
   function clampCardWidth(n) {
     n = Math.round(Number(n) / CARD_STEP_W) * CARD_STEP_W;
@@ -787,20 +814,17 @@
   };
 
   function applyLayoutStyle() {
-    document.body.classList.toggle('layout-modern', layoutStyle() === 'modern');
-    // Themes are Modern only: Classic gets plain Vault Dark (theme-boot.js).
+    document.body.classList.add('layout-modern');
     applyTheme();
-    try { window.dispatchEvent(new CustomEvent('vault:layout-style', { detail: { style: layoutStyle() } })); } catch {}
   }
-  window.vaultApplyLayoutStyle = applyLayoutStyle;
 
-  /* ── Theme (Modern) ──────────────────────────────────────────────────
+  /* ── Theme ───────────────────────────────────────────────────────────
      Brightness and Colors in the Look card. theme-boot.js put the stored
      theme on <html> before the first paint; from here on every change goes
      through setTheme: saved, put on the page at once, no reload. */
 
   function applyTheme() {
-    window.vaultThemeApply?.(settings.theme, layoutStyle() === 'modern');
+    window.vaultThemeApply?.(settings.theme);
   }
 
   /** Change part of the theme: { mode } or { palette } or { custom: { accent | second | tint } }. */
@@ -846,7 +870,7 @@
   }
   window.addEventListener('vault:theme', () => syncStageLine());
 
-  /* ── Table view (Modern) ──────────────────────────────────────────────
+  /* ── Table view ──────────────────────────────────────────────────────
      Grid or table, and which table columns show. Both are set from the
      library toolbar (player-lib/table-view.js), which owns the column list;
      here a stored list only has to be an array of strings. */
@@ -872,7 +896,7 @@
      write, so a hand-edited blob cannot hand the grid a silly width. */
   const FACES_SIZES = {
     people: { key: 'facesCardWidth', min: 120, max: 320, def: 180 },
-    files: { key: 'facesFileWidth', min: 120, max: 480, def: 0 },   // max = the Modern library Size slider's
+    files: { key: 'facesFileWidth', min: 120, max: 480, def: 0 },   // max = the library Size slider's
   };
   const clampFacesSize = (spec, v) => {
     const n = Math.round(Number(v));
@@ -907,7 +931,7 @@
     save();
   };
 
-  /* ── Docked preview pane (Modern) ─────────────────────────────────────
+  /* ── Docked preview pane ─────────────────────────────────────────────
      Open state and width, both set from the pane itself (player-lib/dock.js).
      The width is clamped there against the live window; here it only has to
      be a sane number. */
@@ -927,7 +951,7 @@
     save();
   };
 
-  /* ── Left filter rail (Modern) ────────────────────────────────────────
+  /* ── Left filter rail ────────────────────────────────────────────────
      Set from the rail's own toggle (player-lib/filter-rail.js). null means
      the user has never chosen, and the rail then follows the window width. */
   window.vaultRailOpen = () => (settings.railOpen === true || settings.railOpen === false ? settings.railOpen : null);
@@ -937,7 +961,7 @@
   };
   /* The Collections tab keeps its own choice, off by default: collections
      are already picked by hand, so the grid gets the room until Filters is
-     clicked there (the rail in Modern when it fits, else the chip rows). */
+     clicked there (the rail when it fits, else the chip rows). */
   window.vaultCollFiltersOpen = () => settings.collectionFiltersOpen === true;
   window.vaultSetCollFiltersOpen = function (open) {
     settings.collectionFiltersOpen = !!open;
@@ -983,6 +1007,18 @@
   window.vaultSetTabHidden = (id, hide) => {
     const cur = cleanHiddenTabs(settings.hiddenTabs).filter(t => t !== id);
     window.vaultSetHiddenTabs(hide ? [...cur, id] : cur);
+  };
+  /* Their order after Library (Library is always first): dragged in the Tabs
+     card, Alt+Left / Alt+Right there, and Move left / Move right on a tab's
+     right-click menu. Only the order changes: the open tab stays open. */
+  window.vaultTabOrder = () => tabOrderFull(settings.tabOrder);
+  window.vaultSetTabOrder = function (ids) {
+    const next = cleanTabOrder(ids);
+    if (stableJson(next) === stableJson(cleanTabOrder(settings.tabOrder))) return;
+    settings.tabOrder = next;
+    save();
+    try { window.vaultApplyTabOrder?.(tabOrderFull(next)); } catch {}
+    syncTabsCardUI();
   };
 
   /* ── Repeat mode ───────────────────────────────────────────
@@ -1150,7 +1186,7 @@
     gear.id = 'settingsGear';
     gear.title = 'Settings';
     gear.setAttribute('aria-label', 'Settings');
-    // The ⚙ for Classic, a line gear for Modern (player-lib/icons.js).
+    // The line gear (player-lib/icons.js).
     const gearIcon = typeof vaultIconSwap === 'function' ? vaultIconSwap('⚙', 'gear') : '⚙';
     gear.innerHTML = `${gearIcon}<span class="settings-gear-badge" aria-hidden="true"></span>`;
     gear.addEventListener('click', openModal);
@@ -1167,61 +1203,20 @@
      House modal pattern (overlay > modal > header/body). Own classes so it can
      diverge from the detail modal. Overlay-click + Escape close. */
 
-  const SECTIONS = [
-    { id: 'settings',  label: '⚙️ Settings' },
-    { id: 'library',   label: '🗂 Library' },
-    // Always listed: this is where face search is turned on (player-lib/faces.js).
-    { id: 'faces',     label: '👤 Face search' },
-    // Share privately (player-lib/share-settings-ui.js): settings and My shares.
-    { id: 'sharing',   label: '📤 Private sharing' },
-    // Read-only list from player-lib/shortcuts.js (the same table the ? window shows).
-    { id: 'shortcuts', label: '⌨️ Keyboard shortcuts' },
-    // The window shared in Discord (player-lib/stage-settings-ui.js).
-    { id: 'stage',     label: '🎬 Stage' },
-    { id: 'guides',    label: '📖 Guides' },
-    { id: 'models',    label: '🧠 Models' },
-    { id: 'seedpacks', label: '📦 Seed packs' },
-    // Move to Cove is hidden until it is ready (the routes and lib/cove stay).
-    // { id: 'cove',      label: '⛵ Move to Cove' },
-    // Near the bottom on purpose: everything in here is about the machine, not
-    // the library, and most people never need to open it. About stays last so
-    // the nav always ends on the same entry.
-    { id: 'backend',   label: '🔌 Backend' },
-    { id: 'about',     label: 'ℹ️ About' },
-  ];
-
-  // Menu labels: Classic keeps the emoji, Modern shows the words alone
-  // (player-lib/icons.js).
+  // The Support link's label shows the words alone (player-lib/icons.js).
   const navLabel = (label) => (typeof vaultEmojiLabel === 'function' ? vaultEmojiLabel(label, { icon: false }) : label);
 
-  // Which pages this look has, and where a page id from either look lands.
-  const lookName = () => (window.isModernLayout() ? 'modern' : 'classic');
-  const pageIds = () => (lookName() === 'modern' ? SETTINGS_PAGE_IDS_MODERN.slice() : SECTIONS.map(s => s.id));
-  const resolvePage = (id) => settingsResolvePage(id, lookName(), pageIds());
+  // The pages, and where an older page id lands (settings-kit.js).
+  const pageIds = () => SETTINGS_PAGE_IDS_MODERN.slice();
+  const resolvePage = (id) => settingsResolvePage(id, pageIds());
   let currentPage = null;
 
-  // The menu buttons for the current look. Classic: one flat list with its
-  // emoji. Modern: four small groups, a line icon before each name.
+  // The menu buttons: four small groups, a line icon before each name.
   function navItemsHtml() {
-    if (lookName() === 'modern') {
-      const ic = (name) => (typeof vaultIcon === 'function' ? vaultIcon(name, 'settings-nav-ic') : '');
-      return SETTINGS_PAGES_MODERN.map(g => `
+    const ic = (name) => (typeof vaultIcon === 'function' ? vaultIcon(name, 'settings-nav-ic') : '');
+    return SETTINGS_PAGES_MODERN.map(g => `
             <div class="settings-nav-group" aria-hidden="true">${esc(g.group)}</div>
             ${g.pages.map(p => `<button class="settings-nav-item" data-section="${p.id}">${ic(p.icon)}<span>${esc(p.title)}</span></button>`).join('')}`).join('');
-    }
-    return `
-            ${SECTIONS.map((s, i) => `
-              <button class="settings-nav-item ${i === 0 ? 'active' : ''}" data-section="${s.id}">${navLabel(s.label)}</button>
-            `).join('')}`;
-  }
-
-  // Swap the menu to the other look in place, leaving the search box alone.
-  function renderNav() {
-    const nav = document.getElementById('settingsNav');
-    if (!nav) return;
-    nav.querySelectorAll('.settings-nav-item, .settings-nav-group').forEach(el => el.remove());
-    nav.insertAdjacentHTML('beforeend', navItemsHtml());
-    if (currentPage) markNav(currentPage);
   }
 
   function markNav(id) {
@@ -1258,8 +1253,8 @@
 
   const openDialogEl = () => [...document.querySelectorAll('#settingsBody .settings-dlg-ov:not([hidden])')].pop() || null;
 
-  /* Exit Vault: one quiet button pinned under the Settings menu, in both
-     looks and on every page (a Vault double-clicked on Linux has no terminal
+  /* Exit Vault: one quiet button pinned under the Settings menu, on every
+     page (a Vault double-clicked on Linux has no terminal
      window to stop it from). The press asks first and does the rest in
      player-lib/exit-vault.js (window.vaultExitVault). */
   const EXIT_HINT = 'Stops Vault on this computer. Start it again from its folder.';
@@ -1313,8 +1308,7 @@
 
     overlay.querySelector('#settingsCloseBtn').addEventListener('click', closeModal);
     wireExitButton(overlay);
-    // One listener for the menu, so it keeps working when the menu is
-    // rebuilt for the other look.
+    // One listener for the whole menu.
     overlay.querySelector('#settingsNav').addEventListener('click', (e) => {
       const btn = e.target.closest('.settings-nav-item');
       if (btn) selectSection(btn.dataset.section);
@@ -1322,7 +1316,7 @@
     overlay.querySelector('.settings-modal').addEventListener('click', (e) => {
       // "Change it in General" on the AI pages' "AI scan is off" line.
       if (e.target.closest('[data-goto-ai-scan]')) {
-        selectSection(resolvePage('general') || resolvePage('settings'));
+        selectSection('general');
         const row = document.querySelector('#settingsBody [data-sfind="aiScan"]');
         if (row) row.scrollIntoView({ block: 'center' });
         return;
@@ -1336,30 +1330,16 @@
     window.vaultSettingsSearchMount?.();
   }
 
-  // Switching looks (General > Library look) redraws the menu and the page
-  // that is open, so both match the new look straight away.
-  window.addEventListener('vault:layout-style', () => {
-    if (!document.getElementById('settingsNav')) return;
-    renderNav();
-    if (!isOpen()) return;
-    const fromLook = document.activeElement?.dataset?.settingSeg === 'layoutStyle'
-      || !document.activeElement || document.activeElement === document.body;
-    selectSection(resolvePage(currentPage) || pageIds()[0]);
-    // The control you just used was redrawn: give it focus again.
-    if (fromLook) {
-      const btn = document.querySelector('#settingsBody [data-setting-seg="layoutStyle"][aria-pressed="true"]');
-      try { btn?.focus({ preventScroll: true }); } catch {}
-    }
-  });
-
   function selectSection(id) {
     currentPage = id;
     markNav(id);
     const body = document.getElementById('settingsBody');
     if (!body) return;
+    // A press on a Tabs pill ends with the row it was on.
+    tabPress.abort();
     body.scrollTop = 0;
     body.innerHTML = RENDERERS[id] ? RENDERERS[id]() : '';
-    if (id === 'settings' || id === 'general' || id === 'privacy') {
+    if (id === 'general' || id === 'privacy') {
       wireSettingsSection();
       // The rows render from the cached server state so the modal opens
       // instantly; refresh them once the server answers, in case it restarted
@@ -1393,7 +1373,7 @@
 
   // Settings search (player-lib/settings-search.js) goes to a page, asks
   // whether Settings is open, and renders pages to check its index against.
-  // Any page id from either look works: 'backend' finds AI servers in Modern.
+  // Older page ids work too: 'backend' finds AI servers.
   window.vaultSettingsSelect = (id) => { const p = resolvePage(id); if (p) selectSection(p); };
   window.vaultSettingsIsOpen = () => isOpen();
   window.vaultCloseSettings = () => closeModal();
@@ -1431,15 +1411,15 @@
 
   // `value` overrides the localStorage lookup — that's how the server-owned
   // rows render from the cached server state instead. invert: the switch
-  // shows the opposite of the stored value, for a setting Modern words the
-  // other way round ("Show the Obsession Score" over gamifyHidden).
-  function toggleRow({ key, title, desc, planned = false, disabled = false, value, invert = false }) {
-    let on = planned ? false : (value !== undefined ? !!value : !!settings[key]);
-    if (invert && !planned) on = !on;
-    const off = disabled || planned;
+  // shows the opposite of the stored value, for a setting worded the other
+  // way round ("Show the Obsession Score" over gamifyHidden).
+  function toggleRow({ key, title, desc, disabled = false, value, invert = false }) {
+    let on = value !== undefined ? !!value : !!settings[key];
+    if (invert) on = !on;
+    const off = disabled;
     return settingsRowHtml({
       tag: 'label', cls: off ? 'is-disabled' : '', sfind: esc(key),
-      title: `${title}${planned ? ` <span class="settings-tag">planned</span>` : ''}`, desc,
+      title, desc,
       control: `<input type="checkbox" data-setting="${key}"${invert ? ' data-invert="1"' : ''} ${on ? 'checked' : ''} ${off ? 'disabled' : ''}>
         <span class="settings-switch" aria-hidden="true"></span>`,
     });
@@ -1458,11 +1438,6 @@
         </span>`,
     });
   }
-
-  const PLANNED = [
-    { key: 'p_confirmTrash',title: 'Confirm before trash', desc: 'Ask before moving a file to the trash.' },
-    { key: 'p_defaultSort', title: 'Default sort / filter on open', desc: 'Start every session with a saved sort and filter preset.' },
-  ];
 
   /* A segmented control for the settings that are a short list of choices
      rather than on/off. It reuses the toggle row's title/desc column so the
@@ -1524,11 +1499,11 @@
      dims while privacy mode is off, because the chips do nothing until it is
      on. */
 
-  // sfind: false when the chips sit inside a row that carries the anchor (Modern).
-  function privacyHideRow({ sfind = true } = {}) {
+  // The row they sit in carries the search anchor (data-sfind="privacyHide").
+  function privacyHideRow() {
     const off = settings.privacyMode ? '' : ' is-off';
     return `
-      <div class="settings-chips${off}" id="privacyHideChips" role="group" aria-label="Hide while on"${sfind ? ' data-sfind="privacyHide"' : ''}>
+      <div class="settings-chips${off}" id="privacyHideChips" role="group" aria-label="Hide while on">
         ${PRIVACY_HIDE_ITEMS.map(i => `
           <button type="button" class="settings-chip" aria-pressed="${settings.privacyHide?.[i.key] ? 'true' : 'false'}"
                   data-privacy-hide="${i.key}">${esc(i.short)}</button>`).join('')}
@@ -1547,9 +1522,8 @@
   }
 
   /* ── Instance name + port ────────────────────────────────────────────────
-     Two fields on one row because they answer one question: which Vault is
-     this? Someone running a second copy for a second library sets both at
-     once. Both are server-owned (vault-settings.json): the name has to reach
+     Which Vault is this? Someone running a second copy for a second library
+     sets both. Both are server-owned (vault-settings.json): the name has to reach
      the lock screen before unlock, and the port has to be readable by
      start.bat and the exe before any browser exists.
 
@@ -1561,34 +1535,6 @@
   const livePort = () => Number(server.port) || Number(location.port) || 8765;
   const storedPort = () => Number(server.savedPort) || livePort();
   const portIsEnv = () => server.portSource === 'env';
-
-  function instanceRow() {
-    return `
-      <div class="settings-inst-row" id="settingsInstRow">
-        <div class="settings-inst-line">
-          <div class="settings-inst-field" data-sfind="instanceName">
-            <label for="settingsInstName">Instance name</label>
-            <input class="settings-text" type="text" id="settingsInstName" maxlength="40"
-                   spellcheck="false" autocomplete="off" placeholder="Vault" value="${esc(instName())}">
-          </div>
-          <div class="settings-inst-field" data-sfind="port">
-            <label for="settingsPort">Port
-              <span class="settings-tag warn" id="settingsPortTag" hidden>restart to apply</span>
-              <span class="settings-tag env" id="settingsPortEnvTag" hidden>set by MEDIA_TAGGER_PORT</span>
-            </label>
-            <input class="settings-num" type="number" min="1024" max="65535" step="1"
-                   id="settingsPort" value="${storedPort()}">
-          </div>
-        </div>
-        <span class="settings-hint settings-inst-hint">Name is the page title and the top-left word,
-          applied now. Port takes effect at next launch (running on
-          <b id="settingsPortNow">${livePort()}</b>). Give a second Vault a different port and name so
-          the two are easy to tell apart, even while locked.</span>
-        <div class="settings-restart-note" id="settingsRestartNote" hidden>Saved. Next launch opens
-          <code id="settingsRestartUrl">http://127.0.0.1:${storedPort()}</code>. The launcher and the exe
-          both read this value, so your shortcut keeps working.</div>
-      </div>`;
-  }
 
   /* One source of truth for "may this port be edited, and what do we warn
      about". An env-pinned port can never be changed from the UI, so it must
@@ -1684,83 +1630,7 @@
     });
   }
 
-  function RENDERERS_settings() {
-    return `
-      <h3 class="settings-h">Preferences</h3>
-      ${toggleRow({
-        key: 'privacyMode',
-        title: 'Privacy mode',
-        desc: 'Hide personal data on screen. Pick what to hide below. Ctrl+Shift+H.',
-      })}
-      ${privacyHideRow()}
-      ${toggleRow({
-        key: 'resumePlayback',
-        title: 'Resume playback positions',
-        desc: 'Seek back to where you left off when reopening a video or audio file. Positions are always saved; this only controls the auto-seek.',
-      })}
-      ${toggleRow({
-        key: 'restoreSession',
-        title: 'Restore last session on open',
-        desc: 'When the app launches, reopen the last media you played, paused.',
-      })}
-      ${segRow({
-        key: 'libraryLayout',
-        title: 'Library layout',
-        desc: 'Pages fill the screen with whole rows. Continuous scrolls freely.',
-        options: [{ value: 'pages', label: 'Pages' }, { value: 'continuous', label: 'Continuous' }],
-      })}
-      ${segRow({
-        key: 'layoutStyle',
-        title: 'Library look',
-        desc: 'Modern is the new look. Classic is the old look: it gets no new features and will be removed in a future version.',
-        options: [{ value: 'modern', label: 'Modern' }, { value: 'classic', label: 'Classic (old look)' }],
-      })}
-      ${segRow({
-        key: 'cardSize',
-        title: 'Card size',
-        desc: 'How big each tile is. Columns and rows follow from the window.',
-        options: [{ value: 'S', label: 'Small' }, { value: 'M', label: 'Medium' }, { value: 'L', label: 'Large' }],
-        // Modern sets the size with the slider in the library toolbar instead.
-        cls: 'classic-only',
-      })}
-      ${toggleRow({
-        key: 'gamifyHidden',
-        title: 'Hide 🏆 Obsession Score',
-        desc: 'Removes the score chip and its point/level toasts from the library. Scoring carries on in the background, so unhiding shows your real history rather than a gap. Nothing is deleted. Entirely offline either way.',
-      })}
-      ${instanceRow()}
-      ${aiScanRow()}
-
-      <h3 class="settings-h" data-sfind="hiddenTabs">Tabs</h3>
-      <p class="settings-note">${TABS_NOTE} The score chip on the right has its own switch: Hide Obsession Score, above.</p>
-      ${tabsCardRowsHtml()}
-
-      <h3 class="settings-h" data-sfind="modelDownloads">AI model downloads</h3>
-      <p class="settings-note">${modelDl.envAllows
-        ? (modelDl.explicit
-          ? 'Pre-approved by <code>SUB_ALLOW_DOWNLOADS=1</code> in your environment. Unset it to be asked per model instead.'
-          : 'Subtitles, translation and speaker detection each need a model fetched once from Hugging Face. Vault asks before <b>each one</b>. Approving the transcription model doesn\'t approve a translation pack. Nothing about your media is ever uploaded.')
-        : 'Turned off by <code>SUB_ALLOW_DOWNLOADS=0</code> or <code>VAULT_OFFLINE=1</code>. The environment overrides anything set here.'}</p>
-      ${modelConsentRows()}
-
-      <h3 class="settings-h" data-sfind="vaultSecurity">Vault security</h3>
-      <div id="settingsPassRow">${passRowHtml()}</div>
-      ${numberRow({
-        key: 'autolockMinutes',
-        value: server.autolockMinutes,
-        title: 'Auto-lock after',
-        desc: 'Lock the vault after this many minutes with no activity. <b>0 = never</b>. A running AI scan keeps it awake rather than locking mid-file.',
-        min: 0, max: 1440, unit: 'min',
-      })}
-      <!-- "Hold to unlock" row removed deliberately (unlock is a single click now); the unlockHoldSeconds logic and its handler below stay, so a stored value still applies. -->
-
-      <h3 class="settings-h settings-h-planned">Planned</h3>
-      <p class="settings-note">A visible roadmap. These are not wired up yet.</p>
-      ${PLANNED.map(p => toggleRow({ ...p, planned: true })).join('')}
-    `;
-  }
-
-  /* The vault password row above Auto-lock, in both looks: whether one is
+  /* The vault password row above Auto-lock: whether one is
      set, and a button that opens vault-ui.js's dialog for it
      (window.vaultOpenSetPassword / window.vaultOpenChangePassword). */
   function passRowHtml() {
@@ -1795,12 +1665,11 @@
     });
   }
 
-  /* ── Modern: General ─────────────────────────────────────────────────────
+  /* ── General ─────────────────────────────────────────────────────────────
      How Vault looks and plays, and the name of this copy. Privacy mode,
      auto-lock and model downloads have their own page (Privacy and
-     security); Card size is the Size slider above the grid in Modern. */
+     security); card size is the Size slider above the grid. */
 
-  const LOOK_OPTIONS = [{ value: 'modern', label: 'Modern' }, { value: 'classic', label: 'Classic (old look)' }];
   const LAYOUT_OPTIONS = [{ value: 'pages', label: 'Pages' }, { value: 'continuous', label: 'Continuous' }];
 
   const THEME_MODES = [{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }, { value: 'system', label: 'Match system' }];
@@ -1896,65 +1765,394 @@
     syncThemeUI();
   }
 
-  /* ── Tabs card (both looks) ──────────────────────────────────────────────
-     One switch per header tab, in step with the ... menu at the end of the
-     tabs (player-lib/tab-visibility.js). Library has no switch. */
-  const TAB_ROWS = [
-    { id: 'library', label: 'Library', emoji: '📚', vi: 'library', desc: 'Vault opens here.' },
-    { id: 'collections', label: 'Collections', emoji: '📁', vi: 'folder', desc: 'Playlists and collections.' },
-    { id: 'faces', label: 'Faces', emoji: '👤', vi: 'person', desc: 'People found by face search.' },
-    { id: 'editor', label: 'Editor', emoji: '🎨', vi: 'editor', desc: 'Mixes and seed packs.' },
-    { id: 'games', label: 'Games', emoji: '🎮', vi: 'games', desc: 'Games played with your files.' },
-    { id: 'wall', label: 'Wall', emoji: '🧱', vi: 'wall', desc: 'Many videos playing at once.' },
-  ];
+  /* ── Tabs card ──────────────────────────────────────────────────────────
+     One row of pills, in the header's order and in step with the ... menu at
+     the end of the tabs (player-lib/tab-visibility.js). Library comes first
+     and is locked. Every other pill: a click shows or hides its tab (lit =
+     shown), a drag moves it (mouse, pen or touch, pointer events), and
+     Alt+Left / Alt+Right move the focused one (the same keys move files in a
+     collection, collection-reorder.js). Hidden tabs can be moved too. */
+  const TAB_ROWS = {
+    library: { label: 'Library', emoji: '📚', vi: 'library', desc: 'Vault opens here. Always shown.' },
+    collections: { label: 'Collections', emoji: '📁', vi: 'folder', desc: 'Playlists and collections.' },
+    faces: { label: 'Faces', emoji: '👤', vi: 'person', desc: 'People found by face search.' },
+    editor: { label: 'Editor', emoji: '🎨', vi: 'editor', desc: 'Mixes and seed packs.' },
+    games: { label: 'Games', emoji: '🎮', vi: 'games', desc: 'Games played with your files.' },
+    wall: { label: 'Wall', emoji: '🧱', vi: 'wall', desc: 'Many videos playing at once.' },
+  };
+  // A press that moves less than this is a click, never a drag.
+  const TAB_DRAG_PX = 6;
+  const TAB_GRIP = '<svg class="tabs-pill-grip" viewBox="0 0 8 14" aria-hidden="true" focusable="false">'
+    + '<circle cx="2" cy="2" r="1.2"/><circle cx="6" cy="2" r="1.2"/><circle cx="2" cy="7" r="1.2"/>'
+    + '<circle cx="6" cy="7" r="1.2"/><circle cx="2" cy="12" r="1.2"/><circle cx="6" cy="12" r="1.2"/></svg>';
 
-  function tabsCardRowsHtml() {
-    const hidden = cleanHiddenTabs(settings.hiddenTabs);
-    return TAB_ROWS.map(t => {
-      const ic = typeof vaultIconSwap === 'function' ? vaultIconSwap(`${t.emoji} `, t.vi) : `${t.emoji} `;
-      const title = `<span class="settings-tabs-title"><span class="settings-tabs-ic" aria-hidden="true">${ic}</span>${esc(t.label)}</span>`;
-      if (t.id === 'library') {
-        return settingsRowHtml({ title, desc: t.desc, control: '<span class="settings-tabs-always">Always shown</span>' });
-      }
-      return settingsRowHtml({
-        tag: 'label', title, desc: t.desc,
-        control: `<input type="checkbox" data-tab-show="${t.id}" aria-label="Show the ${esc(t.label)} tab"${hidden.includes(t.id) ? '' : ' checked'}>
-        <span class="settings-switch" aria-hidden="true"></span>`,
-      });
-    }).join('');
+  /** `order` with `id` moved `delta` places (stops at the ends). */
+  function tabOrderMoveBy(order, id, delta) {
+    const from = order.indexOf(id);
+    if (from < 0) return order.slice();
+    const to = Math.max(0, Math.min(order.length - 1, from + delta));
+    const out = order.filter(t => t !== id);
+    out.splice(to, 0, id);
+    return out;
+  }
+  /** `order` with `id` dropped just before (or after) `targetId`. */
+  function tabOrderDrop(order, id, targetId, after) {
+    if (id === targetId || !order.includes(id) || !order.includes(targetId)) return order.slice();
+    const out = order.filter(t => t !== id);
+    out.splice(out.indexOf(targetId) + (after ? 1 : 0), 0, id);
+    return out;
+  }
+  const tabDragStarted = (dx, dy) => Math.hypot(dx, dy) >= TAB_DRAG_PX;
+  // A release this far outside the row puts the pill back.
+  const TAB_DROP_MARGIN = 24;
+  const tabOutsideRow = (r, x, y, m = TAB_DROP_MARGIN) =>
+    x < r.left - m || x > r.right + m || y < r.top - m || y > r.bottom + m;
+
+  /**
+   * One press on a pill, from pointerdown to its end, as plain state: what
+   * each pointer event does. Nothing outlives the gesture: a release, a
+   * cancel, a lost capture, the window losing focus, Escape, or a move with
+   * no button held all end it. act: 'none' | 'start' | 'move' | 'commit' |
+   * 'cancel'; swallow: the click this press leaves behind must not toggle.
+   * ev: { type: 'down' | 'move' | 'up' | 'end', pointerId, x, y, buttons, outside }
+   */
+  function tabGesture(g, ev) {
+    const mine = g && ev.pointerId === g.pointerId;
+    switch (ev.type) {
+      case 'down':
+        return { g: { pointerId: ev.pointerId, x: ev.x, y: ev.y, on: false }, act: g && g.on ? 'cancel' : 'none', swallow: false };
+      case 'move':
+        if (!mine) return { g, act: 'none', swallow: false };
+        // The release went somewhere this press never heard of: over.
+        if (ev.buttons === 0) return { g: null, act: g.on ? 'cancel' : 'none', swallow: true };
+        if (g.on) return { g, act: 'move', swallow: false };
+        if (!tabDragStarted(ev.x - g.x, ev.y - g.y)) return { g, act: 'none', swallow: false };
+        return { g: { ...g, on: true }, act: 'start', swallow: false };
+      case 'up':
+        if (!mine) return { g, act: 'none', swallow: false };
+        return { g: null, act: g.on ? (ev.outside ? 'cancel' : 'commit') : 'none', swallow: g.on };
+      default:                 // 'end': cancel, lost capture, blur, Escape, the row going away
+        if (!g || (ev.pointerId != null && !mine)) return { g, act: 'none', swallow: false };
+        // Called off: a release still to come must not toggle the pill, drag or not.
+        return { g: null, act: g.on ? 'cancel' : 'none', swallow: true };
+    }
+  }
+  /*
+   * The pill press going on now, if any (one at a time). While it lasts, and
+   * only then, the window losing focus and Escape end it, wherever the focus
+   * is: those two page listeners are added when it starts and removed when
+   * it ends, so none can outlive it. Escape is kept from the rest of the page
+   * only during a drag (it calls the drag off); a plain press lets it through
+   * (Settings closes) and ends too. Redrawing the Settings section (another
+   * tab's change) waits for a drag to end, then happens once; anything that
+   * replaces the row ends the press first (tabPress.abort).
+   */
+  const tabPress = {
+    cur: null,                 // { end(), dragging }
+    redrawLater: null,         // a section redraw held back by a drag
+    begin(end) {
+      this.abort();
+      const cur = { end, dragging: false };
+      cur.onKey = (e) => {
+        if (e.key !== 'Escape' || this.cur !== cur) return;
+        if (cur.dragging) { e.preventDefault(); e.stopPropagation(); }
+        cur.end();
+      };
+      cur.onBlur = () => { if (this.cur === cur) cur.end(); };
+      document.addEventListener('keydown', cur.onKey, true);
+      window.addEventListener('blur', cur.onBlur);
+      this.cur = cur;
+    },
+    dragging() { if (this.cur) this.cur.dragging = true; },
+    /** The press is over (called by the press itself, once). */
+    done() {
+      const cur = this.cur;
+      if (!cur) return;
+      this.cur = null;
+      document.removeEventListener('keydown', cur.onKey, true);
+      window.removeEventListener('blur', cur.onBlur);
+      const later = this.redrawLater;
+      this.redrawLater = null;
+      if (later) later();
+    },
+    /** End the press now (its row is about to go). */
+    abort() { this.redrawLater = null; if (this.cur) this.cur.end(); this.done(); },
+    /** Redraw now, or once the drag in progress has ended. */
+    redraw(fn) {
+      if (this.cur && this.cur.dragging) this.redrawLater = fn;
+      else fn();
+    },
+  };
+  // For the tests (test/ui-settings.test.js).
+  window.vaultTabOrderOps = { moveBy: tabOrderMoveBy, drop: tabOrderDrop, dragStarted: tabDragStarted, gesture: tabGesture, outside: tabOutsideRow, press: tabPress };
+
+  function tabIcon(t) {
+    return typeof vaultIconSwap === 'function' ? vaultIconSwap(`${t.emoji} `, t.vi) : `${t.emoji} `;
   }
 
-  const TABS_NOTE = 'The tabs at the top of Vault. A hidden tab keeps everything in it.';
-
-  /** The switches, from the stored choice (the ... menu changed it, or another tab did). */
-  function syncTabsCardUI() {
+  function tabPillsHtml() {
     const hidden = cleanHiddenTabs(settings.hiddenTabs);
-    document.querySelectorAll('#settingsBody input[data-tab-show]').forEach(inp => {
-      inp.checked = !hidden.includes(inp.dataset.tabShow);
-    });
+    const lib = TAB_ROWS.library;
+    const lock = typeof vaultIcon === 'function' ? vaultIcon('lock', 'tabs-pill-lock') : '';
+    return `<span class="tabs-pill is-locked" data-tip="${esc(lib.desc)}">${lock}`
+      + `<span class="tabs-pill-ic" aria-hidden="true">${tabIcon(lib)}</span><span class="tabs-pill-l">${esc(lib.label)}<span class="tabs-sr">, always shown</span></span></span>`
+      + tabOrderFull(settings.tabOrder).map(id => {
+        const t = TAB_ROWS[id];
+        return `<button type="button" class="tabs-pill" data-tab-pill="${id}" data-tip="${esc(t.desc)}"
+            aria-pressed="${hidden.includes(id) ? 'false' : 'true'}" aria-describedby="settingsTabsHelp">${TAB_GRIP}`
+          + `<span class="tabs-pill-ic" aria-hidden="true">${tabIcon(t)}</span><span class="tabs-pill-l">${esc(t.label)}</span></button>`;
+      }).join('');
+  }
+
+  const TABS_NOTE = 'Pick the tabs at the top of Vault. A hidden tab keeps everything in it.';
+  const TABS_HELP = 'Drag a pill to change the order, or press Alt+Left or Alt+Right on it.';
+
+  function tabsCardHtml() {
+    return `<p class="settings-note">${TABS_NOTE} <span id="settingsTabsHelp">${TABS_HELP}</span></p>`
+      + `<div class="tabs-pills" role="group" aria-label="Tabs at the top" data-tab-pills>${tabPillsHtml()}</div>`
+      + '<span class="tabs-sr" aria-live="polite" data-tab-pills-live></span>'
+      + '<p class="settings-note">The score chip on the right has its own switch: Show the Obsession Score, in Look.</p>';
+  }
+
+  /** The pills, from the stored choice (the ... menu or a tab's right-click
+      changed it, or another tab did). Lit state in place; a new order redraws
+      the row and the focused pill keeps the focus. */
+  function syncTabsCardUI() {
+    const row = document.querySelector('#settingsBody [data-tab-pills]');
+    if (!row) return;
+    const hidden = cleanHiddenTabs(settings.hiddenTabs);
+    const pills = [...row.querySelectorAll('[data-tab-pill]')];
+    const order = tabOrderFull(settings.tabOrder);
+    // A pill being dragged: its drop sets the order (another tab's change
+    // shows on the next redraw).
+    if (row._dragging) return;
+    if (pills.map(p => p.dataset.tabPill).join() !== order.join()) {
+      const focused = row.contains(document.activeElement) ? document.activeElement.dataset.tabPill : null;
+      tabPress.abort();
+      row.innerHTML = tabPillsHtml();
+      if (focused) row.querySelector(`[data-tab-pill="${focused}"]`)?.focus({ preventScroll: true });
+      return;
+    }
+    for (const p of pills) {
+      const on = hidden.includes(p.dataset.tabPill) ? 'false' : 'true';
+      if (p.getAttribute('aria-pressed') !== on) p.setAttribute('aria-pressed', on);
+    }
   }
 
   function wireTabsCard(body) {
-    body.querySelectorAll('input[data-tab-show]').forEach(inp => {
-      inp.addEventListener('change', () => window.vaultSetTabHidden(inp.dataset.tabShow, !inp.checked));
+    const row = body.querySelector('[data-tab-pills]');
+    if (!row || row._wired) return;
+    row._wired = true;
+    const live = body.querySelector('[data-tab-pills-live]');
+    const say = (text) => { if (live) { live.textContent = ''; setTimeout(() => { live.textContent = text; }, 30); } };
+    const nameOf = (id) => TAB_ROWS[id]?.label || id;
+    let g = null;             // the press going on (tabGesture)
+    let gPill = null;         // the pill it started on
+    let lift = null;          // while dragging: { pill, gap, home, ox, oy, cx, cy }
+    // The click a drag (finished or called off) leaves behind. Cleared by the
+    // next press or key, so it can never eat a later click; a click from the
+    // keyboard (detail 0) is never one.
+    let swallow = false;
+
+    row.addEventListener('click', (e) => {
+      const pill = e.target.closest('[data-tab-pill]');
+      if (!pill) return;
+      if (swallow && e.detail !== 0) { swallow = false; return; }
+      swallow = false;
+      const id = pill.dataset.tabPill;
+      window.vaultSetTabHidden(id, pill.getAttribute('aria-pressed') === 'true');
     });
+
+    row.addEventListener('keydown', (e) => {
+      const pill = e.target.closest('[data-tab-pill]');
+      if (!pill) return;
+      swallow = false;
+      // Space and Enter press the pill here: the page's own shortcut handler
+      // takes Space (play / pause) otherwise.
+      if (e.key === ' ' || e.key === 'Spacebar' || e.key === 'Enter') { e.stopPropagation(); return; }
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();       // Alt+Left is also the browser's Back
+      e.stopPropagation();
+      const id = pill.dataset.tabPill;
+      const before = tabOrderFull(settings.tabOrder);
+      const next = tabOrderMoveBy(before, id, e.key === 'ArrowLeft' ? -1 : 1);
+      if (next.join() === before.join()) {
+        say(e.key === 'ArrowLeft' ? `${nameOf(id)} is already first after Library.` : `${nameOf(id)} is already last.`);
+        return;
+      }
+      window.vaultSetTabOrder(next);
+      const at = next.indexOf(id);
+      const near = e.key === 'ArrowLeft' ? (next[at + 1] ? `before ${nameOf(next[at + 1])}` : '') : `after ${nameOf(next[at - 1])}`;
+      say(`${nameOf(id)} moved ${e.key === 'ArrowLeft' ? 'left' : 'right'}, ${near}. Tab ${at + 2} of ${next.length + 1}.`);
+    });
+
+    /* Dragging: the pill lifts and follows the pointer (fixed, out of the
+       row), and an empty slot its size stands where it will land. The other
+       pills slide to make room (FLIP: drawn where they were, then eased to
+       where they are), so nothing ever sits on top of a label. */
+    const reduceMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    function slide(els, change) {
+      const before = new Map(els.map(el => [el, el.getBoundingClientRect()]));
+      change();
+      if (reduceMotion()) return;
+      for (const el of els) {
+        const a = before.get(el), b = el.getBoundingClientRect();
+        const dx = a.left - b.left, dy = a.top - b.top;
+        if (!dx && !dy) continue;
+        el.style.transition = 'none';
+        el.style.transform = `translate(${dx}px, ${dy}px)`;
+        void el.offsetWidth;
+        el.style.transition = '';
+        el.style.transform = '';
+      }
+    }
+    const others = () => [...row.querySelectorAll('[data-tab-pill]')].filter(p => p !== lift?.pill);
+
+    function startLift(pill, x, y) {
+      const r = pill.getBoundingClientRect();
+      const gap = document.createElement('span');
+      gap.className = 'tabs-pill-gap';
+      gap.setAttribute('aria-hidden', 'true');
+      gap.style.width = `${r.width}px`;
+      gap.style.height = `${r.height}px`;
+      row.insertBefore(gap, pill);
+      pill.classList.add('is-dragging');
+      pill.style.width = `${r.width}px`;
+      pill.style.left = `${r.left}px`;
+      pill.style.top = `${r.top}px`;
+      // A transformed ancestor moves what fixed means: measure the offset.
+      const r2 = pill.getBoundingClientRect();
+      lift = { pill, gap, home: pill.nextElementSibling, ox: x - r.left, oy: y - r.top, cx: r.left - r2.left, cy: r.top - r2.top, tip: pill.dataset.tip };
+      // No tooltip riding along with it.
+      delete pill.dataset.tip;
+      row.classList.add('is-sorting');
+      row._dragging = true;
+    }
+
+    /** Where the slot goes for a pointer at (x, y): before which element (null = the end). */
+    function slotBefore(x, y) {
+      // Layout positions (offsetLeft/Top, not the sliding ones), relative to the row.
+      const rr = row.getBoundingClientRect();
+      const lx = x - rr.left - row.clientLeft, ly = y - rr.top - row.clientTop;
+      let best = null, bestD = Infinity;
+      for (const p of others()) {
+        const cx = p.offsetLeft + p.offsetWidth / 2, cy = p.offsetTop + p.offsetHeight / 2;
+        // Rows count for more than columns: between two rows, the row it is on.
+        const d = Math.hypot((lx - cx) / Math.max(p.offsetWidth, 1), ((ly - cy) / Math.max(p.offsetHeight, 1)) * 2);
+        if (d < bestD) { bestD = d; best = { p, after: lx > cx }; }
+      }
+      if (!best) return undefined;
+      return best.after ? best.p.nextElementSibling : best.p;
+    }
+
+    function moveLift(x, y, outside) {
+      const { pill, gap } = lift;
+      pill.style.left = `${x - lift.ox + lift.cx}px`;
+      pill.style.top = `${y - lift.oy + lift.cy}px`;
+      // Out past the margin: the slot goes back home (a release there puts it back).
+      let ref = outside ? lift.home : slotBefore(x, y);
+      if (ref === undefined) return;
+      if (ref === pill) ref = pill.nextElementSibling;
+      if (ref === gap) return;
+      let cur = gap.nextElementSibling;
+      if (cur === pill) cur = pill.nextElementSibling;
+      if (cur === ref) return;
+      slide(others(), () => row.insertBefore(gap, ref));
+    }
+
+    function endLift(commit) {
+      if (!lift) return;
+      const { pill, gap } = lift;
+      if (lift.tip) pill.dataset.tip = lift.tip;
+      if (!commit) {
+        let cur = gap.nextElementSibling;
+        if (cur === pill) cur = pill.nextElementSibling;
+        if (cur !== lift.home) slide(others(), () => row.insertBefore(gap, lift.home));
+      }
+      lift = null;
+      row._dragging = false;
+      row.classList.remove('is-sorting');
+      // The order the slot shows, then the pill settles into it.
+      const ids = [...row.children].map(el => (el === gap ? pill.dataset.tabPill : el === pill ? null : el.dataset.tabPill)).filter(Boolean);
+      const from = pill.getBoundingClientRect();
+      pill.classList.remove('is-dragging');
+      pill.style.width = pill.style.left = pill.style.top = '';
+      row.insertBefore(pill, gap);
+      gap.remove();
+      if (!reduceMotion()) {
+        const to = pill.getBoundingClientRect();
+        pill.style.transition = 'none';
+        pill.style.transform = `translate(${from.left - to.left}px, ${from.top - to.top}px)`;
+        void pill.offsetWidth;
+        pill.style.transition = '';
+        pill.style.transform = '';
+      }
+      pill.focus({ preventScroll: true });
+      const before = tabOrderFull(settings.tabOrder);
+      if (!commit || ids.join() === before.join()) return;
+      window.vaultSetTabOrder(ids);
+      const at = ids.indexOf(pill.dataset.tabPill);
+      say(`${nameOf(pill.dataset.tabPill)} moved. Tab ${at + 2} of ${ids.length + 1}.`);
+    }
+
+    /** Feed one event to the press, and do what it says. */
+    function step(ev) {
+      const had = g;
+      const r = tabGesture(g, ev);
+      g = r.g;
+      if (r.swallow) swallow = true;
+      if (r.act === 'start') {
+        startLift(gPill, ev.x, ev.y);
+        tabPress.dragging();
+      }
+      if (r.act === 'move' || r.act === 'start') moveLift(ev.x, ev.y, ev.outside);
+      if (r.act === 'commit' || r.act === 'cancel') endLift(r.act === 'commit');
+      if (had && !g) {
+        // Over, for whatever reason: let go of the pointer (the id taken at
+        // pointerdown) and of the page listeners.
+        const p = gPill;
+        gPill = null;
+        try { if (p && p.hasPointerCapture?.(had.pointerId)) p.releasePointerCapture(had.pointerId); } catch {}
+        tabPress.done();
+      }
+    }
+    const evOf = (type, e) => ({
+      type, pointerId: e.pointerId, x: e.clientX, y: e.clientY, buttons: e.buttons,
+      outside: tabOutsideRow(row.getBoundingClientRect(), e.clientX, e.clientY),
+    });
+
+    row.addEventListener('pointerdown', (e) => {
+      const pill = e.target.closest('[data-tab-pill]');
+      if (!pill || e.button !== 0) return;
+      if (g) step({ type: 'end' });            // never two at once
+      swallow = false;
+      gPill = pill;
+      tabPress.begin(() => step({ type: 'end' }));
+      step(evOf('down', e));
+      // Every later event of this press comes to the pill, wherever the
+      // pointer goes, so its release is never missed.
+      try { pill.setPointerCapture(e.pointerId); } catch {}
+    });
+    row.addEventListener('pointermove', (e) => {
+      if (!g) return;
+      if (lift) e.preventDefault();
+      step(evOf('move', e));
+    });
+    row.addEventListener('pointerup', (e) => { if (g) step(evOf('up', e)); });
+    row.addEventListener('pointercancel', (e) => { if (g) step({ type: 'end', pointerId: e.pointerId }); });
+    row.addEventListener('lostpointercapture', (e) => { if (g) step({ type: 'end', pointerId: e.pointerId }); });
   }
 
   function RENDERERS_general() {
     return settingsCardHtml({ title: 'Look', body:
       themeBlockHtml()
-      + segRow({ key: 'layoutStyle', title: 'Library look',
-        desc: 'Classic is the old look. It gets no new features and will be removed in a future version.', options: LOOK_OPTIONS })
       + segRow({ key: 'libraryLayout', title: 'Browsing',
         desc: 'Pages of whole rows, or one long scroll.', options: LAYOUT_OPTIONS })
       + toggleRow({ key: 'gamifyHidden', invert: true, title: 'Show the Obsession Score',
         desc: 'The score chip and its toasts. Scoring carries on either way.' }),
     })
-    + settingsCardHtml({ title: 'Tabs', sfind: 'hiddenTabs', body:
-      `<p class="settings-note">${TABS_NOTE}</p>`
-      + tabsCardRowsHtml()
-      + '<p class="settings-note">The score chip on the right has its own switch: Show the Obsession Score, in Look.</p>',
-    })
+    + settingsCardHtml({ title: 'Tabs', sfind: 'hiddenTabs', body: tabsCardHtml() })
     + settingsCardHtml({ title: 'Playback', body:
       toggleRow({ key: 'resumePlayback', title: 'Continue where I left off',
         desc: 'Positions are always saved; this only jumps back to them.' })
@@ -1965,8 +2163,8 @@
     + settingsCardHtml({ title: 'This copy of Vault', id: 'settingsInstRow', body: instanceRowsModern() });
   }
 
-  /* Name and port as two rows. Same ids as Classic's two-field row, so
-     wireInstanceRow, syncPortRow and syncServerRows serve both looks. */
+  /* Name and port as two rows (wireInstanceRow, syncPortRow and
+     syncServerRows find them by id). */
   function instanceRowsModern() {
     return settingsRowHtml({
       sfind: 'instanceName', title: '<label for="settingsInstName">Name</label>',
@@ -1989,7 +2187,7 @@
           both read this value, so your shortcut keeps working.</div>`;
   }
 
-  /* ── Modern: Privacy and security ────────────────────────────────────────
+  /* ── Privacy and security ────────────────────────────────────────
      What shows on screen, how the library locks, and what Vault may fetch.
      Environment variables only appear inside the Advanced fold. */
 
@@ -2003,7 +2201,7 @@
       toggleRow({ key: 'privacyMode', title: 'Privacy mode',
         desc: 'Hides personal data on screen, for screen sharing. Ctrl+Shift+H.' })
       + settingsRowHtml({ cls: 'settings-chips-row', sfind: 'privacyHide', title: 'Hide while on',
-        desc: 'What privacy mode covers.', control: privacyHideRow({ sfind: false }) }),
+        desc: 'What privacy mode covers.', control: privacyHideRow() }),
     })
     + settingsCardHtml({ title: 'Locking', sfind: 'vaultSecurity', body:
       `<div id="settingsPassRow">${passRowHtml()}</div>`
@@ -2059,7 +2257,7 @@
         } else if (key === 'gamifyHidden') {
           // Purely presentational, so no server round-trip and no reload — the
           // chip goes immediately and scoring never notices.
-          // Modern words it the other way round (Show the Obsession Score).
+          // Worded the other way round (Show the Obsession Score): data-invert.
           settings.gamifyHidden = input.dataset.invert ? !input.checked : input.checked;
           save();
           window.vaultApplyGamifyHidden?.(settings.gamifyHidden);
@@ -2088,7 +2286,7 @@
       // The server keeps the same choice as "Hide My shares in privacy mode".
       if (key === 'shares' && typeof shareHideInPrivacyChanged === 'function') shareHideInPrivacyChanged(next);
     };
-    // Segmented controls (library layout, card size). The grid re-lays itself
+    // Segmented controls (Browsing). The grid re-lays itself
     // from the saved value, so there is nothing to reload.
     const pickSeg = (btn) => {
       const key = btn.dataset.settingSeg;
@@ -2099,7 +2297,6 @@
       btn.closest('.settings-seg').querySelectorAll('button[data-setting-seg]').forEach(b => {
         b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
       });
-      if (key === 'layoutStyle') applyLayoutStyle();
       window.vaultRelayoutLibrary?.({ reason: key });
     };
     body.querySelectorAll('button[data-setting-seg]').forEach(btn => {
@@ -2222,17 +2419,9 @@
 
   /* ── Section: Guides ─────────────────────────────────────────────────────── */
 
-  // data-sfind: Settings search's anchor (player-lib/settings-search.js),
-  // the summary's words without the emoji ("guide-ai-scanning").
-  function guide(summary, ...paras) {
-    const slug = String(summary).replace(/[^A-Za-z0-9 ]/g, '').trim().toLowerCase().replace(/\s+/g, '-');
-    return `<details class="settings-acc" data-sfind="guide-${slug}"><summary>${summary}</summary>${paras.map(p => `<p>${p}</p>`).join('')}</details>`;
-  }
-
-  /* Modern: one card per guide with a one-line summary; a card opens its
-     guide in a small dialog. Command-line flags and SETUP.md sit on an
-     "Advanced" line at the end. The anchors match Classic's
-     (guide-<words>), so Settings search lands on the card. */
+  /* One card per guide with a one-line summary; a card opens its guide in
+     a small dialog. Command-line flags and SETUP.md sit on an "Advanced"
+     line at the end. Each card is a Settings search anchor (guide-<slug>). */
   const GUIDES_MODERN = [
     { slug: 'ai-scanning', icon: 'spark', title: 'AI scanning',
       sum: 'How files get descriptions, tags and titles.',
@@ -2271,7 +2460,7 @@
       paras: ['Set a vault password under <b>Privacy and security</b> to encrypt the library. Vault locks itself after a while with no activity (30 minutes unless you change it under Privacy and security) and asks for the password to carry on.'] },
   ];
 
-  function RENDERERS_guides_modern() {
+  function RENDERERS_guides() {
     const ic = (n) => (typeof vaultIcon === 'function' ? vaultIcon(n, 'settings-guide-ic') : '');
     return settingsCardHtml({ title: 'Guides', body: `
       <p class="settings-note">Short how-tos for the main features. Pick one to read it.</p>
@@ -2287,32 +2476,6 @@
         body: g.paras.map(p => `<p>${p}</p>`).join('')
           + (g.adv ? `<p class="settings-guide-adv"><b>Advanced:</b> ${g.adv}</p>` : ''),
       })).join('')}` });
-  }
-
-  function RENDERERS_guides() {
-    if (settingsIsModern()) return RENDERERS_guides_modern();
-    return `
-      <h3 class="settings-h">Guides</h3>
-      <p class="settings-note">Short how-tos for the main features. See <code>SETUP.md</code> (next to the app, and on GitHub) for the full docs.</p>
-      ${guide('🔍 AI scanning',
-        'Vault describes, tags and titles your media with a local vision model. Point it at <b>LM Studio (default)</b> or <b>Ollama</b> serving a vision model - see the Models section for picks by GPU size, then drag folders or files into the window to scan them. Nothing is uploaded - the model runs on your machine.',
-        `Getting LM Studio: <a href="https://lmstudio.ai/download#lm-studio-download-heading" target="_blank" rel="noopener">lmstudio.ai/download</a> - you want the classic <b>LM Studio</b> ("Chat interface and programmable API"), <b>not the new Bionic</b> agent listed above it. Download a vision model from <b>Model Search</b> in LM Studio's left sidebar, then open the <b>Developer</b> tab and load it there. Turn on the toggle for manually choosing load parameters, set <b>context length ≈ 32k</b> (32768; the ~4k default is too small for vision), and load. When Vault loads the scan model itself it sets about 32k for you; a model already loaded keeps its own size until you reload it. Finally, make sure the local server shows <b>Status: Running</b>. SETUP.md has the click-by-click version.`)}
-      ${guide('🧠 Semantic search',
-        'Tick <b>🧠 Semantic</b> next to the search box to find media by meaning instead of keywords ("crimson" finds red images). It uses a local embedding model. New scans embed automatically.')}
-      ${guide('🎵 Music ID',
-        'Fingerprint files (Chromaprint) to identify the songs inside them - select files in the Library then <b>🎵 Music ID</b>, or use the info sidebar. Right after fingerprinting, a file is auto-matched against every known song and every other fingerprinted file. You can teach it songs by tagging a segment, and import Seed packs to name tracks without needing the audio. Seed packs are planned for future release to pre-load song databases.')}
-      ${guide('🥁 Beat bar',
-        'A live beat-detection overlay for videos: the 🥁 control analyzes the audio track in-browser and renders a scrolling beat visualizer synced to playback. Sensitivity, playhead and icon styling are all adjustable, and its position is remembered per video.')}
-      ${guide('💬 Subtitles',
-        'Generate subtitles/transcripts with a local transcription tool. Works across scan modes, including foreign-clip translation. Tick <b>💬 Subtitles</b> in search to also match subtitle text. Non-English languages are auto-detected and translated. First time translations of non-English languages will ask to download translation models. Falls back to AI translation.')}
-      ${guide('🎮 Games',
-        'The Games tab turns library videos into games. <b>Reel Order</b> - test your memory of your videos and reassemble randomized clips on a timeline. <b>Frame Fit</b> - turn any video into a jigsaw puzzle (under 800 pieces).')}
-      ${guide('🏆 Obsession Score',
-        'A local gamification tracker - points, streaks, levels, quests and achievements, all scored from what you actually watch. Fully offline; it needs no AI model and no setup, so it works from the first launch.',
-        'Not keen on it? <b>Settings → Hide 🏆 Obsession Score</b> removes the chip and its toasts. Scoring keeps running underneath, so unhiding later shows your real history instead of a gap - nothing is deleted either way. To stop it entirely, start Vault with <code>--no-gamify</code>.')}
-      ${guide('🔒 Encryption',
-        'Set a vault password under <b>Vault security</b> above to encrypt the library. Vault auto-locks after an idle timeout (default 30 min) and requires the password to resume.')}
-    `;
   }
 
   /* ── Section: Models ─────────────────────────────────────────────────────
@@ -2349,10 +2512,7 @@
      wide pages only; each value also carries its own label, which screen
      readers always get and which shows once the block stacks on a narrow
      page (css/settings.css, the models-tiers container query). */
-  const MODEL_HEADS = { vram: 'VRAM', model: 'Vision model', quant: 'Quant', whisper: 'Whisper',
-    headModel: 'Vision model (scanning)', headWhisper: 'Whisper (subtitles)' };
-  // Modern: plain words for the same columns.
-  const MODEL_HEADS_MODERN = { vram: 'GPU memory', model: 'Vision model', quant: 'Version', whisper: 'Subtitles',
+  const MODEL_HEADS = { vram: 'GPU memory', model: 'Vision model', quant: 'Version', whisper: 'Subtitles',
     headModel: 'Vision model (scanning)', headWhisper: 'Subtitles model' };
 
   function modelTiersHtml(tiers, h = MODEL_HEADS) {
@@ -2377,8 +2537,8 @@
 `;
   }
 
-  /* Modern: the same table without the environment variables in it; they
-     sit in the Advanced fold under it. */
+  /* The table without the environment variables in it; they sit in the
+     Advanced fold under it. */
   const MODEL_TIERS_MODERN = MODEL_TIERS.map((t, i) => ({
     ...t,
     vram: t.vram.replace('–', ' to '),
@@ -2390,25 +2550,15 @@
       'Room for 2 to 4 copies at 2 scans at once each.', 'Room for 2 to 4 copies at 2 scans at once each.'][i],
   }));
 
-  function RENDERERS_models_modern() {
+  function RENDERERS_models() {
     return settingsCardHtml({ title: 'Model recommendations by GPU size', sfind: 'modelTable', body: `
       <p class="settings-note">The vision model sets scan quality. Quantized (Q4) versions are the sweet spot, and about 32k of context (32768) is needed to read pictures reliably.</p>
-      ${modelTiersHtml(MODEL_TIERS_MODERN, MODEL_HEADS_MODERN)}
+      ${modelTiersHtml(MODEL_TIERS_MODERN)}
       <p class="settings-note">Semantic search embeddings are tiny: <code>nomic-embed-text</code> (about 0.5 GB) runs anywhere.</p>
       ${settingsFoldHtml({ body: `<p>Subtitles: <code>WHISPER_MODEL=small</code> picks the small model for 6 to 8 GB cards; the full
         model is <code>large-v3-turbo</code> at <code>int8_float16</code>. Scanning from the command line:
         <code>VISION_WORKERS=1</code> runs one worker.</p>` })}` });
   }
-
-  function RENDERERS_models() {
-    if (settingsIsModern()) return RENDERERS_models_modern();
-    return `
-      <h3 class="settings-h" data-sfind="modelTable">Model recommendations by GPU size</h3>
-      <p class="settings-note">Vision model = scan quality. Quantized (Q4) versions are the sweet spot. ~32k token context (32768) is required to handle vision reliably. </p>
-      ${modelTiersHtml(MODEL_TIERS)}
-      <p class="settings-note">Semantic search embeddings are tiny - <code>nomic-embed-text</code> (~0.5 GB) runs anywhere.</p>
-    `;
-  };
 
   /* Copy buttons in the model list. A toast says it worked and the button
      turns green for a moment. If the clipboard is blocked, select the name
@@ -2478,20 +2628,17 @@
      every delete entry point), so it belongs here. */
   function deleteModeRow() {
     const cur = typeof getDeleteMode === 'function' ? getDeleteMode() : 'soft';
-    const modern = settingsIsModern();
     // Recycle Bin on Windows, System Trash on Linux and macOS (player-lib/platform-words.js)
     const pw = settingsPlatformWords();
     const opts = [
-      { value: 'soft',    label: modern ? 'Trash folder' : 'Soft to trash folder' },
+      { value: 'soft',    label: 'Trash folder' },
       { value: 'recycle', label: pw.recycleBinChoice },
       { value: 'hard',    label: 'Permanent' },
     ];
     return settingsRowHtml({
       cls: 'settings-seg-row', sfind: 'deleteMode', titleId: 'segLabel_deleteMode',
-      title: modern ? 'When I delete a file' : 'Delete mode',
-      desc: modern
-        ? `Trash folder can be undone. ${pw.recycleBinChoice} ${pw.isRecovered}. Permanent cannot be undone.`
-        : `What the 🗑 button does. Soft can be undone from the trash. ${pw.recycleBinChoice} ${pw.canBeRecovered}. Permanent erases the file from disk straight away.`,
+      title: 'When I delete a file',
+      desc: `Trash folder can be undone. ${pw.recycleBinChoice} ${pw.isRecovered}. Permanent cannot be undone.`,
       control: `<span class="settings-seg" role="group" aria-labelledby="segLabel_deleteMode">
           ${opts.map(o => `
             <button type="button" class="settings-seg-btn" data-delete-mode="${o.value}"
@@ -2500,12 +2647,11 @@
     });
   }
 
-  /* Modern: Watched folders as one summary row (its list opens in a dialog,
+  /* Watched folders as one summary row (its list opens in a dialog,
      player-lib/watchers-ui.js), Thumbnails, Deleting, the Library file, then
-     "Moved your files?" as one row whose Quick move and Deep search open the
-     same forms as Classic in small dialogs, and the playback check. Every id
-     the wiring below looks for is the same as Classic's. */
-  function RENDERERS_library_modern() {
+     "Moved your files?" as one row whose Quick move and Deep search open
+     their forms in small dialogs, and the playback check. */
+  function RENDERERS_library() {
     const thumbs = typeof window.vaultThumbSettingsHtml === 'function' ? window.vaultThumbSettingsHtml() : '';
     const watch = typeof window.vaultWatchSettingsHtml === 'function' ? window.vaultWatchSettingsHtml() : '';
     return `${watch}
@@ -2562,76 +2708,6 @@
           <div class="mig-bar-stats"></div>
         </div>
         <div class="mig-report" id="pbResult"></div>` })}
-    `;
-  }
-
-  function RENDERERS_library() {
-    if (settingsIsModern()) return RENDERERS_library_modern();
-    // Modern only: its header no longer shows the database name. Classic's
-    // header still does, so Classic's Library section stays as it was.
-    const dbFile = window.isModernLayout() ? `
-      <h3 class="settings-h" data-sfind="dbFile">Library file</h3>
-      <p class="settings-note" id="settingsDbFile">Asking the server…</p>
-` : '';
-    // Thumbnails group: player-lib/thumb-settings-ui.js (both looks).
-    const thumbs = typeof window.vaultThumbSettingsHtml === 'function' ? window.vaultThumbSettingsHtml() : '';
-    // Watched folders group: player-lib/watchers-ui.js (both looks).
-    const watch = typeof window.vaultWatchSettingsHtml === 'function' ? window.vaultWatchSettingsHtml() : '';
-    return `${dbFile}
-      ${watch}
-      ${thumbs}
-      <h3 class="settings-h">Deleting files</h3>
-      ${deleteModeRow()}
-
-      <h3 class="settings-h">Move / relink library</h3>
-      <p>Moved your collection? Don't re-scan it. Tell Vault where the files
-      went and it updates its records to match. Every tag, note, star and view
-      count carries over untouched.</p>
-      <p class="settings-note">Nothing is moved, copied or deleted on your
-      drives. Only Vault's own records change. A record updates only when the
-      file is verified at its new home, and anything Vault isn't sure about is
-      left as-is for you to review. Already dragged the new folder in? The empty
-      ⏳ placeholder entries are merged away automatically.</p>
-
-      ${migCard({
-        mode: 'prefix',
-        title: 'Quick move',
-        blurb: 'Same folders, new place. Use this when only the start of the path changed. Instant.',
-        fields: `
-          ${migField('migOldPrefix', 'Old path prefix', settingsPlatformWords().examplePath)}
-          ${migField('migNewPrefix', 'New path prefix', settingsPlatformWords().examplePathNew)}`,
-      })}
-
-      <button class="mig-expander" id="migDeepToggle" type="button" aria-expanded="false"
-              aria-controls="migDeepSection">
-        <span class="mig-chev" aria-hidden="true">&#9656;</span>
-        <span>Can't use quick move? Deep search finds renamed and shuffled files</span>
-      </button>
-      <div class="mig-deep" id="migDeepSection" hidden>
-        ${migCard({
-          mode: 'auto',
-          title: 'Deep search',
-          blurb: 'Point this at your new main folder. Vault scans every file in it (subfolders included) and matches your records to what it finds, even renamed files. Every match is checked against the file contents. Slow on big drives.',
-          fields: migField('migNewRoot', 'Search this folder', settingsPlatformWords().examplePathNew),
-        })}
-      </div>
-
-      <h3 class="settings-h">Playback support</h3>
-      <div class="mig-card" id="pbCard" data-sfind="playbackCheck">
-        <div class="mig-card-title">Check playback support for all files</div>
-        <p class="settings-note">Reads the video and audio format of files
-        scanned before this version, so Vault knows which ones play directly,
-        which need converting, and which cannot play.</p>
-        <div class="mig-actions">
-          <button class="settings-btn" id="pbCheckBtn" type="button">Check now</button>
-          <span class="mig-status"></span>
-        </div>
-        <div class="mig-progress" style="display:none">
-          <div class="mig-bar"><div class="mig-bar-fill"></div></div>
-          <div class="mig-bar-stats"></div>
-        </div>
-        <div class="mig-report" id="pbResult"></div>
-      </div>
     `;
   }
 
@@ -2843,30 +2919,6 @@
     });
   }
 
-  /* ── The deep-search expander ─────────────────────────────────────────────
-     Quick move is first and always visible because it is the common case and
-     it is instant: it rewrites paths by string surgery and never reads a byte.
-     Deep search walks the whole drive, which on a 60k library over a slow disk
-     is minutes of work, so it does not get to be the thing you reach for by
-     default. It stays one click away, and remembers whether you left it open. */
-
-  function migDeepIsOpen() {
-    const sec = document.getElementById('migDeepSection');
-    return !!(sec && !sec.hidden);
-  }
-
-  function migSetDeepOpen(open, { persist = true } = {}) {
-    const sec = document.getElementById('migDeepSection');
-    const btn = document.getElementById('migDeepToggle');
-    if (!sec || !btn) return;
-    sec.hidden = !open;
-    btn.setAttribute('aria-expanded', String(!!open));
-    btn.classList.toggle('is-open', !!open);
-    const chev = btn.querySelector('.mig-chev');
-    if (chev) chev.innerHTML = open ? '&#9662;' : '&#9656;';
-    if (persist) { settings.libraryDeepOpen = !!open; save(); }
-  }
-
   function migField(id, label, placeholder) {
     return `
       <label class="mig-field">
@@ -2897,16 +2949,16 @@
   }
 
   function wireLibrarySection() {
-    // Which database file this server is serving (the Modern header only
-    // shows it in the count's tooltip). Modern only, see RENDERERS_library.
+    // Which database file this server is serving (the header only shows it
+    // in the count's tooltip).
     if (document.getElementById('settingsDbFile')) fetch('/api/dbinfo').then(r => (r.ok ? r.json() : null)).then(info => {
       const el = document.getElementById('settingsDbFile');
       if (!el) return;
       if (!info) { el.textContent = 'Could not ask the server.'; return; }
-      // Modern: the file name is the row's title, its folder the line under it.
+      // The file name is the row's title, its folder the line under it.
       const name = document.getElementById('settingsDbName');
-      if (name) { name.textContent = info.filename; el.innerHTML = `<code>${escapeHtml(info.path)}</code>`; return; }
-      el.innerHTML = `<strong>${escapeHtml(info.filename)}</strong><br><code>${escapeHtml(info.path)}</code>`;
+      if (name) name.textContent = info.filename;
+      el.innerHTML = `<code>${escapeHtml(info.path)}</code>`;
     }).catch(() => {
       const el = document.getElementById('settingsDbFile');
       if (el) el.textContent = 'Could not ask the server.';
@@ -2956,11 +3008,6 @@
         .addEventListener('click', () => migRequestApply(card, mode));
       migHideProgress(card);
     });
-
-    // Restore the expander to however it was left, then wire it.
-    migSetDeepOpen(!!settings.libraryDeepOpen, { persist: false });
-    const toggle = document.getElementById('migDeepToggle');
-    if (toggle) toggle.addEventListener('click', () => migSetDeepOpen(!migDeepIsOpen()));
 
     migResetRate();
     migAttach();
@@ -3166,8 +3213,7 @@
     // A deep-search job has to be visible to be watched. Expanding is not a
     // preference the user expressed, so it is not persisted: collapsing again
     // is one click, and a hidden running job would be worse than an open panel.
-    if (s.mode === 'auto') migSetDeepOpen(true, { persist: false });
-    // Modern keeps the forms in dialogs: say on the row that one is running
+    // The forms are in dialogs: say on the row that one is running
     // rather than opening a dialog nobody asked for.
     migRowNote(s.running ? s.mode : null);
     migRestoreInputs(s);
@@ -3546,7 +3592,7 @@
       return;
     }
     host.style.display = '';
-    // Modern: a warning line icon and the close icon (css/settings.css); Classic keeps its strip.
+    // A warning line icon and the close icon (css/settings.css).
     const warnIc = typeof vaultIcon === 'function' ? vaultIcon('alert') : '';
     const x = typeof vaultIconSwap === 'function' ? vaultIconSwap('×', 'close') : '&times;';
     host.innerHTML = `
@@ -3598,25 +3644,15 @@
 
   function RENDERERS_seedpacks() {
     const editorHidden = editorTabHidden();
-    if (settingsIsModern()) {
-      return settingsCardHtml({ title: 'Song seed packs', sfind: 'seedpacks', body: settingsRowHtml({
-        title: 'Song seed packs',
-        desc: 'Song fingerprints without the audio. Import one to name the songs in your files.',
-        control: editorHidden ? '' : '<button class="settings-btn settings-btn-quiet" id="settingsOpenSeedpacks" type="button">Open in the Editor</button>',
-      }) + (editorHidden ? SEEDPACKS_HIDDEN_NOTE : '') + `
-        <p class="settings-note">A seed pack (for example <code>vault-songseed.json</code>) adds songs and their
-        reference fingerprints straight to your library, with no MP3s needed on disk. Files you already
-        fingerprinted are checked against just the new songs. Nothing is fetched for you: you download and
-        pick the pack yourself, and importing an updated pack only adds what is new.</p>` });
-    }
-    return `
-      <h3 class="settings-h" data-sfind="seedpacks">Song seed packs</h3>
-      <p>A seed pack (eg <code>vault-songseed.json</code>) is a portable bundle of song <b>reference fingerprints</b>, no audio inside. Importing one lands the songs and their fingerprints straight in your database without needing the MP3s on disk, and every already-fingerprinted file is rescanned against just the new references.</p>
-      <p>It's strictly a manual pull: you download and pick the pack yourself, nothing auto-fetches. Re-importing is idempotent, so updated packs only add what's new.</p>
-      ${editorHidden
-        ? SEEDPACKS_HIDDEN_NOTE.replace('General, under Tabs', 'Settings, under Tabs')
-        : '<button class="settings-btn" id="settingsOpenSeedpacks">Open seed packs in Editor</button>'}
-    `;
+    return settingsCardHtml({ title: 'Song seed packs', sfind: 'seedpacks', body: settingsRowHtml({
+      title: 'Song seed packs',
+      desc: 'Song fingerprints without the audio. Import one to name the songs in your files.',
+      control: editorHidden ? '' : '<button class="settings-btn settings-btn-quiet" id="settingsOpenSeedpacks" type="button">Open in the Editor</button>',
+    }) + (editorHidden ? SEEDPACKS_HIDDEN_NOTE : '') + `
+      <p class="settings-note">A seed pack (for example <code>vault-songseed.json</code>) adds songs and their
+      reference fingerprints straight to your library, with no MP3s needed on disk. Files you already
+      fingerprinted are checked against just the new songs. Nothing is fetched for you: you download and
+      pick the pack yourself, and importing an updated pack only adds what is new.</p>` });
   }
 
   function wireSeedpacksSection() {
@@ -4409,59 +4445,29 @@
   /* ── Section: About ──────────────────────────────────────────────────────── */
 
   function RENDERERS_about() {
-    if (settingsIsModern()) {
-      return settingsCardHtml({ title: 'About', sfind: 'about', body: settingsRowHtml({
-        sfind: 'aboutUpdate',
-        title: '<span id="settingsAboutName">Vault</span> <span class="settings-about-v" id="settingsAboutVer"></span>',
-        desc: 'Everything stays on this computer: no telemetry and no automatic updates.',
-        extra: '<span class="settings-toggle-desc settings-update-msg" id="settingsAboutUpdateMsg"></span>',
-        control: `<span class="settings-row-btns">
-          <button class="settings-btn settings-btn-quiet" id="settingsAboutUpdateBtn" type="button">Check for updates</button>
-          <a class="settings-btn settings-btn-quiet" href="https://github.com/aericocode/Vault" target="_blank" rel="noopener">GitHub</a>
-          <a class="settings-btn settings-btn-quiet" href="https://ko-fi.com/aericocode" target="_blank" rel="noopener">Ko-fi</a>
-        </span>`,
-      }) + `
-        <p class="settings-note">Check for updates makes one request to api.github.com to compare versions.
-        Nothing else is sent. The network is only used when you allow it, for model downloads and update checks.</p>
-        <p class="settings-note">Free for personal use. Proprietary and source available: see the LICENSE file next to the app.</p>` })
-      + settingsCardHtml({ title: 'Help', sfind: 'diagnostics', body: settingsRowHtml({
-        title: 'Copy diagnostics',
-        desc: 'Copies your Vault version, system, graphics card and which helper programs Vault can find, to paste into a bug report. No file names or folders from your library.',
-        extra: '<span class="settings-toggle-desc" id="settingsDiagMsg"></span>',
-        control: '<button class="settings-btn settings-btn-quiet" id="settingsDiagBtn" type="button">Copy diagnostics</button>',
-      }) })
-      + settingsCardHtml({ title: 'Setup notices', id: 'settingsSetupNotices', sfind: 'setupNotices', cls: 'settings-notices', hidden: true, body: `
-        <div id="settingsSetupNoticesList"></div>
-        <p class="settings-note settings-notices-note">Required tools like ffmpeg are always shown when missing.</p>` });
-    }
-    return `
-      <h3 class="settings-h">About</h3>
-      <div class="settings-about" data-sfind="about">
-        <div class="settings-about-name" id="settingsAboutName">Vault</div>
-        <div class="settings-about-ver" id="settingsAboutVer"></div>
-        <p class="settings-about-local">🔒 Local-first - no telemetry, no auto-updates. The network is only touched when you allow it (model downloads, manual update checks).</p>
-        <div class="settings-update" data-sfind="aboutUpdate">
-          <button class="settings-btn" id="settingsAboutUpdateBtn">Check for updates</button>
-          <span class="settings-note settings-update-msg" id="settingsAboutUpdateMsg"></span>
-        </div>
-        <p class="settings-note">Clicking makes a single request to api.github.com to compare versions - nothing else is sent.</p>
-        <p>Free for personal use - proprietary, source-available. See the LICENSE file next to the app.</p>
-        <div class="settings-links">
-          <a href="https://github.com/aericocode/Vault" target="_blank" rel="noopener">GitHub repo ↗</a>
-          <a href="https://ko-fi.com/aericocode" target="_blank" rel="noopener">Ko-fi ↗</a>
-        </div>
-        <div class="settings-update" data-sfind="diagnostics">
-          <button class="settings-btn" id="settingsDiagBtn" type="button">Copy diagnostics</button>
-          <span class="settings-note settings-update-msg" id="settingsDiagMsg"></span>
-        </div>
-        <p class="settings-note">For bug reports: your Vault version, system, graphics card and which helper programs Vault can find. No file names or folders from your library.</p>
-      </div>
-      <div class="settings-notices" id="settingsSetupNotices" data-sfind="setupNotices" hidden>
-        <h3 class="settings-h settings-h-mt">Setup notices</h3>
-        <div id="settingsSetupNoticesList"></div>
-        <p class="settings-note settings-notices-note">Required tools like ffmpeg are always shown when missing.</p>
-      </div>
-    `;
+    return settingsCardHtml({ title: 'About', sfind: 'about', body: settingsRowHtml({
+      sfind: 'aboutUpdate',
+      title: '<span id="settingsAboutName">Vault</span> <span class="settings-about-v" id="settingsAboutVer"></span>',
+      desc: 'Everything stays on this computer: no telemetry and no automatic updates.',
+      extra: '<span class="settings-toggle-desc settings-update-msg" id="settingsAboutUpdateMsg"></span>',
+      control: `<span class="settings-row-btns">
+        <button class="settings-btn settings-btn-quiet" id="settingsAboutUpdateBtn" type="button">Check for updates</button>
+        <a class="settings-btn settings-btn-quiet" href="https://github.com/aericocode/Vault" target="_blank" rel="noopener">GitHub</a>
+        <a class="settings-btn settings-btn-quiet" href="https://ko-fi.com/aericocode" target="_blank" rel="noopener">Ko-fi</a>
+      </span>`,
+    }) + `
+      <p class="settings-note">Check for updates makes one request to api.github.com to compare versions.
+      Nothing else is sent. The network is only used when you allow it, for model downloads and update checks.</p>
+      <p class="settings-note">Free for personal use. Proprietary and source available: see the LICENSE file next to the app.</p>` })
+    + settingsCardHtml({ title: 'Help', sfind: 'diagnostics', body: settingsRowHtml({
+      title: 'Copy diagnostics',
+      desc: 'Copies your Vault version, system, graphics card and which helper programs Vault can find, to paste into a bug report. No file names or folders from your library.',
+      extra: '<span class="settings-toggle-desc" id="settingsDiagMsg"></span>',
+      control: '<button class="settings-btn settings-btn-quiet" id="settingsDiagBtn" type="button">Copy diagnostics</button>',
+    }) })
+    + settingsCardHtml({ title: 'Setup notices', id: 'settingsSetupNotices', sfind: 'setupNotices', cls: 'settings-notices', hidden: true, body: `
+      <div id="settingsSetupNoticesList"></div>
+      <p class="settings-note settings-notices-note">Required tools like ffmpeg are always shown when missing.</p>` });
   }
 
   /* Setup notices the user hid with "Don't show again" on the setup banner.
@@ -4576,9 +4582,8 @@
           msg.textContent = info.error;
         } else if (info.updateAvailable) {
           // Updates ship free; the only nudge is this one line, next to the link.
-          const m = settingsIsModern();
-          msg.innerHTML = `v${info.latest} available${m ? '. ' : ' - '}<a href="${info.url}" target="_blank" rel="noopener">View release ↗</a>`
-            + `<span class="settings-update-kofi">Updates are free${m ? '. If' : ' - if'} Vault earns it,`
+          msg.innerHTML = `v${info.latest} available. <a href="${info.url}" target="_blank" rel="noopener">View release ↗</a>`
+            + `<span class="settings-update-kofi">Updates are free. If Vault earns it,`
             + ` <a href="https://ko-fi.com/aericocode" target="_blank" rel="noopener">$10 says thanks</a>.</span>`;
         } else {
           msg.textContent = `Up to date (v${info.current})`;
@@ -4844,8 +4849,8 @@
     const why = cloneWhyNot(fam);
     const loading = (backend.instances?.jobs || []).some(j => j.family === fam.family && j.state === 'loading');
     const title = loading ? 'A copy is loading already.' : (why || 'Load a second copy of this model in LM Studio');
-    // Modern: a quiet button with the plus line icon; Classic keeps its link.
-    const plus = settingsIsModern() && typeof vaultIcon === 'function' ? vaultIcon('plus') : '+ ';
+    // A quiet button with the plus line icon.
+    const plus = typeof vaultIcon === 'function' ? vaultIcon('plus') : '+ ';
     return `<button type="button" class="settings-link inst-clone"
       data-clone-fam="${esc(fam.family)}" data-clone-ep="${esc(src?.endpoint || '')}"
       data-clone-id="${esc(src?.id || '')}"${(why || loading) ? ' disabled' : ''}
@@ -5095,53 +5100,8 @@
      under it because picking a family is the thing you do about what you just
      read there, and the server address is at the bottom because on almost every
      machine it is correct and never touched again. */
-  function RENDERERS_backend() {
-    if (settingsIsModern()) return RENDERERS_servers();
-    return `
-      <h3 class="settings-h" data-sfind="backendInstances">Loaded models</h3>
-      <p class="settings-note">Mirrors what LM Studio has loaded right now. Press Refresh after loading
-        or ejecting a model there; during a scan Vault also checks once a minute.</p>
-      <div id="backendInstHost" data-sfind="scanWorkers"></div>
-
-      <div class="settings-toggle" data-sfind="backendModel">
-        <span class="settings-toggle-text">
-          <span class="settings-toggle-title">Model for scans</span>
-          <span class="settings-toggle-desc"><b>Auto</b> uses whatever is loaded and only asks when more
-            than one family is. Picking a family uses every loaded copy of it.</span>
-          <span class="settings-toggle-desc" id="backendModelPicks"></span>
-        </span>
-        <select class="settings-sel" id="backendModelSel" aria-label="Model for scans">
-          <option value="">Auto (whatever is loaded)</option>
-        </select>
-      </div>
-
-      <h3 class="settings-h settings-h-mt" data-sfind="backendAiServer">AI server</h3>
-      <p class="settings-note" id="backendAiNote">Checking the AI server.</p>
-
-      <details class="settings-acc" id="backendAdv" data-sfind="backendAdvanced">
-        <summary>Advanced: AI servers</summary>
-        <div class="settings-acc-body">
-          <div class="mig-card" id="backendEpCard">
-            <div class="mig-card-title">Servers
-              <span class="settings-tag env" id="backendEpEnvTag" hidden>set by LM_STUDIO_URLS</span></div>
-            <div class="mig-card-blurb">Test checks the server answers and lists what it has loaded.
-              Changes apply to the next file scanned; nothing in flight is interrupted.</div>
-            <div id="backendEpList"></div>
-            <div class="mig-actions">
-              <button type="button" class="settings-link" id="backendEpAdd">+ Add another server</button>
-              <span class="settings-ep-why">Only for a second machine on your network, or a different
-                program such as Ollama running beside LM Studio. More VRAM on this PC? Load more
-                instances above instead.</span>
-            </div>
-            <div class="settings-env-veil"><span>Set by <code>LM_STUDIO_URLS</code> in your .env.
-              Remove it there to edit here.</span></div>
-          </div>
-        </div>
-      </details>`;
-  }
-
-  /* Modern: AI servers. The same regions as Classic's Backend page, each in
-     a card; the server list (and the LM_STUDIO_URLS note) stays in its
+  /* AI servers: loaded models, the model for scans and the AI server, each
+     in a card; the server list (and the LM_STUDIO_URLS note) stays in its
      Advanced fold. */
   function RENDERERS_servers() {
     return settingsCardHtml({ title: 'Loaded models', sfind: 'backendInstances', body: `
@@ -5245,11 +5205,10 @@
   // Renderer table (assigned above as bare globals to keep each section near
   // its wiring; collect them here).
   const RENDERERS = {
-    settings:  RENDERERS_settings,
-    general:   RENDERERS_general,       // Modern
-    privacy:   RENDERERS_privacy,       // Modern
+    general:   RENDERERS_general,
+    privacy:   RENDERERS_privacy,
     // The AI pages open with "AI scan is off" while it is (css/ai-scan.css shows it).
-    servers:   () => aiScanOffNote() + RENDERERS_backend(),   // Modern (draws RENDERERS_servers)
+    servers:   () => aiScanOffNote() + RENDERERS_servers(),
     library:   RENDERERS_library,
     faces:     () => (typeof facesSettingsHtml === 'function' ? facesSettingsHtml() : ''),
     shortcuts: () => (typeof shortcutsSettingsHtml === 'function' ? shortcutsSettingsHtml() : ''),
@@ -5260,7 +5219,6 @@
     seedpacks: () => aiScanOffNote() + RENDERERS_seedpacks(),
     cove:      RENDERERS_cove,
     about:     RENDERERS_about,
-    backend:   () => aiScanOffNote() + RENDERERS_backend(),
   };
 
   /* ── Restore last session ────────────────────────────────────────────────── */

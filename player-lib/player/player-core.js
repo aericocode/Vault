@@ -468,8 +468,8 @@ function refreshSidebarIfOpen() {
  */
 /**
  * A control glyph for the players without the Modern dock (audio, pictures,
- * documents, mixes): Classic keeps the glyph, Modern shows the line icon
- * (player-lib/icons.js vaultIconSwap). Audit V5.
+ * documents, mixes): the line icon (player-lib/icons.js vaultIconSwap).
+ * Audit V5.
  */
 function playerGlyph(emoji, icon) {
   return typeof vaultIconSwap === 'function' ? vaultIconSwap(emoji, icon) : escapeHtml(emoji);
@@ -1175,10 +1175,8 @@ function renderDoneButton() {
   if (typeof mpBuildingDock === 'function' && mpBuildingDock()) {
     return `<button type="button" onclick="markSessionDone()" class="mp-ic done-btn" title="Done. Marks the end of this viewing here" aria-label="Done">${mpIcon('done')}</button>`;
   }
-  // Classic's bar (and the audio player in either look): the emoji in Classic,
-  // the line icon in Modern (icons.js swaps them with the look).
-  const title = typeof vaultIsModern === 'function' && vaultIsModern()
-    ? 'Done. Marks the end of this viewing here' : 'Done. End the viewing session here (💦 tracked per item)';
+  // The audio player's bar: the line icon (icons.js vaultIconSwap).
+  const title = 'Done. Marks the end of this viewing here';
   const lead = typeof vaultIconSwap === 'function' ? vaultIconSwap('💦 ', 'done') : '💦 ';
   return `<button onclick="markSessionDone()" class="done-btn" title="${title}">${lead}Done</button>`;
 }
@@ -1191,8 +1189,7 @@ function renderHotButton() {
   if (typeof mpBuildingDock === 'function' && mpBuildingDock()) {
     return `<button type="button" onclick="markSessionHot()" class="mp-ic hot-btn" title="Hot moment. Marks this spot (orange on the bar)" aria-label="Hot moment">${mpIcon('hot')}</button>`;
   }
-  const title = typeof vaultIsModern === 'function' && vaultIsModern()
-    ? 'Hot moment. Marks this spot' : 'Hot. Mark an intense moment here (🔥 tracked per item)';
+  const title = 'Hot moment. Marks this spot';
   const lead = typeof vaultIconSwap === 'function' ? vaultIconSwap('🔥 ', 'hot') : '🔥 ';
   return `<button onclick="markSessionHot()" class="hot-btn" title="${title}">${lead}Hot</button>`;
 }
@@ -1232,9 +1229,8 @@ async function markSessionHot() {
     }
   } catch {}
 
-  // Modern's toasts carry no emoji (Classic keeps it)
-  const modern = typeof vaultIsModern === 'function' && vaultIsModern();
-  showToast(`${modern ? '' : '🔥 '}Hot, marked on ${media.filename}`);
+  // Toasts carry no emoji
+  showToast(`Hot, marked on ${media.filename}`);
   if (typeof drawActivityBar === 'function') drawActivityBar(); // tint the spot live
   renderResults(); // refresh 🔥 badges on the grid behind the player
 }
@@ -1275,8 +1271,7 @@ async function markSessionDone() {
     }
   } catch {}
 
-  const modern = typeof vaultIsModern === 'function' && vaultIsModern();
-  showToast(`${modern ? '' : '💦 '}Done, marked on ${media.filename}`);
+  showToast(`Done, marked on ${media.filename}`);
   if (typeof drawActivityBar === 'function') drawActivityBar(); // tint the spot live
   renderResults(); // refresh 💦 badges on the grid behind the player
 }
@@ -1343,8 +1338,6 @@ function toggleSidebar() {
     // Autofocus notes textarea after render
     requestAnimationFrame(() => {
       const textarea = sidebar.querySelector('.note-input-field');
-      // preventScroll: Classic's Up next section sits above the notes and
-      // should stay in view.
       if (textarea) textarea.focus({ preventScroll: true });
     });
   } else {
@@ -1391,15 +1384,9 @@ function renderSidebar() {
   // renderDetailBody, because it is about the session, not about this file,
   // and the library modal shares that renderer.
   const skipped = typeof renderSkippedSection === 'function' ? renderSkippedSection() : '';
-  // Modern: the tabbed Info panel (detail-view.js), skipped list in its File tab.
-  if (typeof detailPanelTabbed === 'function' && detailPanelTabbed()) {
-    body.innerHTML = renderDetailPanel(media, { extraFile: skipped });
-    detailPanelMounted();
-    if (upNext) UpNext.render();
-    return;
-  }
-  // Classic: Up next sits at the top of Info & Notes while it has files.
-  body.innerHTML = (upNext ? UpNext.classicSectionHtml() : '') + renderDetailBody(media, { context: 'player' }) + skipped;
+  // The tabbed Info panel (detail-view.js), skipped list in its File tab.
+  body.innerHTML = renderDetailPanel(media, { extraFile: skipped });
+  detailPanelMounted();
   if (upNext) UpNext.render();
 }
 

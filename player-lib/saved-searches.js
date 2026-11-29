@@ -339,10 +339,10 @@ function updateSearchStarButton() {
 // highlighted pill, and pill bodies stop running. Esc leaves edit mode first,
 // then closes the panel; the focus stays in the box. A click outside or Tab
 // closes it (and ends edit mode). There is no recent-searches store, so there
-// is no Recent section. Classic keeps its chip row only.
+// is no Recent section.
 //
 // Privacy mode with "Saved searches" ticked (body.pm-searches): the saved
-// pills are blurred and inert, the same as the Classic chips and the rail
+// pills are blurred and inert, the same as the chips and the rail
 // rows (css/settings.css). The arrows and Enter reach only the Save pill, so
 // a blurred pill can never be run (it would put its query in the box) or
 // removed blind; Edit is withdrawn, typing does not narrow the blurred pills
@@ -440,10 +440,6 @@ function ssdEls() {
   return { input: document.getElementById('searchInput'), box: document.getElementById('savedSearchDropdown') };
 }
 
-function ssdIsModern() {
-  return typeof window !== 'undefined' && typeof window.isModernLayout === 'function' && window.isModernLayout();
-}
-
 /** Privacy mode is hiding saved searches (settings.js sets the class). */
 function ssdPrivate() {
   return !!(document.body && document.body.classList && document.body.classList.contains('pm-searches'));
@@ -473,7 +469,7 @@ function ssdClose(opts) {
 function ssdRender() {
   const { input, box } = ssdEls();
   if (!input || !box) return;
-  if (!ssdIsModern() || _ssd.dismissed || document.activeElement !== input || input.disabled) { ssdClose(); return; }
+  if (_ssd.dismissed || document.activeElement !== input || input.disabled) { ssdClose(); return; }
   const priv = ssdPrivate();
   if (priv) _ssd.editing = false;
   const st = savedSearchDropdownState(savedSearches, input.value, { editing: _ssd.editing, narrow: _ssd.typed && !priv });
@@ -557,7 +553,7 @@ function ssdPick(id) {
 }
 
 function ssdOnKeydown(e) {
-  if (!ssdIsModern() || e.isComposing) return;
+  if (e.isComposing) return;
   const { input } = ssdEls();
   if (!_ssd.open) {
     // After Esc or a pick, Down opens the panel again; Enter is the normal search.

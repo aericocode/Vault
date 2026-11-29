@@ -19,7 +19,7 @@
    (shift ranges too), the dock's click-to-preview and double-click-to-play,
    the busy and selected marks and privacy blurs apply as they do to tiles.
 
-   The grid stays for: Classic, the Faces tab (its tiles carry face extras),
+   The grid stays for: the Faces tab (its tiles carry face extras),
    and the Collections home (collection cards, not files).
 
    Hooks cards.js calls (guarded with typeof at the call site):
@@ -258,7 +258,6 @@ function tvLearnNameFont(grid) {
 }
 
 function tableViewActive() {
-  if (!(typeof isModernLayout === 'function' && isModernLayout())) return false;
   if (!(typeof window.vaultLibraryView === 'function' && window.vaultLibraryView() === 'table')) return false;
   const main = document.getElementById('mainContainer');
   if (!main || main.classList.contains('faces-on')) return false;
@@ -598,10 +597,6 @@ function tvInit() {
   document.getElementById('resultsGrid')?.addEventListener('click', (e) => {
     const h = e.target.closest('[data-tv-sort]');
     if (h) tvSortBy(h.dataset.tvSort);
-  });
-  window.addEventListener('vault:layout-style', () => {
-    tvSyncControls();
-    // Classic has no table: the grid comes back (layout-modern.js re-lays).
   });
   tvSyncControls();
 }

@@ -280,9 +280,6 @@ body.layout-modern .mini-player {
   background: var(--ov-black-82);
   border-color: var(--ov-white-40);
 }
-body:not(.layout-modern) .mini-ctrl:hover {
-  border-color: var(--border, #666);
-}
 
 .mini-ctrl:focus-visible {
   outline: 2px solid var(--ov-text);

@@ -77,11 +77,10 @@ function _slBodyHtml() {
       Stream tags are your own and never mix into the library's tags.</p>`;
 }
 
-/** The card (Modern) or the section (Classic) on the Stage page. */
-function streamLanesSettingsHtml(modern) {
+/** The card on the Stage page. */
+function streamLanesSettingsHtml() {
   const body = `<div class="sl-editor" data-sl-editor>${_slBodyHtml()}</div>`;
-  if (modern && typeof settingsCardHtml === 'function') return settingsCardHtml({ title: 'Lanes and stream tags', sfind: 'stageLanes', body });
-  return `<h3 class="settings-h" data-sfind="stageLanes">${typeof vaultEmojiLabel === 'function' ? vaultEmojiLabel('🏷 Lanes and stream tags', { icon: false }) : 'Lanes and stream tags'}</h3>${body}`;
+  return settingsCardHtml({ title: 'Lanes and stream tags', sfind: 'stageLanes', body });
 }
 
 function _slRepaint(root, focusSel = null) {

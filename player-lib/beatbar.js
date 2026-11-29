@@ -25,16 +25,15 @@
    drift-corrected time estimate so motion stays smooth between the video's
    coarse ~4Hz timeupdate samples.
 
-   Modern look (isModernLayout()): a 64 px frosted "glass lane" instead of
+   On the main player the bar is a 64 px frosted "glass lane" instead of
    the card (renderGlassFrame, live only; exports keep renderBarFrame). The
    grip, BPM and gear show only while the mouse is over it. Drag it up or
    down anywhere; drag the grip sideways to resize it about the centre
    (config.widthFrac). Px per second stay fixed by Speed, so a wider lane
    shows more time (player-lib/beatbar-geometry.js). Its own settings panel
-   (css/beatbar-modern.css) uses the same config keys. Switching looks
-   rebuilds the overlay in place, beats and all. The glass lane is for the
-   main player only: a bar attached to another video (the Editor) stays the
-   classic card, which is what its export bakes.
+   (css/beatbar-modern.css) uses the same config keys. The glass lane is
+   for the main player only: a bar attached to another video (the Editor)
+   stays the card, which is what its export bakes.
 
    Needs player-lib/beatbar-geometry.js loaded first (db-viewer.html): the
    Modern maths and the stored config shape (storedConfig /
@@ -117,8 +116,8 @@
     // style
     shape: 'circle',       // circle | heart | square | diamond | star
     effects: { pulse: true, ripple: false, spark: false },
-    // null = never picked: the look's own default (fillColorOf). A colour
-    // anyone saved is kept as it is in both looks.
+    // null = never picked: the theme's default (fillColorOf). A colour
+    // anyone saved is kept as it is.
     fillColor: null,
     fillSize: 9,           // base dot radius (px)
     fillOpacity: 1.0,      // 0.2–1
@@ -161,8 +160,7 @@
   let _state = null; // one active attachment at a time (single player)
 
   const isEnabled = () => localStorage.getItem(LS_ENABLED) === '1';
-  const isModern = () => typeof window.isModernLayout === 'function' && window.isModernLayout();
-  const fillColorOf = (cfg, modern = isModern()) => cfg.fillColor || (modern ? modernFill() : CLASSIC_FILL);
+  const fillColorOf = (cfg, modern = true) => cfg.fillColor || (modern ? modernFill() : CLASSIC_FILL);
 
   // A theme change: the default fill follows on the next frame; the Modern
   // panel's first swatch (the default) is repainted and the ring re-set.
@@ -658,8 +656,7 @@
       const panel = overlay.querySelector('.beatbar-settings');
       if (!panel || panel.hidden) return;
       if (e.target.closest('.beatbar-settings') ||
-          e.target.closest('.beatbar-gear') ||
-          e.target.closest('#beatbarSettingsBtn')) return;
+          e.target.closest('.beatbar-gear')) return;
       setSettingsOpen(false);
     };
     document.addEventListener('pointerdown', state._outsideClose, true);
@@ -721,7 +718,6 @@
     const panel = settingsPanel();
     if (panel) panel.hidden = !open;
     _state?.overlay?.querySelector('.beatbar-gear')?.classList.toggle('gear-open', open);
-    document.getElementById('beatbarSettingsBtn')?.classList.toggle('gear-open', open);
     if (_state?.modern) modernPanelOpened(_state, open, from, opts);
   }
 
@@ -1465,22 +1461,12 @@
     state.overlay?.remove();
     state.overlay = state.canvas = state.ctx = state.statusEl = state.bpmEl = null;
     state.panel = state.prevWrap = state.prevCanvas = null;
-    document.getElementById('beatbarSettingsBtn')?.classList.remove('gear-open');
   }
 
   // The glass lane is the main player's only. A bar riding another video
-  // (the Editor's stack / grid master) stays the classic card in both looks,
-  // so what you see there is what its export bakes.
-  const wantsModern = (state) => !state.ownVideo && isModern() && !!window.BeatBarGeom;
-
-  // Settings > Layout switched looks: rebuild the bar in place.
-  window.addEventListener('vault:layout-style', () => {
-    const state = _state;
-    if (!state || state.destroyed) return;
-    if (state.modern === wantsModern(state)) return;
-    teardownOverlay(state);
-    createOverlay(state);
-  });
+  // (the Editor's stack / grid master) stays the card, so what you see there
+  // is what its export bakes.
+  const wantsModern = (state) => !state.ownVideo && !!window.BeatBarGeom;
 
   function resizeCanvas(state) {
     if (!state.canvas) return;
@@ -1833,8 +1819,7 @@
       const item = Library.rowByPath(media.filepath);
       attach(item || media);
       // The Modern dock's beat bar button lights up instead of a toast
-      if (!(typeof mpQuietToast === 'function' && mpQuietToast())) showToast(isModern() ? 'Beat bar on. It stays on for future videos'
-        : '🥁 Beat bar ON, stays on for future videos');
+      if (!(typeof mpQuietToast === 'function' && mpQuietToast())) showToast('Beat bar on. It stays on for future videos');
     } else {
       detach();
       if (!on && !(typeof mpQuietToast === 'function' && mpQuietToast())) showToast('Beat bar off');
@@ -1866,58 +1851,18 @@
   }
   window.openBeatBarSettings = openBeatBarSettings;
 
-  /* Classic keeps the emoji; Modern shows the line icon (player-lib/icons.js). */
+  /* The line icon (player-lib/icons.js); the emoji without icons.js. */
   function glyph(emoji, icon) {
     return typeof vaultIconSwap === 'function' ? vaultIconSwap(emoji, icon) : emoji;
   }
-
-  function buttonTitle(on) {
-    return on
-      ? 'Beat bar is ON. Click to turn off'
-      : 'Beat bar is OFF. Click to turn on (stays on for future videos)';
-  }
-
-  /* Markup for the two extras-row buttons, already in their final state.
-     The player renders this with the rest of its chrome so the row has its
-     final geometry in the very first frame after a file change — buttons that
-     arrive a tick later shove the whole control row sideways, which is
-     miserable to watch on a stream. Only classes and label text ever change
-     afterwards; CSS pins the widths so those can't move anything either. */
-  function renderButtons() {
-    const on = isEnabled();
-    return `<button id="beatbarBtn" class="nav-btn beatbar-toggle${on ? ' beatbar-btn-on' : ''}"
-        onclick="toggleBeatBar()" title="${buttonTitle(on)}"
-      ><span class="nav-icon">${glyph('🥁', 'beat')}</span><span class="beatbar-state">${on ? 'ON' : 'OFF'}</span></button>
-      <button id="beatbarSettingsBtn" class="nav-btn beatbar-settings-btn"
-        onclick="openBeatBarSettings()" title="Beat bar settings" aria-label="Beat bar settings"
-      ><span class="nav-icon">${glyph('⚙', 'gear')}</span></button>`;
-  }
-  window.renderBeatBarButtons = renderButtons;
 
   function syncButton() {
     const btn = document.getElementById('beatbarBtn');
     if (!btn) return;
     const on = isEnabled();
     btn.classList.toggle('beatbar-btn-on', on);
-    const stateEl = btn.querySelector('.beatbar-state');
-    if (stateEl) stateEl.textContent = on ? 'ON' : 'OFF';
-    // The Modern dock's button (player-modern.js) keeps its own wording
-    btn.title = btn.classList.contains('mp-beat')
-      ? (on ? 'Beat bar is on. Click to turn it off' : 'Beat bar is off. Click to turn it on')
-      : buttonTitle(on);
-  }
-
-  /* Safety net for players that don't render the buttons themselves (and for
-     any re-render that drops them). The video player supplies them up front,
-     so this normally finds them already in place and only syncs the state. */
-  function injectButtons() {
-    // Live in the extras row (next to speed, between play row and nav bar) —
-    // keeps Prev/Random/Info/Next in a fixed spot across media types
-    const center = document.querySelector('.video-extras-row .pr-center');
-    if (!center) return;
-    // The Modern dock draws its own button
-    if (!isModern() && !document.getElementById('beatbarBtn')) center.insertAdjacentHTML('beforeend', renderButtons());
-    syncButton();
+    // The dock's button (player-modern.js mpBeatButton)
+    btn.title = on ? 'Beat bar is on. Click to turn it off' : 'Beat bar is off. Click to turn it on';
   }
 
   // Follow the video into / out of native fullscreen without tearing down
@@ -1935,7 +1880,7 @@
       orig(mediaData, ...rest);
       detach();
       if (mediaData?.media_type === 'video') {
-        injectButtons();
+        syncButton();
         if (isEnabled()) {
           const item = Library.rowByPath(mediaData.filepath);
           if (item) attach(item);

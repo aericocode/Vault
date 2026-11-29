@@ -1,14 +1,12 @@
 /* ==========================================
-   MODERN LIBRARY LOOK (Settings > Library look)
+   MODERN LIBRARY LOOK
 
-   Every rule here is scoped under body.layout-modern, except the two
-   visibility helpers, so Classic renders exactly as it did before this file
-   existed. settings.js puts the class on <body> before the first render.
+   Every rule here is scoped under body.layout-modern, which <body> always
+   carries (Classic was removed in 3.12.1), except the visibility helper.
    ========================================== */
 
-/* Pieces that belong to one look only. !important because the elements they
-   sit on set their own display. */
-body:not(.layout-modern) .modern-only { display: none !important; }
+/* Classic's half of the dual markup (icons.js vaultIconSwap). !important
+   because the elements it sits on set their own display. */
 body.layout-modern .classic-only { display: none !important; }
 
 /* ── Full width ─────────────────────────────────────────────────────────

@@ -2,11 +2,10 @@
  * Settings search (player-lib/settings-search.js), run in a VM: the index is
  * well formed and every anchor in it is on the page it names (each Settings
  * page rendered by settings.js, with the Thumbnails and Scanning groups, Face search and
- * Keyboard shortcuts pages from their own files, in both looks); matching
- * covers names, descriptions and extra words, results group by page with the
- * best first and the matched words marked; keyboard shortcuts come from
- * shortcuts.js and jump to their own row. Modern has its own pages
- * (settings-kit.js): every entry is found on its Modern page too.
+ * Keyboard shortcuts pages from their own files); matching covers names,
+ * descriptions and extra words, results group by page with the best first
+ * and the matched words marked; keyboard shortcuts come from shortcuts.js and
+ * jump to their own row. The pages are the Settings menu's (settings-kit.js).
  */
 
 require('./helpers/no-real-lm');   // never the user's own LM Studio
@@ -42,11 +41,11 @@ function loadSearch() {
     ;globalThis.__s = { SETTINGS_INDEX, SETTINGS_SEARCH_PAGES, SHORTCUTS, settingsSearch, settingsSearchMark,
       settingsSearchResultsHtml, settingsSearchScore, SETTINGS_SEARCH_SHORTCUT_LIMIT,
       settingsSearchFocusTarget, settingsSearchTarget, SETTINGS_SEARCH_FIELD,
-      settingsSearchPages, settingsSearchPageOf, SETTINGS_PAGE_IDS_MODERN };`, ctx);
+      SETTINGS_PAGE_IDS_MODERN };`, ctx);
   return ctx.__s;
 }
 
-/** settings.js and the files whose pages it shows, for rendering each page. */
+/** settings.js and the files whose pages it shows, for rendering each page. look: a stored layoutStyle (older profiles). */
 function loadSettings(look) {
   const store = { vault_settings: JSON.stringify({ layoutStyle: look }) };
   const ctx = {
@@ -93,42 +92,41 @@ test('index: one entry per anchor, known pages, plain words', () => {
     assert.ok(typeof e.label === 'string' && e.label.length > 2, `${key}: a name`);
     assert.ok(typeof e.desc === 'string' && e.desc.length > 10, `${key}: a description`);
     assert.ok(Array.isArray(e.keywords) && e.keywords.every(k => typeof k === 'string' && k === k.toLowerCase()), `${key}: keywords`);
-    assert.ok(e.look === undefined || e.look === 'modern' || e.look === 'classic', `${key}: look`);
-    assert.ok(e.mpage === undefined || S.SETTINGS_PAGE_IDS_MODERN.includes(e.mpage), `${key}: unknown Modern page`);
+    assert.ok(!('look' in e) && !('mpage' in e), `${key}: one page, one look`);
     for (const text of [e.label, e.desc, ...e.keywords]) assert.ok(!/[–—]/.test(text), `${key}: no dashes in "${text}"`);
+    for (const text of [e.label, e.desc, ...e.keywords]) assert.ok(!/\bclassic\b|\bmodern\b|old look|new look/i.test(text), `${key}: no look words in "${text}"`);
   }
-  for (const look of ['classic', 'modern']) {
-    for (const p of S.settingsSearchPages(look)) {
-      assert.ok(S.SETTINGS_INDEX.some(e => (!e.look || e.look === look) && S.settingsSearchPageOf(e, look) === p.id),
-        `${look} ${p.id} has at least one entry`);
-      assert.ok(!/[\p{Extended_Pictographic}–—]/u.test(p.title), `${p.id}: plain title`);
-    }
+  assert.deepStrictEqual(plain(pageIds), plain(S.SETTINGS_PAGE_IDS_MODERN), 'the Settings menu pages');
+  for (const p of S.SETTINGS_SEARCH_PAGES) {
+    assert.ok(S.SETTINGS_INDEX.some(e => e.page === p.id), `${p.id} has at least one entry`);
+    assert.ok(!/[\p{Extended_Pictographic}–—]/u.test(p.title), `${p.id}: plain title`);
   }
+  assert.ok(!S.SETTINGS_INDEX.some(e => ['layoutStyle', 'cardSize', 'p_confirmTrash', 'p_defaultSort'].includes(e.id)), 'no Classic-only rows');
 });
 
-for (const look of ['classic', 'modern']) {
-  test(`index: every anchor is on its page (${look})`, () => {
+// 'classic': a profile that saved the removed look renders the same pages.
+for (const look of ['modern', 'classic']) {
+  test(`index: every anchor is on its page (stored ${look})`, () => {
     const ctx = loadSettings(look);
-    assert.strictEqual(ctx.isModernLayout(), look === 'modern');
-    const pages = S.settingsSearchPages(look);
+    assert.strictEqual(ctx.isModernLayout(), true);
+    const pages = S.SETTINGS_SEARCH_PAGES;
     assert.deepStrictEqual(plain(ctx.vaultSettingsPageIds()), plain(pages.map(p => p.id)),
       'the search knows every page in the Settings menu, in order');
     const html = Object.fromEntries(pages.map(p => [p.id, ctx.vaultSettingsPageHtml(p.id)]));
     for (const e of S.SETTINGS_INDEX) {
-      if (e.look && e.look !== look) continue;
-      // A control outside Settings (the Modern Size slider) lives on the page itself.
+      // A control outside Settings (the Size slider) lives on the page itself.
       if (e.outside) { assert.ok(PAGE.includes(`id="${e.outside}"`), `db-viewer.html: no id="${e.outside}"`); continue; }
-      const page = S.settingsSearchPageOf(e, look);
-      const here = html[page].includes(`data-sfind="${e.id}"`);
-      assert.ok(here, `${page}: no data-sfind="${e.id}" for "${e.label}"`);
+      const here = html[e.page].includes(`data-sfind="${e.id}"`);
+      assert.ok(here, `${e.page}: no data-sfind="${e.id}" for "${e.label}"`);
     }
-    // Rows for the other look only: Card size is Classic's, the Library file Modern's.
-    assert.strictEqual(html.library.includes('data-sfind="dbFile"'), look === 'modern');
+    assert.ok(html.library.includes('data-sfind="dbFile"'));
   });
 }
 
-for (const [look, ids] of [['classic', ['settings', 'library']], ['modern', ['general', 'privacy', 'library', 'guides']]]) {
-  test(`index: every toggle, number and choice row on the Settings pages is in it (${look})`, () => {
+{
+  const look = 'modern';
+  const ids = ['general', 'privacy', 'library', 'guides'];
+  test('index: every toggle, number and choice row on the Settings pages is in it', () => {
     const ctx = loadSettings(look);
     const html = ids.map(id => ctx.vaultSettingsPageHtml(id)).join('');
     const anchors = [...html.matchAll(/data-sfind="([^"]+)"/g)].map(m => m[1]);
@@ -140,38 +138,35 @@ for (const [look, ids] of [['classic', ['settings', 'library']], ['modern', ['ge
   });
 }
 
-test('Modern: results name the Modern pages; Backend still finds AI servers', () => {
-  const m = (q) => S.settingsSearch(q, { look: 'modern' });
+test('results name the menu pages; Backend still finds AI servers', () => {
+  const m = (q) => S.settingsSearch(q);
   const backend = m('backend');
   assert.strictEqual(backend[0].page, 'servers');
   assert.strictEqual(backend[0].title, 'AI servers');
   assert.ok(ids(backend[0]).includes('backendInstances'));
   assert.match(S.settingsSearchResultsHtml(backend, 'backend'), /data-sfind-go="servers\|backendInstances"/);
-  // The privacy rows moved to Privacy and security.
+  // The privacy rows are on Privacy and security.
   const lock = m('auto-lock');
   assert.strictEqual(lock[0].page, 'privacy');
   assert.strictEqual(lock[0].title, 'Privacy and security');
   assert.ok(ids(m('privacy mode').find(g => g.page === 'privacy')).includes('privacyMode'));
-  // General keeps the look and playback rows.
-  assert.deepStrictEqual(ids(m('library look')[0]), ['layoutStyle']);
-  assert.strictEqual(m('library look')[0].title, 'General');
+  // General has the theme and playback rows; the removed look choice is gone.
+  assert.strictEqual(m('theme')[0].title, 'General');
+  assert.ok(!m('classic').some(g => ids(g).includes('layoutStyle')));
+  assert.ok(!m('library look').some(g => ids(g).includes('layoutStyle')));
   assert.ok(m('continue where i left off').some(g => g.page === 'general' && ids(g).includes('resumePlayback')));
-  // No Planned group in Modern; Classic still has it.
+  // No Planned group.
   assert.ok(!m('planned').some(g => ids(g).some(id => id.startsWith('p_'))));
-  assert.ok(S.settingsSearch('planned', { look: 'classic' }).some(g => ids(g).includes('p_confirmTrash')));
-  // Classic is unchanged: its own page names.
-  assert.strictEqual(S.settingsSearch('backend', { look: 'classic' })[0].page, 'backend');
-  assert.strictEqual(S.settingsSearch('auto-lock', { look: 'classic' })[0].page, 'settings');
 });
 
 /* ── Matching ──────────────────────────────────────────────────────────── */
 
 test('names, descriptions and extra words all match; every word must', () => {
-  const thumb = S.settingsSearch('thumb', { look: 'classic' });
+  const thumb = S.settingsSearch('thumb');
   assert.strictEqual(thumb[0].page, 'library', 'the Thumbnails group leads');
   assert.strictEqual(ids(thumb[0])[0], 'thMake');
   assert.ok(ids(thumb[0]).includes('th-hover') && ids(thumb[0]).includes('thSpace'));
-  assert.ok(ids(thumb.find(g => g.page === 'settings')).includes('privacyHide'), 'found in a description');
+  assert.ok(ids(thumb.find(g => g.page === 'privacy')).includes('privacyHide'), 'found in a description');
 
   for (const q of ['disk', 'storage']) {
     const lib = S.settingsSearch(q).find(g => g.page === 'library');
@@ -179,7 +174,7 @@ test('names, descriptions and extra words all match; every word must', () => {
     assert.ok(lib.items.find(i => i.item.id === 'thMake').related.length, `${q}: says which extra word matched`);
   }
   const pw = S.settingsSearch('password');
-  assert.deepStrictEqual(ids(pw.find(g => g.page === 'settings')).slice(0, 3).sort(), ['autolockMinutes', 'vaultPassword', 'vaultSecurity']);
+  assert.deepStrictEqual(ids(pw.find(g => g.page === 'privacy')).slice(0, 3).sort(), ['autolockMinutes', 'vaultPassword', 'vaultSecurity']);
   assert.ok(ids(pw.find(g => g.page === 'guides')).includes('guide-encryption'));
 
   assert.deepStrictEqual(pages(S.settingsSearch('hover preview frames')).slice(0, 1), ['library']);
@@ -189,7 +184,7 @@ test('names, descriptions and extra words all match; every word must', () => {
 
 test('grouping: by page, the best match first, menu order breaks ties', () => {
   const g = S.settingsSearch('lock');
-  assert.strictEqual(g[0].page, 'settings', 'Auto-lock is a name match');
+  assert.strictEqual(g[0].page, 'privacy', 'Auto-lock is a name match');
   for (const group of g) {
     const scores = plain(group.items.filter(i => !i.item.shortcut).map(i => i.score));
     assert.deepStrictEqual(scores, [...scores].sort((a, b) => b - a), `${group.page}: best first`);
@@ -199,20 +194,12 @@ test('grouping: by page, the best match first, menu order breaks ties', () => {
   assert.strictEqual(new Set(pages(g)).size, g.length, 'one group per page');
 });
 
-test('one look only: Card size is Classic\'s, the Library file Modern\'s', () => {
-  const has = (q, look, id) => S.settingsSearch(q, { look }).some(g => ids(g).includes(id));
-  assert.ok(has('card size', 'classic', 'cardSize'));
-  assert.ok(!has('card size', 'modern', 'cardSize'));
-  assert.ok(has('database', 'modern', 'dbFile'));
-  assert.ok(!has('database', 'classic', 'dbFile'));
-});
-
 test('marks: every matched word in the name and description, escaped', () => {
   assert.strictEqual(S.settingsSearchMark('Make thumbnails', ['thumb']), 'Make <mark>thumb</mark>nails');
   assert.strictEqual(S.settingsSearchMark('Auto-lock after', ['LOCK'.toLowerCase(), 'auto']), '<mark>Auto</mark>-<mark>lock</mark> after');
   assert.strictEqual(S.settingsSearchMark('a <b> & c', ['b']), 'a &lt;<mark>b</mark>&gt; &amp; c');
   const html = S.settingsSearchResultsHtml(S.settingsSearch('thumb'), 'thumb');
-  assert.match(html, /<h3 class="settings-h sfind-gh" aria-hidden="true">Library<\/h3>/);
+  assert.match(html, /<h3 class="settings-h sfind-gh" aria-hidden="true">Library and files<\/h3>/);
   assert.match(html, /data-sfind-go="library\|thMake"/);
   assert.match(html, /Make <mark>thumb<\/mark>nails/);
   assert.ok(!/[–—]/.test(html.replace(/<[^>]+>/g, '')), 'no dashes in what the results say');
@@ -256,13 +243,13 @@ test('shortcuts: every row carries its anchor in the Keyboard shortcuts page', (
   S.SHORTCUTS.forEach((r, i) => assert.ok(html.includes(`data-sfind="sk-${i}"`), `row ${i}: ${r.desc}`));
 });
 
-test('card size in Modern: the Size slider above the grid, outside Settings', () => {
-  const g = S.settingsSearch('card size', { look: 'modern' });
+test('card size: the Size slider above the grid, outside Settings', () => {
+  const g = S.settingsSearch('card size');
   const top = g[0].items[0].item;
   assert.strictEqual(top.outside, 'cardSizeRange');
   assert.strictEqual(S.settingsSearchTarget(top), '@cardSizeRange');
   assert.match(S.settingsSearchResultsHtml(g, 'card size'), /data-sfind-go="@cardSizeRange"/);
-  assert.ok(!S.settingsSearch('card size', { look: 'classic' }).some(x => ids(x).includes('cardSizeRange')));
+  assert.ok(!g.some(x => ids(x).includes('cardSize')), 'no Small / Medium / Large row');
   assert.match(PAGE, /<div class="card-size-control modern-only">[\s\S]*?id="cardSizeRange"/);
 });
 

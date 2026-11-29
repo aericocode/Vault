@@ -158,11 +158,10 @@ body.layout-modern .saved-search-chip.active .saved-search-delete:hover { color:
 /* Keyboard users reach the remove button too, not only on hover. */
 body.layout-modern .saved-search-chip:focus-within .saved-search-delete { opacity: 1; max-width: 30px; padding-left: 0.1rem; padding-right: 0.5rem; }
 
-/* ── Modern: the saved searches panel under the search box ──
+/* ── The saved searches panel under the search box ──
    (player-lib/saved-searches.js ssdRender): compact pills, an x on each only
-   in edit mode. Classic never opens it. */
+   in edit mode. */
 .ssd[hidden] { display: none; }
-body:not(.layout-modern) .ssd { display: none; }
 body.layout-modern .ssd {
   position: absolute;
   left: 0;

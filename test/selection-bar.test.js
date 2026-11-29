@@ -119,7 +119,7 @@ function makeContainer(ctx, extra = {}) {
  * selection.js (with icons.js) and a bar whose last piece wraps once more
  * than `room` pinned buttons show (no room limit by default).
  */
-function loadBar({ modern = true, counts = {}, size = 3, inColl = [], skip = null, share = true, faces = true, stags = true, room = Infinity, pins } = {}) {
+function loadBar({ counts = {}, size = 3, inColl = [], skip = null, share = true, faces = true, stags = true, room = Infinity, pins } = {}) {
   const calls = [];
   const ctx = {
     console, Math, JSON, Array, Object, String, Number, Boolean, Map, Set, RegExp, Date, Promise, Error,
@@ -132,7 +132,6 @@ function loadBar({ modern = true, counts = {}, size = 3, inColl = [], skip = nul
   };
   ctx.window = ctx;
   ctx.addEventListener = noop;
-  ctx.isModernLayout = () => modern;
   const docListeners = {};
   ctx.document = {
     activeElement: null,
@@ -209,7 +208,6 @@ function loadBar({ modern = true, counts = {}, size = 3, inColl = [], skip = nul
 
 const ids = (b) => b.bar.kids.filter(k => k.dataset.selAct && !k.hidden).map(k => k.dataset.selAct);
 const text = (html) => html.replace(/<span class="vi-c">[\s\S]*?<\/span>/g, '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
-const classic = (html) => html.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
 const btn = (b, id) => b.bar.kids.find(k => k.dataset.selAct === id);
 const row = (b, id) => b.menu().kids.find(k => k.dataset.selMi === id);
 const pin = (b, id) => b.menu().kids.find(k => k.dataset.selPin === id);
@@ -313,16 +311,12 @@ test('the bar: "(n)" only when an action acts on part of the selection', () => {
   assert.match(btn(f, 'stack').attrs.title, /Open 3 videos in the Editor, layered in sync$/);
 });
 
-test('the bar: emoji and words in Classic, line icons and words in Modern', () => {
-  const m = loadBar({ modern: true, counts: { trashed: 0 } });
+test('the bar: line icons and words', () => {
+  const m = loadBar({ counts: { trashed: 0 } });
   for (const k of m.bar.kids.filter(x => x.dataset.selAct)) {
     assert.match(k.inner, /<svg class="vi /, `${k.dataset.selAct}: a line icon`);
     assert.ok(!/\p{Extended_Pictographic}/u.test(text(k.inner)), `${k.dataset.selAct}: no emoji in Modern`);
   }
-  const c = loadBar({ modern: false });
-  assert.strictEqual(classic(btn(c, 'collect').inner), '📁 Collect');
-  assert.strictEqual(classic(btn(c, 'trash').inner), '🗑 Trash');
-  assert.strictEqual(classic(btn(c, 'playnext').inner), '⤴ Play next');
   assert.ok(!read('selection.js').includes('sel-compact') && !fs.readFileSync(path.join(__dirname, '..', 'css', 'tiles.css'), 'utf8').includes('sel-compact'),
     'no icon-only compact bar any more');
 });

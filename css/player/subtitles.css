@@ -69,36 +69,8 @@
 @keyframes sub-prog-rot { to { transform: rotate(360deg); } }
 #mediaPlayerOverlay.controls-visible .subtitle-progress { top: 60px; }
 
-/* ── CC toggle (extras row, styled like the AB/Done buttons) ── */
+/* ── CC toggle (the dock's CC button and its hidden chips) ── */
 .subtitle-ctl { display: inline-flex; align-items: center; gap: 0.3rem; }
-
-.subtitle-btn {
-  background: var(--ov-white-08);
-  border: 1px solid var(--player-border, rgba(255,255,255,0.15));
-  border-radius: 8px;
-  padding: 0.45rem 0.7rem;
-  color: var(--ov-white-55);
-  cursor: pointer;
-  font-size: 0.82rem;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  white-space: nowrap;
-  transition: all 0.2s;
-}
-.subtitle-btn sup { font-size: 0.55em; font-weight: 600; margin-left: 1px; }
-
-.subtitle-btn.sub-mode-off { color: var(--ov-white-45); }
-.subtitle-btn.sub-mode-on {
-  color: var(--on-accent);
-  background: var(--accent);
-  border-color: var(--accent);
-}
-.subtitle-btn.sub-mode-auto {
-  color: var(--ov-accent);
-  border-color: var(--accent);
-  background: rgba(122, 168, 255, 0.12);
-}
-.subtitle-btn:hover { color: var(--ov-text); border-color: var(--accent); }
 
 /* Generate chip (only when the mode wants subs but the video has none) */
 .subtitle-gen-btn {

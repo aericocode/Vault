@@ -615,7 +615,8 @@ test('settings: the Private sharing card, then four tabs, no parts-at-once or up
   assert.match(html, /<input type="password" class="settings-text share-mono" id="shSavedPw" readonly/, 'the saved password is dots until Show');
   assert.ok(!/[—–]/.test(html.replace(/<[^>]+>/g, '')), 'no long dashes');
   const search = read('settings-search.js');
-  assert.match(search, /\{ id: 'sharing', title: 'Private sharing' \}/);
+  // The page names come from the Settings menu (settings-kit.js).
+  assert.match(read('settings-kit.js'), /\{ id: 'sharing', title: 'Private sharing', icon: '[a-z]+' \}/);
   for (const id of ['shareEnabled', 'shareCustomPart', 'shareCopyFormat', 'shareHideInPrivacy', 'shareAfterPack']) {
     assert.match(search, new RegExp(`page: 'sharing', id: '${id}'`), `search entry ${id}`);
   }
@@ -683,7 +684,7 @@ test('the selection bar and a file menu offer Share privately only while the fea
   setState(L, { enabled: true });
   assert.strictEqual(L.run('shareEnabled()'), true);
   assert.match(L.run(`shareMenuItemHtml({ id: 3, media_type: 'video' })`), /shareOpenForIds\(\[3\]\)/);
-  assert.strictEqual(L.run(`shareDetailButtonHtml({ id: 3, media_type: 'mix' })`), '', 'a mix has no file');
+  assert.strictEqual(L.run(`shareMenuItemHtml({ id: 3, media_type: 'mix' })`), '', 'a mix has no file');
   // The selection bar's Share (selection.js SEL_ACTIONS; the bar's own test runs it): only while on.
   const sel = read('selection.js');
   const at = sel.indexOf("{ id: 'share'");

@@ -49,7 +49,7 @@ test('a video in the pane has Play on Stage, on its picture (the row of buttons 
   const html = part(D, VIDEO, 'thumb');
   assert.ok(html.includes('class="dock-btn dock-stage-play" onclick="event.stopPropagation(); dockPlayOnStage(7)"'));
   assert.ok(html.includes('ondblclick="event.stopPropagation()"'), 'a double click on it does not play here');
-  assert.ok(html.includes('<svg class="vi vi-stage"></svg>Play on Stage</button>'), 'Modern icon, Classic emoji');
+  assert.ok(html.includes('<svg class="vi vi-stage"></svg>Play on Stage</button>'), 'the line icon');
   assert.doesNotMatch(part(D, VIDEO, 'actions'), /dock-stage-play/, 'not in the row of buttons');
   assert.ok(!html.includes('—'), 'no em dash');
 });

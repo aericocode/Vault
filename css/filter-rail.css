@@ -287,8 +287,7 @@ body.pm-searches .rail-saved-row { filter: blur(7px); pointer-events: none; user
   outline-offset: -2px;
 }
 
-/* ── Toolbar toggle: Modern always, Classic on the Collections tab only ── */
-body:not(.layout-modern):not(.coll-tab) #railToggleBtn { display: none; }
+/* ── Toolbar toggle ── */
 .rail-toggle-btn {
   padding: 0.25rem 0.6rem;
   margin-right: 0.6rem;

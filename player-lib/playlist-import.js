@@ -2,9 +2,9 @@
    IMPORT PLAYLIST - make a collection from a VLC or PotPlayer playlist
    (PLAYLISTS_SPEC, build step 3; Modern UI review item 3)
 
-   Entry points: "Import playlist…" in the Modern header's + Add menu (it
-   clicks the hidden Classic button, like Add files / Add folder), the
-   Classic header button, the Collections tab's New actions, and dropping a
+   Entry points: "Import playlist…" in the header's + Add menu (it clicks
+   the hidden header button, like Add files / Add folder), the Collections
+   tab's New actions, and dropping a
    .m3u / .m3u8 / .xspf / .pls / .dpl file on the window (importer.js hands
    those drops here; media drops add as before).
 
@@ -36,7 +36,6 @@
   const SHOW_STEP = 500;
 
   const ico = (emoji, name) => (typeof vaultIconSwap === 'function' ? vaultIconSwap(emoji, name) : escapeHtml(emoji));
-  const modernLook = () => (typeof vaultIsModern === 'function' && vaultIsModern());
   const fmtN = (v) => (Number(v) || 0).toLocaleString();
   const plural = (n, one, many) => `${fmtN(n)} ${n === 1 ? one : (many || one + 's')}`;
   const esc = (s) => escapeHtml(String(s == null ? '' : s));
@@ -51,10 +50,9 @@
 
   /* ── Opening a playlist ──────────────────────────────────────────────── */
 
-  // idle: Classic's header button, short so the Classic header stays on one
-  // line at 1440 px; menu: what the Modern + Add menu shows for it
-  // (header-fit.js reads data-menu-text).
-  const LABELS = { idle: '📃 Playlist…', menu: '📃 Import playlist…', busy: '📃 Waiting for the file picker…', classicBusy: '📃 Picker open…' };
+  // idle: the hidden header button's own words; menu: what the + Add menu
+  // shows for it (header-fit.js reads data-menu-text).
+  const LABELS = { idle: '📃 Playlist…', menu: '📃 Import playlist…', busy: '📃 Waiting for the file picker…' };
   let _busy = false;
 
   function setBusy(on) {
@@ -63,7 +61,7 @@
     if (!btn) return;
     btn.disabled = on;
     btn.dataset.menuText = on ? LABELS.busy : LABELS.menu;
-    btn.textContent = on ? (modernLook() ? LABELS.busy : LABELS.classicBusy) : LABELS.idle;
+    btn.textContent = on ? LABELS.busy : LABELS.idle;
   }
 
   /** Picker → review. */
@@ -538,7 +536,7 @@
     }
   }
 
-  /* ── Header button (Classic shows it; Modern's + Add menu clicks it) ──── */
+  /* ── Header button (hidden; the + Add menu clicks it) ──── */
   document.addEventListener('DOMContentLoaded', () => {
     const btns = document.querySelector('.header-buttons');
     if (!btns || document.getElementById('importPlaylistBtn')) return;

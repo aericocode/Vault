@@ -486,38 +486,6 @@ function renderNotesList(notes, escapedPath) {
 }
 
 /**
- * Render the notes section HTML for the modal.
- * @param {object} media - The media record
- * @returns {string} HTML string
- */
-function renderNotesSection(media) {
-  const notes = getNotes(media.filepath);
-  const escapedPath = escapeHtml(media.filepath).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-  const notesListHtml = renderNotesList(notes, escapedPath);
-
-  return `
-    <div class="detail-section notes-section" data-notes-for="${escapeHtml(media.filepath)}">
-      <h3>📝 Notes${media.dupe_group ? ' <small style="font-weight:400;color:var(--text-muted);">(shared across dupes)</small>' : ''}</h3>
-      <div class="notes-list">
-        ${notesListHtml}
-      </div>
-      ${renderNoteSnippets(escapedPath)}
-      <div class="notes-add">
-        <div class="note-input-wrap">
-          <button class="note-ts-btn" onclick="insertCurrentTimestamp(this)" title="Insert the current playback time">🕐</button>
-          <textarea class="note-textarea note-input-field" placeholder="Add a note… (Enter saves, Shift+Enter = new line)" rows="2"></textarea>
-        </div>
-        <div class="notes-actions">
-          <button class="note-save-snippet-btn" onclick="saveNoteSnippet(this)" title="Save the typed text as a reusable quick note">☆</button>
-          <button class="note-clear-btn" onclick="clearNoteInput(this)" title="Clear the note box without saving">Clear</button>
-          <button class="note-add-btn" onclick="addNote('${escapedPath}', this)">Add Note</button>
-        </div>
-      </div>
-    </div>
-  `;
-}
-
-/**
  * Add a note with the given text directly (used by quick-note chips).
  */
 function addNoteText(filepath, text) {

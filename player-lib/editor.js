@@ -152,7 +152,7 @@ function renderEditorHome() {
             placeholder="Search artist or title…" value="${escapeHtml(_editorHomeSongsQ)}" autocomplete="off">
           <select class="editor-select m-select" id="editorSongSource">
             <option value="">All</option>
-            <option value="unknown" ${_editorHomeSource === 'unknown' ? 'selected' : ''}>${vaultIsModern() ? '' : '❓ '}Unknown only</option>
+            <option value="unknown" ${_editorHomeSource === 'unknown' ? 'selected' : ''}>Unknown only</option>
             <option value="identified" ${_editorHomeSource === 'identified' ? 'selected' : ''}>Identified</option>
           </select>
           <button class="music-btn" onclick="editorOpenSeedPacks()"
@@ -443,8 +443,8 @@ async function renderEditorSongCards() {
         // file's type icon, like a collection card (collections.js).
         const off = typeof thumbsOff === 'function' && thumbsOff();
         const iconCell = (id) => (typeof collMosaicIconHtml === 'function' ? collMosaicIconHtml(id) : '<div class="coll-mosaic-empty"></div>');
-        // Modern: one to three pictures fill the card (no empty quarters).
-        const fit = vaultIsModern() && thumbs.length > 0 && thumbs.length < 4;
+        // One to three pictures fill the card (no empty quarters).
+        const fit = thumbs.length > 0 && thumbs.length < 4;
         const cells = Array.from({ length: fit ? thumbs.length : 4 }, (_, i) => !thumbs[i]
           ? '<div class="coll-mosaic-empty"></div>'
           : off ? iconCell(thumbs[i])
@@ -534,8 +534,8 @@ async function renderEditorOpenSong(songId) {
             <div class="tile-meta">
               <span class="music-time">${musicFmtTime(l.start_sec)}–${musicFmtTime(l.end_sec)}</span>
               ${l.method === 'manual' || l.method === 'filename'
-                ? '<span class="music-badge music-badge-manual">' + (vaultIsModern() ? 'Tagged' : 'manual') + '</span>'
-                : `<span class="music-badge music-badge-auto">${vaultIsModern() ? 'Matched' : 'auto'}${l.confidence ? ` ${Math.round(l.confidence * 100)}%` : ''}</span>`}
+                ? '<span class="music-badge music-badge-manual">' + 'Tagged' + '</span>'
+                : `<span class="music-badge music-badge-auto">Matched${l.confidence ? ` ${Math.round(l.confidence * 100)}%` : ''}</span>`}
             </div>
           </div>`;
       }).join('')}

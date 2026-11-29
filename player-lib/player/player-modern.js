@@ -1,14 +1,13 @@
 /* =========================================================================
-   MODERN PLAYER - the Modern look's video controls: a top bar and a
-   full-width bottom dock over the picture (.notes/MODERN_PLAYER_SPEC.md).
+   MODERN PLAYER - the video controls: a top bar and a full-width bottom
+   dock over the picture (.notes/MODERN_PLAYER_SPEC.md).
 
-   Classic keeps its own control bar (player-video.js renders one or the
-   other, and re-renders when the look is switched with a video open). The
-   buttons keep the ids the rest of the player already drives (playPauseBtn,
+   player-video.js renders them for every video (Classic's own control bar
+   was removed in 3.12.1). The buttons keep the ids the rest of the player
+   already drives (playPauseBtn,
    currentTime, totalTime, speedDisplay, volumeSlider, abLoopBtn, repeatBtn,
    subtitleBtn, vibeBtn, beatbarBtn, facesFrameBtn), so play, time, speed,
-   repeat, the beat bar and device sync keep working without knowing which
-   look drew them.
+   repeat, the beat bar and device sync keep working as they did.
 
    What is here:
    - modernVideoControlsHtml()    the top bar and dock markup
@@ -24,9 +23,9 @@
    Pure maths lives in dock-geometry.js; this file is the DOM around it.
    ========================================================================= */
 
-/** Is the Modern look on? (settings.js defines isModernLayout.) */
+/** Always true: Classic was removed in 3.12.1. Kept for callers that still ask. */
 function isModernPlayer() {
-  return typeof window.isModernLayout === 'function' && window.isModernLayout();
+  return true;
 }
 
 /** The Modern dock is up: its buttons already show what a toggle did (A-B,
@@ -60,8 +59,8 @@ function mpDeviceSetUp() {
 
 /* True only while the dock's markup is being built. The shared button
    renderers (Hot, Done, A-B, repeat, CC, faces, device sync) check it to
-   hand back their Modern form here, and stay Classic everywhere else (the
-   audio player keeps Classic's bar in both looks). */
+   hand back their dock form here, and their bar form everywhere else (the
+   audio player keeps its own control bar). */
 let _mpBuilding = false;
 function mpBuildingDock() { return _mpBuilding; }
 
@@ -878,7 +877,7 @@ const ModernDock = (() => {
       html += row({ label: 'Off', radio: subtitleMode === 'off', act: pick('off') });
       html += row({ label: 'On', radio: subtitleMode === 'on', act: pick('on') });
       html += row({ label: 'Auto (English, only for other languages)', radio: subtitleMode === 'auto', act: pick('auto') });
-      // The "make" and "fix" chips Classic shows by the CC button live here.
+      // The "make" and "fix" chips (hidden beside the CC button) live here.
       const gen = $('subtitleGenBtn'), fix = $('subtitleFixBtn');
       const genShown = gen && gen.style.display !== 'none';
       const fixShown = fix && fix.style.display !== 'none';
@@ -1018,7 +1017,7 @@ const ModernDock = (() => {
   /** The control bar of an open Modern player that has no dock, else null. */
   function otherPlayerBar() {
     const ov = overlay();
-    if (!ov || !ov.classList.contains('active') || !vaultIsModern()) return null;
+    if (!ov || !ov.classList.contains('active')) return null;
     if (currentMediaState && currentMediaState.miniMode) return null;
     const s = stage();
     const bar = s && s.querySelector('#mediaPlayerControls .player-controls-wrapper');
@@ -1058,15 +1057,6 @@ const ModernDock = (() => {
     btn.setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen');
   }
   document.addEventListener('fullscreenchange', syncFullscreen);
-
-  /* ── The look switched with the player open ───────────────────────── */
-
-  window.addEventListener('vault:layout-style', () => {
-    const ov = overlay();
-    if (!ov || !ov.classList.contains('active')) return;
-    if (currentMediaState.miniMode || currentMediaState.type !== 'video') return;
-    if (typeof rerenderVideoControls === 'function') rerenderVideoControls();
-  });
 
   /* Scrolling on the speed label steps the speed, like < and >. Bound to the
      dock (mount), not the document: a wheel listener that can cancel makes

@@ -207,11 +207,11 @@ function toastType(message, type) {
 /**
  * Show a short message at the bottom of the window.
  *   showToast('Saved')
- *   showToast('Could not save the note.', { type: 'error' })   // red edge + alert icon in Modern
+ *   showToast('Could not save the note.', { type: 'error' })   // red edge + alert icon
  *   showToast('Copied', { type: 'success', duration: 2000 })
  * A message that starts with ⚠ or ❌ counts as an error without a type, so
- * the old call sites keep a visible error cue in Modern (which drops the
- * leading emoji). A string second argument is read as the type.
+ * the old call sites keep a visible error cue (the leading emoji is
+ * dropped). A string second argument is read as the type.
  */
 function showToast(message, opts) {
   const toast = document.getElementById('toast');
@@ -219,10 +219,10 @@ function showToast(message, opts) {
   const o = typeof opts === 'string' ? { type: opts } : (opts || {});
   const raw = String(message == null ? '' : message);
   const type = toastType(raw, o.type);
-  // Modern drops the leading emoji ("Saved", not "💾 Saved"): player-lib/icons.js
+  // The leading emoji is dropped ("Saved", not "💾 Saved"): player-lib/icons.js
   const text = typeof vaultToastText === 'function' ? vaultToastText(raw) : raw;
   toast.textContent = text;
-  // The icon is Modern only (.modern-only): Classic keeps the message's own emoji.
+  // A line icon in place of the message's own emoji.
   if (type && typeof vaultIcon === 'function' && typeof toast.insertAdjacentHTML === 'function') {
     toast.insertAdjacentHTML('afterbegin', vaultIcon(type === 'error' ? 'alert' : 'check', 'toast-ic modern-only'));
   }
@@ -361,7 +361,7 @@ function vaultToastsClearOfMini(undo, toast) {
   // Move a toast sideways by dx px, whichever edge its look anchors it by.
   const shiftX = (el, dx) => {
     const cs = getComputedStyle(el);
-    if (cs.left === 'auto' || el.classList.contains('undo-toast') && !document.body.classList.contains('layout-modern')) {
+    if (cs.left === 'auto') {
       el.style.right = (parseFloat(cs.right) - dx) + 'px';
     } else {
       el.style.left = (parseFloat(cs.left) + dx) + 'px';

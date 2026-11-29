@@ -115,7 +115,6 @@
 /* The Modern header row (title + close); Classic keeps the notch */
 .gamify-head { display: none; }
 .gamify-subtitle { margin-top: 10px; }
-.gamify-title-hint { font-weight: 400; color: var(--text-muted); }
 .gamify-quest-swaps { color: var(--warning-text); font-weight: 700; }
 
 /* Quest reroll (🔄, one per day) */
@@ -421,51 +420,6 @@
 
 .gamify-analytics-btn:hover { background: rgba(255, 255, 255, 0.09); }
 
-/* ── Theme picker ── */
-.gamify-theme-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 7px;
-}
-
-.gamify-theme-pick {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 7px;
-  border: 1px solid #2e2542;
-  border-radius: 9px;
-  cursor: pointer;
-  user-select: none;
-}
-
-.gamify-theme-pick:hover { border-color: var(--gamify-a, #a855f7); }
-
-.gamify-theme-pick.selected {
-  border-color: var(--gamify-a, #a855f7);
-  background: var(--tint-06);
-}
-
-.gamify-theme-pick.locked {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.gamify-theme-dot {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  flex: none;
-}
-
-.gamify-theme-name {
-  font-size: 0.68em;
-  color: var(--text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 /* ── Full-stats analytics overlay ── */
 .gamify-analytics-panel {
   position: relative;
@@ -698,7 +652,6 @@ body.layout-modern .gamify-analytics-title > .vi {
   color: var(--accent-fg);
 }
 body.layout-modern .gamify-subtitle { margin-top: 14px; }
-body.layout-modern .gamify-title-hint { font-size: 12px; color: var(--m-muted); margin-left: 4px; }
 body.layout-modern .gamify-ach-count { font-weight: 600; margin-left: 2px; }
 body.layout-modern .gamify-quest-swaps {
   margin-left: 6px;
@@ -710,8 +663,7 @@ body.layout-modern .gamify-quest-swaps {
   font-weight: 500;
 }
 body.layout-modern .gamify-ach-card:hover { border-color: color-mix(in srgb, var(--gamify-a, #a855f7) 55%, transparent); }
-body.layout-modern .gamify-ach-card:focus-visible,
-body.layout-modern .gamify-theme-pick:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
+body.layout-modern .gamify-ach-card:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
 body.layout-modern .gamify-ach-next { border-top-color: var(--tint-08); }
 body.layout-modern .gamify-obsessed-name .vi { width: 15px; height: 15px; vertical-align: -2px; color: var(--m-text-2); }
 body.layout-modern .gamify-obsessed-sub,
@@ -746,10 +698,6 @@ body.layout-modern .gamify-theme-tag {
   border-color: color-mix(in srgb, var(--gamify-a, #a855f7) 35%, transparent);
   border-radius: 999px;
 }
-body.layout-modern .gamify-theme-grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; }
-body.layout-modern .gamify-theme-pick { min-width: 0; border-color: var(--m-border); border-radius: var(--m-radius-sm); padding: 6px 8px; }
-body.layout-modern .gamify-theme-name { font-size: 12px; }
-body.layout-modern .gamify-theme-name .vi { width: 12px; height: 12px; vertical-align: -1px; }
 
 /* Footer buttons: Modern button shapes, the share button keeps the accent */
 body.layout-modern .gamify-share-row { gap: 10px; padding: 4px 0 0; }

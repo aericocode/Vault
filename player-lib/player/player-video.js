@@ -27,8 +27,7 @@ function renderVideoPlayer(content, controlsContainer, fileUrl, filepath, filena
   }
   bindMediaError(video, filepath);
 
-  // Kept so the controls can be drawn again without touching the video (the
-  // look switched in Settings with the player open: rerenderVideoControls).
+  // Kept for the gear menu's own redraws (player-modern.js).
   currentMediaState.videoCtl = { filepath, filename, hasPrev, hasNext };
   controlsContainer.innerHTML = videoControlsHtml(currentMediaState.videoCtl);
 
@@ -127,29 +126,18 @@ function _unbindVideoPlayer(video) {
 }
 
 /**
- * The controls for the video on screen: the Modern top bar and dock, or
- * Classic's bar. Both carry the same ids for the parts the rest of the
- * player drives (time, play, speed, volume, A-B, repeat, CC).
+ * The controls for the video on screen: the top bar and dock
+ * (player-modern.js). They carry the ids the rest of the player drives
+ * (time, play, speed, volume, A-B, repeat, CC).
  * @param {{filepath:string, filename:string, hasPrev:boolean, hasNext:boolean}} ctl
  */
 function videoControlsHtml(ctl) {
-  if (typeof isModernPlayer === 'function' && isModernPlayer() && typeof modernVideoControlsHtml === 'function') {
-    return modernVideoControlsHtml(ctl);
-  }
-  return classicVideoControlsHtml(ctl);
+  return modernVideoControlsHtml(ctl);
 }
 
 /** Bind what the freshly drawn controls need: the seek bar, the volume range. */
 function wireVideoControls() {
-  if (document.getElementById('mpDock') && typeof ModernDock !== 'undefined') {
-    ModernDock.mount();
-  } else {
-    attachSeekScrubbing(
-      document.getElementById('videoProgressWrapper'),
-      document.getElementById('videoProgress'),
-      () => currentMediaState.element
-    );
-  }
+  if (document.getElementById('mpDock') && typeof ModernDock !== 'undefined') ModernDock.mount();
 
   // Set volume slider max based on whether audio boost is available
   const volumeSlider = document.getElementById('volumeSlider');
@@ -158,53 +146,7 @@ function wireVideoControls() {
   }
 }
 
-/**
- * Draw the video controls again for the file already playing, after the
- * look changed (Classic <-> Modern) with the player open. The <video> is
- * left alone, so playback, time and audio carry straight on.
- */
-function rerenderVideoControls() {
-  const ctl = currentMediaState.videoCtl;
-  const video = currentMediaState.element;
-  const controls = document.getElementById('mediaPlayerControls');
-  if (!ctl || !video || video.tagName !== 'VIDEO' || !controls) return;
-
-  // The subtitle "make" / "fix" chips are shown by player-subtitles.js as it
-  // learns what the file has; carry their state over rather than ask again.
-  const gen = document.getElementById('subtitleGenBtn');
-  const fix = document.getElementById('subtitleFixBtn');
-  const keep = { gen: gen && [gen.style.display, gen.textContent], fix: fix && fix.style.display };
-
-  if (typeof ModernDock !== 'undefined') ModernDock.unmount();
-  controls.innerHTML = videoControlsHtml(ctl);
-
-  const gen2 = document.getElementById('subtitleGenBtn');
-  if (gen2 && keep.gen) { gen2.style.display = keep.gen[0]; gen2.textContent = keep.gen[1]; }
-  const fix2 = document.getElementById('subtitleFixBtn');
-  if (fix2 && keep.fix != null) fix2.style.display = keep.fix;
-
-  wireVideoControls();
-
-  const max = currentMediaState.gainNode ? 1.5 : 1;
-  const shown = playerIsSilent() ? 0 : savedVolume;
-  const slider = document.getElementById('volumeSlider');
-  if (slider) slider.value = shown;
-  updateVolumeDisplay(shown, max);
-  updateMuteButton();
-  if (typeof ModernDock !== 'undefined') ModernDock.syncVolume();
-  updateSpeedDisplay();
-  updateTotalTimeLabel();
-  const cur = document.getElementById('currentTime');
-  if (cur) cur.textContent = formatDuration(video.currentTime) || '0:00';
-  const bar = document.getElementById('videoProgressBar');
-  if (bar && video.duration) bar.style.width = (video.currentTime / video.duration) * 100 + '%';
-  syncPlayPauseButton();
-  if (typeof updateAbLoopButton === 'function') updateAbLoopButton();
-  if (typeof updateAbLoopOverlay === 'function') updateAbLoopOverlay();
-  showMediaControls();
-}
-
-/** Play or pause on the play button: an icon in Modern, the glyph in Classic. */
+/** Play or pause on the play button: the dock's icon, the glyph on the audio bar. */
 function syncPlayPauseButton() {
   const btn = document.getElementById('playPauseBtn');
   if (!btn) return;
@@ -218,171 +160,11 @@ function syncPlayPauseButton() {
   }
 }
 
-/** Classic's control bar for a video (unchanged markup). */
-function classicVideoControlsHtml({ filepath, hasPrev, hasNext }) {
-  // Left controls: Volume
-  const leftControls = `
-    <div class="volume-control">
-      <button onclick="toggleMute()" id="muteBtn" class="control-btn" title="Mute (M)">🔊</button>
-      <input type="range" class="volume-slider" id="volumeSlider" min="0" max="1.5" step="0.01" value="${playerIsSilent() ? 0 : savedVolume}" oninput="setVolume(this.value)">
-      <span class="volume-display" id="volumeDisplay">${Math.round((playerIsSilent() ? 0 : savedVolume) * 100)}%</span>
-    </div>
-  `;
-  
-  // Right controls: Fullscreen only (speed moved down to the playback row so
-  // the center Prev/Random/Info/Next stays in a fixed spot across media types)
-  const rightControls = `
-    ${typeof renderFacesFrameButton === 'function' ? renderFacesFrameButton(filepath) : ''}
-    ${renderFillButton()}
-    ${typeof StageControl !== 'undefined' ? '<button onclick="StageControl.openFromPlayer()" class="control-btn stage-btn" title="Play on Stage, the window you share in Discord. This player shrinks to its remote">📺</button>' : ''}
-    <button onclick="toggleFullscreen()" class="control-btn" title="Fullscreen (F)">⛶</button>
-  `;
-
-  const speedControls = renderSpeedControls();
-
-  return `
-    <div class="player-controls-wrapper video-controls">
-      <div class="video-progress-row">
-        ${renderProgressTimes('start')}
-        <div class="video-progress-wrapper" id="videoProgressWrapper" onmouseenter="drawActivityBar()">
-          <canvas class="video-activity" id="videoActivityBar" height="26" aria-hidden="true"></canvas>
-          <div class="video-progress" id="videoProgress">
-            <div class="video-progress-bar" id="videoProgressBar" style="width: 0%"></div>
-          </div>
-        </div>
-        ${renderProgressTimes('end')}
-      </div>
-      <div class="video-playback-row">
-        <div class="playback-controls">
-          ${renderSkipButton(-10, 'skipVideo(-10)', '-10s (J)')}
-          ${renderSkipButton(-5, 'skipVideo(-5)', '-5s (←)')}
-          <button onclick="togglePlay()" id="playPauseBtn" class="play-pause-btn" title="Play/Pause (Space)">▶</button>
-          ${renderSkipButton(5, 'skipVideo(5)', '+5s (→)')}
-          ${renderSkipButton(10, 'skipVideo(10)', '+10s (L)')}
-        </div>
-      </div>
-      <div class="video-extras-row">
-        <div class="pr-side pr-left">
-          ${typeof renderAbLoopButton === 'function' ? renderAbLoopButton() : ''}
-          ${typeof renderSubtitleButton === 'function' ? renderSubtitleButton() : ''}
-        </div>
-        <div class="pr-center">
-          ${speedControls}
-          ${typeof renderRepeatButton === 'function' ? renderRepeatButton() : ''}
-          ${typeof renderVibeButton === 'function' ? renderVibeButton() : ''}
-          ${typeof renderBeatBarButtons === 'function' ? renderBeatBarButtons() : ''}
-        </div>
-        <div class="pr-side pr-right">
-          ${typeof renderHotButton === 'function' ? renderHotButton() : ''}
-          ${renderDoneButton()}
-        </div>
-      </div>
-      ${generateUnifiedControlBar(leftControls, rightControls, hasPrev, hasNext)}
-    </div>
-  `;
-}
-
-/* ── Watch-activity curve (YouTube "most replayed" style) ──────────────────
-   Drawn over the seek bar on hover from the item's 100-bucket watch heatmap
-   (real watch-seconds per 1% of duration), plus 🔥/💦 marker heatmaps tinted
-   on top — denser clusters of marks glow more vibrantly. Re-drawn on each hover
-   so the current session's flushed activity shows up live. */
-function _activityHeat(str) {
-  try { const a = JSON.parse(str || 'null'); return Array.isArray(a) && a.length ? a : null; }
-  catch { return null; }
-}
-
+/* ── Watch-activity marks ──────────────────────────────────────────────────
+   The dock draws its heat ridge and Hot / Done pins from the item's heatmaps
+   (player-modern.js); a new mark redraws them live. */
 function drawActivityBar() {
-  // Modern draws its own ridge and pins from the same data (player-modern.js)
-  if (typeof ModernDock !== 'undefined' && ModernDock.mounted()) { ModernDock.refreshMarks(); return; }
-  const canvas = document.getElementById('videoActivityBar');
-  const media = currentMediaState.currentMediaData;
-  if (!canvas || !media) return;
-
-  const watch = _activityHeat(media.watch_heatmap);
-  const hot = _activityHeat(media.hot_heatmap);
-  const done = _activityHeat(media.done_heatmap);
-  const watchMax = watch ? Math.max(...watch) : 0;
-  const hotMax = hot ? Math.max(...hot) : 0;
-  const doneMax = done ? Math.max(...done) : 0;
-
-  const el = currentMediaState.element;
-  const dur = (el && ['VIDEO', 'AUDIO'].includes(el.tagName) && isFinite(el.duration) && el.duration > 0)
-    ? el.duration : (media.duration_seconds || 0);
-
-  // Fall back to the single last position when no per-event heatmap exists yet
-  // (pre-migration data), so those tints don't vanish.
-  const hasHot = hotMax > 0 || media.last_hot_position > 0;
-  const hasDone = doneMax > 0 || media.last_done_position > 0;
-  if (watchMax <= 0 && !hasHot && !hasDone) { canvas.style.display = 'none'; return; }
-  canvas.style.display = '';
-
-  const w = canvas.clientWidth || canvas.parentElement.clientWidth;
-  const h = canvas.height;
-  if (canvas.width !== w) canvas.width = w;
-
-  const ctx = canvas.getContext('2d');
-  ctx.clearRect(0, 0, w, h);
-
-  // Watch curve (only when there's real watch activity). Kept as a Path2D of the
-  // area UNDER the line so the marker tints below can be clipped to it — coloring
-  // then only appears where activity exists, and re-follows the curve on every
-  // redraw as the activity line updates.
-  let curvePath = null;
-  if (watchMax > 0) {
-    const n = watch.length;
-    const smooth = watch.map((v, i) =>
-      ((watch[i - 1] || 0) + v + (watch[i + 1] || 0)) / ((i > 0 ? 1 : 0) + 1 + (i < n - 1 ? 1 : 0)));
-    const smax = Math.max(...smooth);
-    curvePath = new Path2D();
-    curvePath.moveTo(0, h);
-    for (let i = 0; i < n; i++) {
-      const x = (i / (n - 1)) * w;
-      const y = h - (smooth[i] / smax) * (h - 3);
-      curvePath.lineTo(x, y);
-    }
-    curvePath.lineTo(w, h);
-    curvePath.closePath();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
-    ctx.fill(curvePath);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
-    ctx.lineWidth = 1.5;
-    ctx.stroke(curvePath);
-  }
-
-  // 🔥 Hot (orange) / 💦 Done (blue) marker heatmaps — one soft band per bucket,
-  // alpha scaled by that bucket's event count vs. the item's peak. Clipped to the
-  // area under the activity line, so a marker where little was watched only tints
-  // the thin sliver beneath the curve (full height only when there's no curve).
-  if (curvePath) { ctx.save(); ctx.clip(curvePath); }
-  _drawMarkerHeat(ctx, done, doneMax, w, h, '80,150,255', dur, media.last_done_position);
-  _drawMarkerHeat(ctx, hot, hotMax, w, h, '255,140,0', dur, media.last_hot_position);
-  if (curvePath) ctx.restore();
-}
-
-function _paintBand(ctx, x, halfW, h, rgb, alpha) {
-  const g = ctx.createLinearGradient(x - halfW, 0, x + halfW, 0);
-  g.addColorStop(0, `rgba(${rgb},0)`);
-  g.addColorStop(0.5, `rgba(${rgb},${alpha})`);
-  g.addColorStop(1, `rgba(${rgb},0)`);
-  ctx.fillStyle = g;
-  ctx.fillRect(x - halfW, 0, halfW * 2, h);
-}
-
-function _drawMarkerHeat(ctx, heat, max, w, h, rgb, dur, lastPos) {
-  if (heat && max > 0) {
-    const n = heat.length;
-    const halfW = Math.max(4, (w / n) * 1.3);
-    for (let i = 0; i < n; i++) {
-      const c = heat[i];
-      if (!(c > 0)) continue;
-      const x = ((i + 0.5) / n) * w;
-      _paintBand(ctx, x, halfW, h, rgb, 0.2 + 0.6 * (c / max));  // vibrancy ∝ event count
-    }
-  } else if (lastPos > 0 && dur > 0) {
-    // Pre-migration item (only a single last position stored) — one band there
-    _paintBand(ctx, (Math.min(lastPos, dur) / dur) * w, Math.max(6, w * 0.02), h, rgb, 0.6);
-  }
+  if (typeof ModernDock !== 'undefined' && ModernDock.mounted()) ModernDock.refreshMarks();
 }
 
 // Video control functions

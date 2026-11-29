@@ -82,7 +82,6 @@ const StageControl = (() => {
   const esc = (s) => (typeof escapeHtml === 'function' ? escapeHtml(String(s == null ? '' : s))
     : String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'));
   const $ = (id) => document.getElementById(id);
-  const isModern = () => typeof vaultIsModern === 'function' ? vaultIsModern() : document.body.classList.contains('layout-modern');
   const glyph = (emoji, icon) => (typeof vaultIconSwap === 'function' ? vaultIconSwap(emoji, icon) : esc(emoji));
   const fmt = (s) => (typeof formatDuration === 'function' ? (formatDuration(s) || '0:00') : `${Math.round(s)}s`);
   const nameOf = (row) => (document.body.classList.contains('pm-names') ? 'this file' : ((row && row.filename) || 'this file'));

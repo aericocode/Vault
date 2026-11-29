@@ -7,7 +7,7 @@
    Stage, live in front of the viewers. So while Stage is open:
 
      - a single click shows the file in the preview pane (dock.js). The pane
-       is on for as long as Stage is open, in Classic too, and goes
+       is on for as long as Stage is open, even when switched off, and goes
        back to the user's own setting when Stage closes: the setting itself
        is never changed. A window too narrow for the pane opens the file's
        details instead;

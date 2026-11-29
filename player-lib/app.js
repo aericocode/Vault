@@ -272,10 +272,9 @@ function updateSearchClearButton() {
   }
 }
 
-// Modern: the clear x sits a few pixels after the end of the typed text and
-// moves along as it grows (on a wide window the box's right end is far from
-// the text); text longer than the box pins it to the right end. Classic keeps
-// it at the right end (css/extensions.css).
+// The clear x sits a few pixels after the end of the typed text and moves
+// along as it grows (on a wide window the box's right end is far from the
+// text); text longer than the box pins it to the right end.
 let _searchMeasureCtx = null;
 function searchTextWidth(input) {
   if (!_searchMeasureCtx) _searchMeasureCtx = document.createElement('canvas').getContext('2d');
@@ -286,8 +285,7 @@ function searchTextWidth(input) {
 function positionSearchClearButton() {
   const btn = document.getElementById('searchClearBtn');
   if (!btn) return;
-  const modern = typeof isModernLayout === 'function' && isModernLayout();
-  if (!modern || btn.style.display === 'none') { btn.style.left = ''; btn.style.right = ''; return; }
+  if (btn.style.display === 'none') { btn.style.left = ''; btn.style.right = ''; return; }
   const cs = getComputedStyle(searchInput);
   const start = searchInput.offsetLeft + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft);
   const afterText = start + searchTextWidth(searchInput) + 6;

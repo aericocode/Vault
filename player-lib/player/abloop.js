@@ -13,8 +13,8 @@ let abLoopB = null;  // seconds, to the hundredth (null = not set)
    timeupdate). */
 const _abHundredth = (t) => Math.max(0, Math.round((Number(t) || 0) * 100) / 100);
 
-/** A point as [h:]m:ss[.d|.dd] for the Modern readouts: decimals only when it
- *  has a fraction. Classic's label keeps formatDuration, as before. */
+/** A point as [h:]m:ss[.d|.dd] for the readouts: decimals only when it
+ *  has a fraction (formatDuration without dock-geometry.js). */
 function formatAbTime(t) {
   if (typeof DockGeom !== 'undefined') return DockGeom.formatPrecise(t);
   return formatDuration(t) || '0:00';

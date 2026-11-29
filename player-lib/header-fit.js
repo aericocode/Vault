@@ -1,7 +1,7 @@
 /* =========================================================================
-   HEADER FIT - keeps the header on one line, plus the Modern header's pieces.
+   HEADER FIT - keeps the header on one line, plus the header's own pieces.
 
-   1. Tab fit (both looks). The header is a wrapping flex row, so "does it fit"
+   1. Tab fit. The header is a wrapping flex row, so "does it fit"
       is measured, not guessed from a breakpoint: the row fits when it is no
       taller than its tallest item. Steps, first one that fits wins:
         full tabs -> tighter tabs (.tabs-tight) -> icon-only tabs except the
@@ -10,11 +10,11 @@
       tabs go back to full size: the header wraps either way, so the names
       may as well stay. Re-measured whenever the header's width, the count
       text or the buttons change size (ResizeObserver), the open tab or a
-      tab's content (the Editor queue badge) changes, or the look is switched.
+      tab's content (the Editor queue badge) changes.
 
-   2. Modern look only (css/layout-modern.css does the rest):
+   2. Header pieces (css/layout-modern.css does the rest):
       - "＋ Add" menu: its entries click the real Add files / Add folder
-        buttons (importer.js), which Modern hides, and copy their busy state.
+        buttons (importer.js), which are hidden, and copy their busy state.
         Their emoji become line icons (player-lib/icons.js).
       - Status pill: the streak chip (gamify-ui.js) and the device chip
         (lovense-ui.js) are drawn as one pill. Each keeps its own click and
@@ -94,7 +94,7 @@
   probe.setAttribute('aria-hidden', 'true');
   row.prepend(probe);
 
-  /* ── 2. Modern pieces ───────────────────────────────────────────────── */
+  /* ── 2. Header pieces ───────────────────────────────────────────────── */
 
   // Add menu
   const addWrap = document.getElementById('hdrAdd');
@@ -111,10 +111,9 @@
       setIf(item, 'hidden', !real);
       if (!real) continue;
       any = true;
-      // The real button's words ("📁 Picker open…" while busy), with a line
-      // icon in place of its emoji: this menu is Modern only.
-      // data-menu-text: a fuller name than the button's own (Classic's short
-      // "Playlist…" is "Import playlist…" here).
+      // The real button's words (its busy text while a picker is open), with
+      // a line icon in place of any emoji. data-menu-text: a fuller name than
+      // the hidden button's own ("Playlist…" is "Import playlist…" here).
       const text = (real.dataset.menuText || real.textContent).trim();
       if (item.dataset.addText !== text) {
         item.dataset.addText = text;
@@ -268,7 +267,6 @@
       .observe(tabsNav, { subtree: true, childList: true, characterData: true,
         attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
 
-    window.addEventListener('vault:layout-style', () => { closeMenu(false); syncAll(); });
     // Emoji and fonts arriving late can change widths after the first pass.
     document.fonts?.ready?.then(fit);
     syncAll();

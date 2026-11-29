@@ -1261,8 +1261,6 @@ body.layout-modern #deleteQueue .dq-act:hover { background: var(--m-btn-hover); 
 .fsq-ico { display: inline-flex; flex: none; }
 .fsq-ico:empty { display: none; }
 .fsq-res { flex: none; font-size: 0.72rem; color: var(--text-secondary); }
-/* The pane says what it is (Classic; Modern draws the title alone). */
-body:not(.layout-modern) #scanQueuePanel .fsq-title::before { content: '👤 '; }
 .fsq-list { padding-right: 4px; }   /* the scrollbar never sits on the results */
 .dq-row.fsq-none .dq-ico { color: var(--text-muted); }
 .fsq-sum {

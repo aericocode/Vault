@@ -9,7 +9,6 @@
    - the mini player's Up next button and the list that opens above it
    - the Modern player panel's Up next tab, and the "Up next n" button in
      the Modern dock
-   - Classic's Up next section at the top of Info & Notes
    - the small "Up next 1" tag on tiles in the grid
    Adding: Play next / + Up next in the dock (Modern), the selection bar and
    the details; U and Shift+U (this file's keydown listener).
@@ -418,9 +417,9 @@ const UpNext = (() => {
   }
 
   /** One surface's list. `head`: the title row with the count and Clear. */
-  function listHtml(head) {
+  function listHtml() {
     const rows = items.map(rowHtml).join('');
-    return `${head ? headHtml() : ''}
+    return `${headHtml()}
       <div class="un-list" role="list" aria-label="Up next">${rows || '<p class="un-empty">Nothing lined up. Press U on a file to add it, or Shift+U to play it next.</p>'}</div>
       <div class="un-then" data-un-then hidden></div>`;
   }
@@ -474,10 +473,9 @@ const UpNext = (() => {
       pill.setAttribute('aria-label', n ? `Up next, ${n === 1 ? '1 file' : `${n} files`}` : 'Up next');
     }
     document.querySelectorAll('[data-un-surface]').forEach((el) => {
-      el.innerHTML = listHtml(el.dataset.unSurface !== 'classic');
+      el.innerHTML = listHtml();
       if (typeof hydrateThumbs === 'function') hydrateThumbs(el);
     });
-    document.querySelectorAll('[data-un-classic]').forEach((el) => { el.hidden = !n; });
     document.querySelectorAll('.mpp [data-mpp-tab="upnext"] .mpp-count').forEach((el) => { el.textContent = n ? String(n) : ''; });
     // Next follows Up next both ways: somewhere to go while it has files,
     // back to the list's own answer when it empties (player-core.js).
@@ -598,14 +596,6 @@ const UpNext = (() => {
   /** The Modern panel's Up next tab body (detail-view.js renderDetailPanel). */
   function panelPaneHtml() { return '<div class="un-panel" data-un-surface="panel"></div>'; }
 
-  /** Classic: the section at the top of Info & Notes, shown while Up next has files. */
-  function classicSectionHtml() {
-    return `<div class="detail-section un-classic" data-un-classic${items.length ? '' : ' hidden'}>
-      <h3 class="un-classic-h">Up next <button type="button" class="un-clear" onclick="UpNext.clear()">Clear</button></h3>
-      <div data-un-surface="classic"></div>
-    </div>`;
-  }
-
   /** The side panel for a file outside the results: Up next alone. */
   function sidebarOnlyHtml() {
     return '<div class="detail-section un-side" data-un-surface="side"></div>';
@@ -625,7 +615,7 @@ const UpNext = (() => {
     if (typeof sidebarOpen !== 'undefined' && !sidebarOpen && typeof toggleSidebar === 'function') toggleSidebar();
     const root = document.querySelector('#mediaSidebarBody .mpp');
     if (root && typeof detailPanelSelect === 'function') detailPanelSelect('upnext', { root });
-    else document.querySelector('#mediaSidebarBody [data-un-classic], #mediaSidebarBody .un-side')?.scrollIntoView({ block: 'start' });
+    else document.querySelector('#mediaSidebarBody .un-side')?.scrollIntoView({ block: 'start' });
     if (document.activeElement && document.activeElement.matches && document.activeElement.matches('.note-input-field')) {
       document.activeElement.blur();
     }
@@ -745,7 +735,7 @@ const UpNext = (() => {
     count, ids, positionOf, load, settled, add, removeId, clear, move, shift, unshift, take, items: () => items.slice(),
     render, playerChanged: render, tileTag, libraryTargets, orderedSelection,
     togglePopover, openPopover, closePopover, positionPopover,
-    panelPaneHtml, classicSectionHtml, sidebarOnlyHtml, dockButtonHtml, openPanel,
+    panelPaneHtml, sidebarOnlyHtml, dockButtonHtml, openPanel,
   };
 })();
 

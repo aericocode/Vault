@@ -190,9 +190,6 @@ body.layout-modern .un-then { border-top-color: var(--pl-line-strong); }
 /* Modern: the Up next tab */
 .un-panel { display: grid; gap: 4px; }
 
-/* Classic: a section at the top of Info & Notes */
-.un-classic[hidden] { display: none; }
-.un-classic-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .un-side { display: grid; gap: 4px; }
 
 /* The Modern dock's "Up next n" button */

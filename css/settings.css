@@ -223,10 +223,6 @@
   margin: 0 0 0.9rem;
 }
 
-.settings-h-planned {
-  margin-top: 1.8rem;
-}
-
 .settings-note {
   font-size: 0.82rem;
   color: var(--text-secondary);
@@ -248,7 +244,6 @@
 .settings-body p,
 .settings-note,
 .settings-toggle-desc,
-.settings-inst-hint,
 .settings-body .settings-ep-why,
 .mig-card-blurb,
 .settings-body li {
@@ -477,46 +472,6 @@
    JS stayed on screen. Every tag needs this, not just the port ones. */
 .settings-tag[hidden] { display: none; }
 
-/* ── Accordion (Guides) ──────────────────────────────────────────────────── */
-
-.settings-acc {
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  margin-bottom: 0.55rem;
-  background: var(--bg-primary);
-  overflow: hidden;
-}
-
-.settings-acc summary {
-  cursor: pointer;
-  padding: 0.7rem 0.9rem;
-  font-size: 0.9rem;
-  font-weight: 500;
-  color: var(--text-primary);
-  list-style: none;
-}
-
-.settings-acc summary::-webkit-details-marker {
-  display: none;
-}
-
-.settings-acc summary::before {
-  content: '▸';
-  display: inline-block;
-  margin-right: 0.5rem;
-  color: var(--text-muted);
-  transition: transform 0.15s;
-}
-
-.settings-acc[open] summary::before {
-  transform: rotate(90deg);
-}
-
-.settings-acc p {
-  padding: 0 0.9rem 0.8rem;
-  margin: 0;
-  font-size: 0.84rem;
-}
 
 /* ── Model recommendations (Models) ─────────────────────────────────────────
    One row block per VRAM tier (player-lib/settings.js RENDERERS_models): the
@@ -1378,8 +1333,6 @@ body.layout-modern .missing-banner-close .vi { width: 16px; height: 16px; }
 .mig-expander.is-open { color: var(--text-secondary); }
 .mig-chev { font-size: 0.7rem; line-height: 1; }
 
-.mig-deep { margin-bottom: 0.4rem; }
-.mig-deep[hidden] { display: none; }
 
 /* ── Progress bar + throughput line ── */
 .mig-progress { margin: 0.5rem 0 0.2rem; }
@@ -1474,59 +1427,13 @@ body.layout-modern .missing-banner-close .vi { width: 16px; height: 16px; }
 
    Everything below is new structure the existing classes had no shape for.
    Anything that already existed (settings-toggle, settings-num, settings-tag,
-   settings-acc, mig-card, mig-input, mig-actions, settings-btn, settings-link,
+   mig-card, mig-input, mig-actions, settings-btn, settings-link,
    settings-switch) is reused as-is by the markup in player-lib/settings.js.
 
    The lock-screen rules this update added live with the rest of the lock
    screen, in css/vault.css.
    ========================================================================= */
 
-/* ── Settings: the one row that holds two fields ────────────────────────
-   Name and port are one decision ("which Vault is this?"), so they share a
-   row instead of taking a settings-toggle each. Two lines only: the fields on
-   one baseline, then a single hint under them. Wraps to one column on a
-   narrow modal. */
-.settings-inst-row {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  padding: 0.85rem 0;
-  border-bottom: 1px solid var(--border);
-}
-.settings-inst-line {
-  display: flex;
-  /* nowrap so the name input gives up width first; a wrapping line would
-     break before it ever shrank. The narrow-modal rule below stacks it. */
-  flex-wrap: nowrap;
-  align-items: baseline;
-  gap: 0.5rem 1.4rem;
-}
-.settings-inst-field {
-  display: flex;
-  flex-direction: row;
-  align-items: baseline;
-  gap: 0.5rem;
-}
-/* The name field is the elastic one: its input gives up width so the port and
-   its tags stay on the same line on a narrow modal, instead of wrapping. */
-.settings-inst-line > .settings-inst-field:first-child { flex: 0 1 auto; min-width: 0; }
-.settings-inst-line > .settings-inst-field + .settings-inst-field { flex: 0 0 auto; }
-.settings-inst-field > label {
-  flex: 0 0 auto;
-  font-size: 0.92rem;
-  color: var(--text-primary);
-  font-weight: 500;
-  white-space: nowrap;
-}
-.settings-inst-hint {
-  font-size: 0.74rem;
-  line-height: 1.5;
-  color: var(--text-muted);
-}
-.settings-inst-hint b { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-/* 58px fits three digits and the spinner, so a five-digit port was clipped. */
-.settings-inst-field .settings-num { margin-top: 0; width: 6.5rem; }
-.settings-inst-field .settings-text { margin-top: 0; flex: 0 1 12rem; width: 12rem; min-width: 6rem; }
 .settings-text {
   width: 200px;
   padding: 0.2rem 0.4rem;
@@ -1781,27 +1688,14 @@ body.layout-modern .missing-banner-close .vi { width: 16px; height: 16px; }
 
 @media (max-width: 640px) {
   .settings-ep-row { grid-template-columns: 1fr; }
-  .settings-inst-line { flex-wrap: wrap; flex-direction: column; align-items: stretch; }
-  .settings-inst-field { flex-direction: column; align-items: stretch; gap: 0.25rem; }
   .settings-text { width: 100%; }
-  .settings-inst-field .settings-text { width: 100%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .settings-dot.busy { animation: none; }
 }
 
-/* A second heading inside one section needs air above it; the Guides/Planned
-   heading already had its own rule, so this is the generic version. */
-.settings-h.settings-h-mt { margin-top: 1.8rem; }
-
-/* Body of a settings-acc that holds a card rather than plain paragraphs
-   (the Advanced: AI servers fold). */
-.settings-acc-body { padding: 0 0.9rem 0.2rem; }
-.settings-acc-body .mig-card { margin-bottom: 0.8rem; }
-
-/* mig-card's explanatory line. The library cards use a .settings-note here,
-   but .settings-acc p indents anything paragraph-shaped inside the fold. */
+/* mig-card's explanatory line. */
 .mig-card-blurb {
   font-size: 0.78rem;
   color: var(--text-muted);

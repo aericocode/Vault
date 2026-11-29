@@ -6,9 +6,9 @@
    One loop for the element playing in the player or the mini player (a
    video, an audio file, a mix's master). Each frame it reads its
    currentTime and writes:
-   - Classic's seek bar (#videoProgressBar / #audioProgressBar), unless the
-     bar is being dragged (the drag draws it),
-   - Modern's played segments and knob (ModernDock.paintPlayhead),
+   - the mix and audio players' seek bar (#videoProgressBar /
+     #audioProgressBar), unless the bar is being dragged (the drag draws it),
+   - the dock's played segments and knob (ModernDock.paintPlayhead),
    - the pink line along the top of the picture (PlayerTrack.paintLine),
    - the mini player's seek fill (#miniSeekFill), unless dragged.
    Labels (the time, the time left), A-B and the ridge keep their

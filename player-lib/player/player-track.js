@@ -2,8 +2,9 @@
    PLAYER TRACK - the pink progress line and the time left in the full
    player (player-lib/track-progress.js has the rules and the setting).
 
-   - The time left rides beside the name at the top left: Classic's header
-     (#mediaPlayerLeft) and Modern's top bar (#mpLeft). They show with the
+   - The time left rides beside the name at the top left: the overlay's
+     header (#mediaPlayerLeft, the players without the dock) and the dock's
+     top bar (#mpLeft). They show with the
      controls, as the name always has. A long name is cut (ellipsis) so the
      time left always shows in full (css/player/player-base.css).
    - As a file starts the name and time left show on their own for the

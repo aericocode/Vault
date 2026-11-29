@@ -80,9 +80,9 @@ function tileMinWidth() {
   // A person's page in the Faces tab has its own Size slider (faces-tab.js).
   const faces = typeof facesFileTileMin === 'function' ? facesFileTileMin() : 0;
   if (faces) return faces;
-  // Modern sets the width directly with the toolbar slider; Classic keeps S/M/L.
-  if (typeof isModernLayout === 'function' && isModernLayout()
-      && typeof window.vaultCardMinWidth === 'function') return window.vaultCardMinWidth();
+  // The toolbar's Size slider sets the width directly (settings.js); the
+  // S/M/L table is only a fallback for pages without settings.js.
+  if (typeof window.vaultCardMinWidth === 'function') return window.vaultCardMinWidth();
   const size = typeof window.vaultCardSize === 'function' ? window.vaultCardSize() : 'M';
   return CARD_MIN_WIDTHS[size] || CARD_MIN_WIDTHS.M;
 }

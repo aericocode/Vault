@@ -1,7 +1,7 @@
 /**
  * The shared toast (player-lib/utils.js showToast) and friendlyError(), run
  * in a VM: a newer toast gets its own full time (the old timer is cleared),
- * error / success types, the Modern-only type icon, and raw error text
+ * error / success types, the type icon, and raw error text
  * turned into words a person can act on.
  */
 
@@ -14,7 +14,7 @@ const vm = require('node:vm');
 
 const LIB = path.join(__dirname, '..', 'player-lib');
 
-function load({ modern = true } = {}) {
+function load() {
   const classes = new Set();
   const attrs = {};
   const toast = {
@@ -36,7 +36,6 @@ function load({ modern = true } = {}) {
     document: { addEventListener() {}, getElementById: (id) => (id === 'toast' ? toast : null), querySelector: () => null },
   };
   ctx.window = ctx;
-  ctx.isModernLayout = () => modern;
   vm.createContext(ctx);
   for (const f of ['utils.js', 'icons.js']) vm.runInContext(fs.readFileSync(path.join(LIB, f), 'utf8'), ctx);
   ctx.advance = (ms) => {
@@ -69,7 +68,7 @@ test('duration: 3 s, longer for a long sentence, 7 s at most, or what the caller
   assert.ok(!classes.has('active'));
 });
 
-test('types: error and success set the class and a Modern-only icon; a leading ⚠ counts as an error', () => {
+test('types: error and success set the class and a type icon; a leading ⚠ counts as an error', () => {
   const { ctx, toast, classes, attrs } = load();
   ctx.showToast('Could not save the note.', { type: 'error' });
   assert.ok(classes.has('error'));
@@ -82,15 +81,16 @@ test('types: error and success set the class and a Modern-only icon; a leading �
   assert.strictEqual(attrs.role, 'status');
   ctx.showToast('⚠ Folder appears to be empty');
   assert.ok(classes.has('error'));
-  assert.strictEqual(toast.textContent, 'Folder appears to be empty', 'Modern drops the glyph');
+  assert.strictEqual(toast.textContent, 'Folder appears to be empty', 'the glyph is dropped');
   assert.strictEqual(ctx.toastType('❌ Nope'), 'error');
   assert.strictEqual(ctx.toastType('Saved ⚠'), '');
 });
 
-test('Classic keeps the message as written', () => {
-  const { ctx, toast } = load({ modern: false });
-  ctx.showToast('⚠ Folder appears to be empty');
-  assert.strictEqual(toast.textContent, '⚠ Folder appears to be empty');
+test('the leading emoji is dropped without asking the page for a look (Classic was removed in 3.12.1)', () => {
+  const { ctx, toast } = load();
+  assert.strictEqual(typeof ctx.isModernLayout, 'undefined');
+  ctx.showToast('💾 Saved');
+  assert.strictEqual(toast.textContent, 'Saved');
 });
 
 test('friendlyError: network, locked and timeouts get their own words', () => {

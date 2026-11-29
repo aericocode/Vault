@@ -1,29 +1,14 @@
 /* =========================================================================
-   DETAIL VIEW - The single renderer behind BOTH media-detail surfaces:
+   DETAIL VIEW - the section renderers behind BOTH media-detail surfaces:
    the library modal (modal.js → #modalBody) and the player sidebar
-   (player-core.js → #mediaSidebarBody).
+   (player-core.js → #mediaSidebarBody). Both show renderDetailPanel (bottom
+   of this file), a tabbed Info panel that reuses every section renderer
+   (notes, subtitles, music, people, games, duplicates, studio, rating), so a
+   section added here shows up on both surfaces. opts.context ('player' or
+   'library') picks the few surface-only parts.
 
-   They used to be two hand-maintained copies of the same markup, so they
-   drifted: Subtitles, Music ID and Games only ever landed in the sidebar,
-   the ✎ inline editors only existed there too, and the library kept a few
-   fields (frames_analyzed, the 📍 location lines) the sidebar had dropped.
-   One renderer means a section added here shows up on both surfaces —
-   there is no second copy to forget.
-
-   Only four things may vary by context, and they are the ONLY reads of
-   opts.context in this file:
-     1. ▶ Play          — library only (the player is already playing it)
-     2. Keyboard hints  — player only
-     3. Trash handler   — trashOrRestoreFromDetails vs ...FromSidebar
-     4. Wrapper class   — .detail-body--library / --player, so CSS can set
-                          density for 800px vs 480px without a markup diff
-
-   The Modern look is the one exception: renderDetailPanel (bottom of this
-   file) lays the same sections out as a tabbed Info panel, on both surfaces.
-   It reuses every section renderer above (notes, subtitles, music, people,
-   games, duplicates, studio, rating); only the small inline blocks of this
-   function are drawn again there, in the panel's own style. Classic never
-   sees it.
+   The older single-column body (renderDetailBody), drawn only by the
+   Classic look, was removed with it in 3.12.1.
    ========================================================================= */
 
 /**
@@ -68,255 +53,6 @@ function detailSeekTo(mediaId, seconds) {
   return true;
 }
 
-/**
- * Full inner HTML for a detail surface.
- * @param {object} media  media row
- * @param {{context?: 'library'|'player'}} opts
- * @returns {string}
- */
-function renderDetailBody(media, opts = {}) {
-  const isLibrary = opts.context !== 'player';
-
-  const mediaElements = safeParseJSON(media.media_elements, []);
-  const transcribedText = safeParseJSON(media.transcribed_text, []);
-  const suggested_file_name = safeParseJSON(media.suggested_file_name, []);
-  const themes = safeParseJSON(media.themes, []);
-  const tags = safeParseJSON(media.tags, []);
-  const locations = safeParseJSON(media.locations, []);
-
-  // Paths land inside single-quoted inline onclick attributes: escape the HTML
-  // first, then the backslashes and quotes that would break out of the string.
-  const escapedPath = escapeHtml(media.filepath).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-  const escapedName = escapeHtml(media.filename).replace(/'/g, "\\'");
-
-  const editBtn = (key) => (typeof fieldEditBtn === 'function' ? fieldEditBtn(media.id, key) : '');
-  const dupeSection = typeof renderDuplicateSection === 'function' ? renderDuplicateSection(media) : '';
-
-  // The library modal sits over the grid, so Play has to dismiss it first.
-  const playBtn = `
-    <button onclick="closeModal(); playMedia({filepath: '${escapedPath}', filename: '${escapedName}', media_type: '${media.media_type}'});" class="detail-play-btn">
-      ▶ Play
-    </button>`;
-  const copyBtn = `
-    <button onclick="copyPath('${escapedPath}')" class="detail-copy-btn">
-      Copy Path
-    </button>`;
-  // Up next (player-lib/up-next.js), beside Play in the library's details
-  const upNextBtns = typeof UpNext === 'undefined' ? '' : `
-    <button onclick="upNextAddFrom(${media.id}, 'next', 'details')" class="detail-copy-btn detail-un-btn" title="Play this file after the one playing now (Shift+U)">⤴ Play next</button>
-    <button onclick="upNextAddFrom(${media.id}, 'end', 'details')" class="detail-copy-btn detail-un-btn" title="Add this file to the end of Up next (U)">＋ Up next</button>`;
-
-  const trashHandler = isLibrary ? 'trashOrRestoreFromDetails' : 'trashOrRestoreFromSidebar';
-
-  const textItems = (items) => items.map(t => `
-    <div class="text-item">
-      <q>${escapeHtml(t.text)}</q>
-      ${t.location ? `<div class="location">📍 ${escapeHtml(t.location)}</div>` : ''}
-    </div>`).join('');
-
-  const chips = (list) => list.length
-    ? list.map(v => `<span class="tag">${escapeHtml(v)}</span>`).join('')
-    : '<span class="field-empty">–</span>';
-
-  /* The ⚠ badge on a tile is the ONLY hint that something went wrong, and this
-     is where it sends you — so it goes directly under the actions, not two
-     screens down past Description/Notes/Subtitles/Music/File Info where it used
-     to sit (it did render; nobody scrolled that far to find it).
-
-     'unscanned' is excluded: it is the not-yet-scanned sentinel, not a failure,
-     and every freshly imported file was announcing itself here as
-     "⚠ Processing Error — unscanned". */
-  const errorSection = (media.processing_error && media.processing_error !== 'unscanned') ? `
-    <div class="detail-section detail-section--error">
-      <h3 style="color: var(--danger);">⚠ Processing Error</h3>
-      <p class="detail-error">${escapeHtml(media.processing_error)}</p>
-      <p class="detail-error-hint">${detailErrorHint('use 🔄 Rescan')}</p>
-    </div>` : '';
-
-  return `
-    <div class="detail-body detail-body--${isLibrary ? 'library' : 'player'}" data-media-id="${media.id}">
-
-    <div class="detail-section">
-      <div class="detail-action-row">
-        ${isLibrary ? playBtn : ''}
-        ${isLibrary ? upNextBtns : ''}
-        ${copyBtn}
-        ${isLibrary && typeof shareDetailButtonHtml === 'function' ? shareDetailButtonHtml(media) : ''}
-      </div>
-
-      <div class="detail-path">${escapeHtml(media.filepath)}</div>
-
-      ${typeof renderMetaTools === 'function' ? renderMetaTools(media) : ''}
-      ${typeof renderStarRatingSection === 'function' ? renderStarRatingSection(media) : ''}
-      ${typeof streamTagBlockHtml === 'function' ? streamTagBlockHtml(media) : ''}
-
-      <!-- The trash button (only) stays off mixes: a mix is virtual, assembled
-           from its sources, so there is no file on disk to move. Its records
-           are removed via ✂ Remove record in the meta tools above — which is
-           why those are NOT gated on media_type, or deleting a saved mix from
-           the library would have become impossible. -->
-      <div class="flag-for-deletion" style="margin-top: 1rem;">
-        Flag this file: <button onclick="toggleFlagDelete('${escapedPath}'); this.classList.toggle('active')" class="dup-action-btn flag-btn ${media.user_flagged_delete ? 'active' : ''}" title="Flag current file for deletion">🚩</button>
-        ${media.media_type !== 'mix' ? `|
-        ${media.user_trashed ? `
-          🗑 This file is in the trash folder.<br>
-          <small class="trash-original-path">Original: ${escapeHtml(media.trashed_original_path || '')}</small><br>` : ''}
-        <button onclick="${trashHandler}(${media.id})" class="detail-trash-btn ${media.user_trashed ? 'is-trashed' : ''}">
-          ${media.user_trashed ? '♻ Restore from Trash' : '🗑 Move to Trash'}
-        </button>` : ''}
-      </div>
-
-      ${media.media_type === 'mix' && !(typeof vaultTabHidden === 'function' && vaultTabHidden('editor')) ? `
-      <div style="margin: 0.75rem 0;">
-        <button onclick="openMixInEditor(${media.id})" class="detail-mix-btn" title="Tweak layers, effects, sync, or update the saved mix">
-          🎛 Open in Editor
-        </button>
-        <div class="detail-mix-hint">Custom mix: a virtual file assembled from its source videos. Edit layers/effects (and the title/description) in the Editor.</div>
-      </div>` : ''}
-
-      ${dupeSection || ''}
-    </div>
-
-    ${errorSection}
-
-    <div class="detail-section">
-      <h3>Description ${editBtn('description')}</h3>
-      <div class="field-content">
-        <p class="detail-description">${media.description ? escapeHtml(media.description) : '<span class="field-empty">–</span>'}</p>
-      </div>
-    </div>
-
-    ${typeof renderNotesSection === 'function' ? renderNotesSection(media) : ''}
-
-    ${typeof renderSubtitlesSidebarSection === 'function' ? renderSubtitlesSidebarSection(media) : ''}
-
-    ${typeof renderMusicSidebarSection === 'function' ? renderMusicSidebarSection(media) : ''}
-
-    ${typeof renderFacesSection === 'function' ? renderFacesSection(media, opts) : ''}
-
-    ${typeof renderGamesSidebarSection === 'function' ? renderGamesSidebarSection(media) : ''}
-
-    ${isLibrary ? '' : `
-    <div class="sidebar-nav-hint">
-      <span><kbd>Alt</kbd>+<kbd>←</kbd> Prev</span>
-      <span><kbd>Alt</kbd>+<kbd>→</kbd> Next</span>
-      <span><kbd>I</kbd> Close</span>
-    </div>`}
-
-    <div class="detail-section">
-      <h3>File Info ${editBtn('info')}</h3>
-      <div class="field-content">
-      <div class="detail-grid detail-grid--2col">
-        <div class="detail-item">
-          <label>Type</label>
-          <span>${escapeHtml(media.media_type || '')}</span>
-        </div>
-        <div class="detail-item">
-          <label>Duration</label>
-          <span>${media.duration_seconds ? formatDuration(media.duration_seconds) : 'N/A'}</span>
-        </div>
-        <div class="detail-item">
-          <label>Res</label>
-          <span>${media.width && media.height ? `${media.width}×${media.height}` : 'N/A'}</span>
-        </div>
-        <div class="detail-item">
-          <label>Size</label>
-          <span>${media.filesize_bytes ? formatFileSize(media.filesize_bytes) : 'N/A'}</span>
-        </div>
-        <div class="detail-item">
-          <label>Quality</label>
-          <span>${escapeHtml(media.quality_flag || 'N/A')}</span>
-        </div>
-        <div class="detail-item">
-          <label>Lang</label>
-          <span>${escapeHtml(media.language_name || 'Unknown')}</span>
-        </div>
-        <div class="detail-item">
-          <label>Content</label>
-          <span>${escapeHtml(media.content_type || 'N/A')}</span>
-        </div>
-        <div class="detail-item">
-          <label>Frames</label>
-          <span>${escapeHtml(String(media.frames_analyzed || 'N/A'))}</span>
-        </div>
-        ${typeof studiosDetailItemHtml === 'function' ? studiosDetailItemHtml(media) : ''}
-        <div class="detail-item detail-item--wide">
-          <label>Views</label>
-          <span>👁 ${media.view_count || 0}${media.last_viewed_at ? ` (last: ${escapeHtml(media.last_viewed_at)})` : ''} · 💦 ${media.done_count || 0}${media.last_done_position > 0 ? ` (last at ${formatDuration(media.last_done_position)})` : ''} · 🔥 ${media.hot_count || 0}${media.last_hot_position > 0 ? ` (last at ${formatDuration(media.last_hot_position)})` : ''}</span>
-        </div>
-      </div>
-      </div>
-    </div>
-
-    <div class="detail-section detail-section--kv">
-      <h3>Themes ${editBtn('themes')}</h3>
-      <div class="field-content">
-        <div class="card-tags">${chips(themes)}</div>
-      </div>
-    </div>
-
-    <div class="detail-section detail-section--kv">
-      <h3>Locations ${editBtn('locations')}</h3>
-      <div class="field-content">
-        <div class="card-tags">${chips(locations)}</div>
-      </div>
-    </div>
-
-    <div class="detail-section detail-section--kv">
-      <h3>Tags ${editBtn('tags')}</h3>
-      <div class="field-content">
-        <div class="card-tags">${chips(tags)}</div>
-      </div>
-    </div>
-
-    ${mediaElements.length > 0 ? `
-    <div class="detail-section">
-      <h3>Media Elements</h3>
-      <div class="elements-list elements-kv">
-        ${mediaElements.map((e, i) => `
-          <div class="element-item">
-            <div class="element-type">${escapeHtml(titleCaseKey(e.type))}</div>
-            <div class="element-details">${escapeHtml(e.details)}</div>
-            <button class="element-edit-btn" onclick="startElementEdit(this, ${media.id}, ${i})" title="Edit ${escapeHtml(titleCaseKey(e.type))}">✎</button>
-          </div>
-        `).join('')}
-      </div>
-    </div>
-    ` : ''}
-
-    ${suggested_file_name.length > 0 ? `
-    <div class="detail-section">
-      <h3>Suggested File Name</h3>
-      <div class="text-items">${textItems(suggested_file_name)}</div>
-    </div>
-    ` : ''}
-
-    ${transcribedText.length > 0 ? `
-    <div class="detail-section">
-      <h3>Transcribed Text</h3>
-      <div class="text-items">${textItems(transcribedText)}</div>
-    </div>
-    ` : ''}
-
-    <div class="detail-section">
-      <h3>Processing</h3>
-      <div class="detail-grid">
-        <div class="detail-item">
-          <label>Processed</label>
-          <span>${escapeHtml(media.processed_at || 'N/A')}</span>
-        </div>
-        <div class="detail-item">
-          <label>Model</label>
-          <span>${escapeHtml(media.model_used || 'N/A')}</span>
-        </div>
-      </div>
-      ${isLibrary ? `<div class="detail-action-row" style="margin-top: 1rem;">${playBtn}${copyBtn}</div>` : ''}
-    </div>
-
-    </div>
-  `;
-}
-
 /* =========================================================================
    MODERN INFO PANEL - the tabbed detail view of the Modern look, on both
    surfaces: beside the player (player-core.js renderSidebar) and as the
@@ -332,7 +68,7 @@ function renderDetailBody(media, opts = {}) {
 
    The whole tab area plus the note box is ONE .notes-section, so notes.js
    finds the list (Notes tab) and the input (note box) from either end
-   exactly as it does in Classic: nothing in notes.js had to learn about tabs.
+   exactly as in the old single-column body: nothing in notes.js had to learn about tabs.
 
    Music, People and the Notes count fill in after the fact (their own async
    loads call detailPanelMusic / detailPanelSetCount / detailPanelNotesChanged),
@@ -345,11 +81,6 @@ const detailPanelTab = { player: 'details', library: 'details' };
 const DETAIL_PANEL_TABS = {
   details: 'Details', notes: 'Notes', subtitles: 'Subtitles', music: 'Music', people: 'People', upnext: 'Up next', file: 'File',
 };
-
-/** True when the detail surfaces draw the tabbed panel (Modern look). */
-function detailPanelTabbed() {
-  return typeof isModernLayout === 'function' && isModernLayout();
-}
 
 function detailPanelIcon(name) {
   return typeof vaultIcon === 'function' ? vaultIcon(name) : '';
@@ -436,7 +167,7 @@ function detailPanelActionsHtml(media, escapedPath, escapedName, lib) {
 }
 
 /**
- * The Modern Info panel. Same data as renderDetailBody, laid out in tabs.
+ * The Info panel: every detail section, laid out in tabs.
  * opts.context: 'player' (default) or 'library'. opts.extraFile: markup for
  * the bottom of the File tab (the player's skipped-this-session list).
  */
@@ -890,30 +621,6 @@ function detailPanelMounted() {
   document.querySelectorAll('.mpp .mpp-qa').forEach(detailPanelFit);
   detailPanelPlaceholderUpdate();
 }
-
-/** Redraw an open surface in the current look, keeping a half-typed note. */
-function detailPanelRedraw(bodySel, redraw) {
-  const input = document.querySelector(`${bodySel} .note-input-field`);
-  const draft = input ? input.value : '';
-  if (input) input.value = '';   // carried over below, not saved as a note by the redraw
-  redraw();
-  const next = document.querySelector(`${bodySel} .note-input-field`);
-  if (next && draft) next.value = draft;
-}
-
-/* Switching between Classic and Modern redraws an open player panel and an
-   open library detail view in the new look. */
-window.addEventListener('vault:layout-style', () => {
-  if (typeof sidebarOpen !== 'undefined' && sidebarOpen && typeof renderSidebar === 'function') {
-    detailPanelRedraw('#mediaSidebarBody', renderSidebar);
-  }
-  const modal = document.getElementById('modalOverlay');
-  const id = Number(document.querySelector('#modalBody .detail-body')?.dataset.mediaId);
-  const media = id && typeof getMediaById === 'function' ? getMediaById(id) : null;
-  if (modal?.classList.contains('active') && media && typeof showDetails === 'function') {
-    detailPanelRedraw('#modalBody', () => showDetails(media));
-  }
-});
 
 /** The line under a processing error. With AI scan Off there is no Rescan to point at. */
 function detailErrorHint(rescanWords) {

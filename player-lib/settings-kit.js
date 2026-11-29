@@ -1,30 +1,27 @@
 /* =========================================================================
    SETTINGS KIT - the building blocks every Settings page is made of, and
-   the map of pages for each look.
+   the map of pages.
 
    - settingsRowHtml(o)    one setting: its name and a short line on the
-                           left, its control on the right. The same markup
-                           in both looks (.settings-toggle); Modern styles it
-                           as a row inside a card (css/settings-modern.css).
-   - settingsCardHtml(o)   Modern: a card per group with a small uppercase
-                           heading. Classic pages keep their own headings.
-   - settingsFoldHtml(o)   Modern: an "Advanced" fold for developer details
+                           left, its control on the right (.settings-toggle),
+                           styled as a row inside a card (css/settings-modern.css).
+   - settingsCardHtml(o)   a card per group with a small uppercase heading.
+   - settingsFoldHtml(o)   an "Advanced" fold for developer details
                            (environment variables, command-line flags).
-   - settingsDialogHtml(o) Modern: a small dialog that lives in the page and
+   - settingsDialogHtml(o) a small dialog that lives in the page and
                            opens from any [data-dlg-open="<id>"] button
                            (settings.js wires the open and close).
-   - SETTINGS_PAGES_MODERN, settingsResolvePage(id, look): the Modern menu
-     (grouped, with line icons) and how a page id from either look finds its
-     page in the other, so a deep link like vaultOpenSettings('backend')
-     still lands on AI servers.
+   - SETTINGS_PAGES_MODERN, settingsResolvePage(id): the menu (grouped, with
+     line icons) and where an older page id lands, so a deep link like
+     vaultOpenSettings('backend') still lands on AI servers.
 
    Loaded before thumb-settings-ui.js, watchers-ui.js, scan-settings-ui.js,
    settings.js, settings-search.js and faces.js, which all draw with it.
    ========================================================================= */
 
-/** True when the Modern look is on (settings.js owns the setting). */
+/** Always true: the Classic look was removed in 3.12.1. Kept for code that still asks. */
 function settingsIsModern() {
-  return typeof window !== 'undefined' && typeof window.isModernLayout === 'function' && window.isModernLayout();
+  return true;
 }
 
 /**
@@ -43,7 +40,7 @@ function settingsRowHtml({ tag = 'div', sfind = '', cls = '', title = '', titleI
       </${tag}>`;
 }
 
-/** A group of rows under a small uppercase heading (Modern). */
+/** A group of rows under a small uppercase heading. */
 function settingsCardHtml({ title = '', body = '', sfind = '', id = '', cls = '', hidden = false }) {
   return `
     <section class="settings-card${cls ? ` ${cls}` : ''}"${id ? ` id="${id}"` : ''}${sfind ? ` data-sfind="${sfind}"` : ''}${hidden ? ' hidden' : ''}>
@@ -88,7 +85,7 @@ function settingsDialogOpenerAttrs(id) {
 
 /* ── Pages ────────────────────────────────────────────────────────────── */
 
-/** The Modern menu: four groups, each page with its line icon (player-lib/icons.js). */
+/** The menu: four groups, each page with its line icon (player-lib/icons.js). */
 const SETTINGS_PAGES_MODERN = [
   { group: 'You', pages: [
     { id: 'general', title: 'General', icon: 'gear' },
@@ -112,26 +109,19 @@ const SETTINGS_PAGES_MODERN = [
   ] },
 ];
 
-/** The Modern page ids, in menu order. */
+/** The page ids, in menu order. */
 const SETTINGS_PAGE_IDS_MODERN = SETTINGS_PAGES_MODERN.flatMap(g => g.pages.map(p => p.id));
 
 /**
- * A page id from the other look, and where it lands in this one. Classic's
- * Settings page became General and Privacy and security in Modern; its
- * Backend page is AI servers. Everything else kept its id.
+ * Older page ids and where they land: the Classic look's Settings page became
+ * General (and Privacy and security), its Backend page is AI servers.
  */
-const SETTINGS_PAGE_ALIASES = {
-  modern: { settings: 'general', backend: 'servers' },
-  classic: { general: 'settings', privacy: 'settings', servers: 'backend' },
-};
+const SETTINGS_PAGE_ALIASES = { settings: 'general', backend: 'servers' };
 
-/**
- * The page to show for id in look ('modern' | 'classic'), given that look's
- * page ids. null when it is no page in either look.
- */
-function settingsResolvePage(id, look, ids) {
-  const list = ids || (look === 'modern' ? SETTINGS_PAGE_IDS_MODERN : []);
+/** The page to show for id, given the page ids (the menu's by default). null when it is no page. */
+function settingsResolvePage(id, ids) {
+  const list = ids || SETTINGS_PAGE_IDS_MODERN;
   if (list.includes(id)) return id;
-  const alias = (SETTINGS_PAGE_ALIASES[look] || {})[id];
+  const alias = Object.prototype.hasOwnProperty.call(SETTINGS_PAGE_ALIASES, id) ? SETTINGS_PAGE_ALIASES[id] : null;
   return alias && list.includes(alias) ? alias : null;
 }

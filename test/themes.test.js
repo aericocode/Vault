@@ -7,10 +7,11 @@
  *    picture the Dark variants in every brightness)
  *  - css/variables.css           Vault Dark is today's values, Vault Light
  *    is exactly derive(Vault, 'light'), every light token has a dark one
- *  - player-lib/theme-boot.js    what goes on <html>: nothing in Classic,
- *    whatever is stored; dark Vault for a fresh profile; Match system
+ *  - player-lib/theme-boot.js    what goes on <html>: the stored theme, also
+ *    for a profile that saved the removed Classic look; dark Vault for a
+ *    fresh profile; Match system
  *  - player-lib/settings.js      the stored shape and its defaults; the
- *    Theme block only on Modern's General page
+ *    Theme block only on the General page
  *  - lib/stage                   mpv Stage's progress line takes the color
  *    the page sends (Stage setting lineColor)
  */
@@ -285,10 +286,9 @@ test('variables.css: every token a Light or palette block sets exists in :root',
   }
 });
 
-test('Classic can never match a theme selector: data-theme / data-palette only on <html>, only from theme-boot.js', () => {
-  // theme-boot.js puts nothing on <html> in Classic (tested above). Other
-  // elements use data-theme too (the Classic level theme picker), so every
-  // theme selector must be anchored on :root / html.
+test('theme selectors: data-theme / data-palette only on <html>, only from theme-boot.js', () => {
+  // Every theme selector is anchored on :root / html, so no other element
+  // carrying a data-theme attribute can pick up a theme's rules.
   for (const { file, css } of ALL_CSS) {
     for (const m of css.matchAll(/([^{}]*)\{/g)) {
       for (const part of m[1].split(',')) {
@@ -323,7 +323,7 @@ test('css/: the highlight as text goes through --accent-fg (exact in Vault Dark,
   assert.strictEqual(others['--accent-fg'], 'var(--accent-text)');
   assert.strictEqual(others['--accent-hover-fg'], 'var(--accent-text)');
   // Drawings, not text: chart shapes and rings. The
-  // logo's --accent is only Classic's last fallback.
+  // logo's --accent is only a last fallback.
   const allowed = /flow-chart|act-ring-fg|ft-head-ring|^\s*\.logo\s*$/;
   const bad = [];
   for (const { file, css } of ALL_CSS) {
@@ -381,25 +381,29 @@ test('theme-boot: a fresh profile is dark Vault with nothing inline', () => {
   assert.strictEqual(b.meta(), '#0f0f0f');
 });
 
-test('theme-boot: Classic gets nothing on <html>, whatever theme is stored', () => {
+test('theme-boot: a profile that saved the removed Classic look gets its stored theme like everyone', () => {
   for (const theme of [{ mode: 'light', palette: 'vault' }, { mode: 'dark', palette: 'ember' }, { mode: 'system', palette: 'custom', custom: { accent: '#ff0000' } }]) {
     const b = boot({ layoutStyle: 'classic', theme }, { systemLight: true });
-    assert.deepStrictEqual({ ...b.attrs }, {}, JSON.stringify(theme));
-    assert.deepStrictEqual({ ...b.style }, {}, JSON.stringify(theme));
-    assert.strictEqual(b.meta(), '#0f0f0f');
-    assert.strictEqual(b.events[b.events.length - 1].detail.second, '#ff4fa3', 'mpv keeps the pink');
+    const same = boot({ theme }, { systemLight: true });
+    assert.deepStrictEqual({ ...b.attrs }, { ...same.attrs }, JSON.stringify(theme));
+    assert.deepStrictEqual({ ...b.style }, { ...same.style }, JSON.stringify(theme));
+    assert.strictEqual(b.meta(), same.meta());
+    assert.strictEqual(b.attrs['data-palette'], C.normalizeTheme(theme).palette);
+    assert.strictEqual(b.attrs['data-theme'], C.resolveMode(C.normalizeTheme(theme).mode, true));
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(b.events[b.events.length - 1].detail)), JSON.parse(JSON.stringify(same.events[same.events.length - 1].detail)));
   }
 });
 
-test('theme-boot: a palette goes inline, Light sets data-theme, switching back to Classic clears it all', () => {
+test('theme-boot: a palette goes inline, Light sets data-theme, switching back to dark Vault clears the inline colors', () => {
   const b = boot({ theme: { mode: 'light', palette: 'midnight' } });
   assert.strictEqual(b.attrs['data-theme'], 'light');
   assert.strictEqual(b.attrs['data-palette'], 'midnight');
   assert.strictEqual(b.style['--accent'], C.derive(C.PALETTES[1], 'light').vars['--accent']);
   assert.strictEqual(b.meta(), C.derive(C.PALETTES[1], 'light').vars['--bg-primary']);
-  b.ctx.vaultThemeApply({ mode: 'light', palette: 'midnight' }, false);
-  assert.deepStrictEqual({ ...b.attrs }, {});
+  b.ctx.vaultThemeApply({ mode: 'dark', palette: 'vault' });
+  assert.deepStrictEqual({ ...b.attrs }, { 'data-theme': 'dark', 'data-palette': 'vault' });
   assert.deepStrictEqual({ ...b.style }, {});
+  assert.strictEqual(b.meta(), '#0f0f0f');
 });
 
 test('theme-boot: Match system follows the OS live', () => {
@@ -443,7 +447,7 @@ function loadSettings(stored) {
     location: { port: '8765', hostname: '127.0.0.1' },
     CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
     escapeHtml: (s) => String(s ?? ''), showToast: noop,
-    vaultThemeApply: (theme, modern) => applied.push({ theme, modern }),
+    vaultThemeApply: (...args) => applied.push({ theme: args[0], args: args.length }),
   };
   ctx.document = {
     readyState: 'complete', addEventListener: noop, body: stubEl(), documentElement: stubEl(),
@@ -466,10 +470,10 @@ test('settings.js: no stored theme means Dark + Vault, and nothing is written fo
   assert.deepStrictEqual(JSON.parse(JSON.stringify(s.ctx.vaultTheme())), C.normalizeTheme(null));
   assert.ok(!('theme' in s.saved()) || s.saved().theme === null, 'a profile that never picked stores no theme');
   assert.strictEqual(s.applied.length, 1);
-  assert.strictEqual(s.applied[0].modern, true);
+  assert.strictEqual(s.applied[0].args, 1, 'only the theme: there is one look');
 });
 
-test('settings.js: a change is saved in vault_settings.theme and applied; Classic applies it as Classic', () => {
+test('settings.js: a change is saved in vault_settings.theme and applied; a saved Classic look applies it the same', () => {
   const s = loadSettings({ layoutStyle: 'modern' });
   s.ctx.vaultSetTheme({ mode: 'light' });
   s.ctx.vaultSetTheme({ palette: 'custom' });
@@ -477,11 +481,13 @@ test('settings.js: a change is saved in vault_settings.theme and applied; Classi
   assert.deepStrictEqual(s.saved().theme, { mode: 'light', palette: 'custom', custom: { accent: '#123456', second: '#f5b83d', tint: true } });
   assert.strictEqual(s.applied[s.applied.length - 1].theme.custom.accent, '#123456');
   const c = loadSettings({ layoutStyle: 'classic', theme: { mode: 'light', palette: 'rose' } });
-  assert.strictEqual(c.applied[0].modern, false, 'Classic: theme-boot is told to put nothing on the page');
-  assert.strictEqual(c.ctx.vaultTheme().palette, 'rose', 'the stored choice is kept for Modern');
+  assert.strictEqual(c.applied[0].theme.palette, 'rose', 'the stored theme goes on the page');
+  assert.strictEqual(c.applied[0].args, 1);
+  assert.strictEqual(c.ctx.vaultTheme().palette, 'rose', 'the stored choice is kept');
+  assert.ok(!('layoutStyle' in c.saved()), 'the old look choice is dropped');
 });
 
-test('settings.js: the Theme block is on Modern General only, with the mock\'s choices and no em dashes', () => {
+test('settings.js: the Theme block is on General only, with the mock\'s choices and no em dashes', () => {
   const src = read('player-lib/settings.js');
   const block = src.slice(src.indexOf('function themeBlockHtml'), src.indexOf('function syncThemeUI'));
   for (const w of ['Brightness', 'Colors', 'Custom: pick your own colors', 'Highlight', 'Second color', 'Tint the background to match']) {
@@ -494,13 +500,14 @@ test('settings.js: the Theme block is on Modern General only, with the mock\'s c
   assert.strictEqual((src.match(/(?<!function )themeBlockHtml\(\)/g) || []).length, 1, 'only one page draws it');
 });
 
-/* ── Level colors retired in Modern ──────────────────────────────────── */
+/* ── Level colors retired ────────────────────────────────────────────── */
 
-test('gamify-ui.js: level colors are written in Classic only, and Modern has no level color picker', () => {
+test('gamify-ui.js: level colors are never written (the theme gives them), and there is no level color picker', () => {
   const src = read('player-lib/gamify-ui.js');
   const fn = src.slice(src.indexOf('function applyTheme'), src.indexOf('/* ── Header chip'));
-  assert.match(fn, /if \(isModern\(\)\) \{\s*root\.style\.removeProperty\('--gamify-a'\);\s*root\.style\.removeProperty\('--gamify-b'\);\s*return;/);
-  assert.match(src, /\(isModern\(\) \? '' : sectionThemes\(stats\)\)/);
+  assert.match(fn, /function applyTheme\(\) \{\s*const root = document\.documentElement;\s*root\.style\.removeProperty\('--gamify-a'\);\s*root\.style\.removeProperty\('--gamify-b'\);/);
+  assert.ok(!/setProperty\('--gamify-[ab]'/.test(src), 'nothing writes them');
+  assert.ok(!src.includes('sectionThemes') && !src.includes('gamify-theme-pick'), 'no level color picker');
   assert.match(src, /stop-color:var\(--accent\)/);
 });
 

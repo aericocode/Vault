@@ -2,7 +2,7 @@
    SETTINGS > PRIVATE SHARING, and the windows it opens: My shares, Change
    saved password (with the one-time warning), Copy format, Delete all.
 
-   One page, both looks (player-lib/settings.js draws it: RENDERERS.sharing,
+   One page (player-lib/settings.js draws it: RENDERERS.sharing,
    wired by shareSettingsWire). The values live on the SERVER
    (GET /api/share/state, POST /api/share/settings), not in localStorage:
    the server acts on them (the on/off switch above all). The page renders
@@ -115,7 +115,6 @@ function shareParseCustomSize(n, unit) {
 function shareSettingsHtml() {
   const s = shSet();
   const st = _shareState || {};
-  const modern = typeof settingsIsModern === 'function' && settingsIsModern();
   const saved = !!(st.savedPassword && st.savedPassword.set);
   const count = Number(st.shareCount) || 0;
   const cs = shareCustomSizeParts(s.customPartBytes);
@@ -168,20 +167,11 @@ function shareSettingsHtml() {
   const foot = `
       <div class="share-set-foot" data-sfind="shareReset"><button type="button" class="settings-btn settings-btn-quiet" data-share-act="reset">Put back the defaults</button></div>`;
 
-  if (modern) {
-    return `<div data-share-page>`
-      + settingsCardHtml({ title: 'Private sharing', sfind: 'sharing', body: top })
-      + _shareTabsHtml(tab)
-      + settingsCardHtml({ cls: 'share-set-card', body: tabPanels })
-      + foot + '</div>';
-  }
-  const h = typeof vaultEmojiLabel === 'function' ? vaultEmojiLabel('📤 Private sharing', { icon: false }) : '📤 Private sharing';
-  return `<div data-share-page>
-      <h3 class="settings-h" data-sfind="sharing">${h}</h3>
-      ${top}
-      ${_shareTabsHtml(tab)}
-      ${tabPanels}
-      ${foot}</div>`;
+  return `<div data-share-page>`
+    + settingsCardHtml({ title: 'Private sharing', sfind: 'sharing', body: top })
+    + _shareTabsHtml(tab)
+    + settingsCardHtml({ cls: 'share-set-card', body: tabPanels })
+    + foot + '</div>';
 }
 
 /** Settings closed (or the page left): the shown saved password goes. */

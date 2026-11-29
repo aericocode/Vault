@@ -1,7 +1,7 @@
 /**
  * The Add folder dialog and the picker buttons (player-lib/importer.js), run
  * in a VM with a small fake DOM: Modern draws no emoji (line icons only) and
- * no "Workers per instance" field, Classic keeps its emoji, counts use plural
+ * no "Workers per instance" field, counts use plural
  * words, the Include subfolders switch changes what is counted, and a server
  * that cannot open the Windows picker gets its own sentence plus what still
  * works (dropping files), with the button put back afterwards.
@@ -93,7 +93,7 @@ function makeDom() {
   return { document, docListeners };
 }
 
-function load({ modern = true, pick = null } = {}) {
+function load({ pick = null } = {}) {
   const dom = makeDom();
   const toasts = [];
   const ctx = {
@@ -115,7 +115,6 @@ function load({ modern = true, pick = null } = {}) {
     const i = winListeners.findIndex(l => l.type === type && l.fn === fn && l.capture === capture);
     if (i >= 0) winListeners.splice(i, 1);
   };
-  ctx.isModernLayout = () => modern;
   vm.createContext(ctx);
   vm.runInContext(read('utils.js'), ctx);
   vm.runInContext(read('icons.js'), ctx);
@@ -139,7 +138,7 @@ function dialogHtml(t) {
 }
 
 test('Modern: the dialog draws line icons and no emoji, and no workers field', () => {
-  const t = load({ modern: true });
+  const t = load();
   t.ctx.openImportModal(FOLDER);
   const html = dialogHtml(t);
   assert.ok(!EMOJI.test(modernText(html)), modernText(html).match(EMOJI)?.[0]);
@@ -170,13 +169,6 @@ test('Esc closes the dialog and goes no further (window capture), and the listen
   assert.strictEqual(t.winListeners.filter(l => l.type === 'keydown').length, 0, 'listener removed');
 });
 
-test('Classic keeps its emoji', () => {
-  const t = load({ modern: false });
-  t.ctx.openImportModal(FOLDER);
-  const html = dialogHtml(t);
-  for (const e of ['🎬', '🖼️', '🎵', '📂', '💬', '🔒']) assert.ok(html.includes(e), e);
-});
-
 test('counts read as words, and Include subfolders changes them', () => {
   const t = load();
   t.ctx.openImportModal(FOLDER);
@@ -188,7 +180,7 @@ test('counts read as words, and Include subfolders changes them', () => {
   sub.checked = false;
   sub.fire('change');
   assert.match(t.$('impGo').textContent, /^Add 2 files$/);
-  assert.strictEqual(t.$('impSubdirs').classList.contains('on'), false, 'the Classic pill follows the switch');
+  assert.strictEqual(t.$('impSubdirs').classList.contains('on'), false, 'the row follows the switch');
 });
 
 test('a server that cannot open the picker: its sentence, what still works, and the button comes back', async () => {

@@ -291,7 +291,7 @@
     const s = vibeState();
     // Modern dock (player-modern.js): the device icon, lit while syncing, and
     // only shown once a device is set up. It stays in the markup when hidden
-    // so injectVibeButton never adds Classic's text button beside it.
+    // so injectVibeButton never adds the audio player's text button beside it.
     if (typeof mpBuildingDock === 'function' && mpBuildingDock()) {
       const setUp = typeof mpDeviceSetUp === 'function' ? mpDeviceSetUp() : true;
       return `<button type="button" id="vibeBtn" class="mp-ic vibe-btn${s.on && !s.disconnected ? ' on' : ''}${s.disconnected ? ' vibe-warn' : ''}"

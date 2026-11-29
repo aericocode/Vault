@@ -23,7 +23,7 @@ const SHORTCUT_GROUPS = [
   { id: 'pictures', title: 'Pictures in the player' },
   { id: 'mini',     title: 'Mini player' },
   { id: 'library',  title: 'Library' },
-  { id: 'dock',     title: 'Library, Modern with the preview pane' },
+  { id: 'dock',     title: 'Library, with the preview pane' },
   { id: 'wall',     title: 'Wall' },
   { id: 'editor',   title: 'Editor' },
   { id: 'faces',    title: 'Faces review' },
@@ -84,7 +84,7 @@ const SHORTCUTS = [
   // up-next.js (two or more ticked files win over the preview pane's file)
   { ctx: 'library', keys: ['U'], desc: 'Add the picked or ticked files to the end of Up next' },
   { ctx: 'library', keys: [['Shift', 'U']], desc: 'Play the picked or ticked files next (front of Up next)' },
-  // saved-searches.js (the panel under the search box, Modern)
+  // saved-searches.js (the panel under the search box)
   { ctx: 'library', keys: ['Up', 'Down'], desc: 'In the empty search box: open your saved searches and move between them' },
   { ctx: 'library', keys: ['Enter'], desc: 'Run the highlighted saved search (nothing highlighted: search for what you typed)' },
   { ctx: 'library', keys: ['Delete'], desc: 'Remove the highlighted saved search, while editing them' },
@@ -432,12 +432,8 @@ function shortcutsSettingsHtml() {
     </div>
     <div class="sk-body sk-cols2" id="skSettingsList">${shortcutsGroupsHtml(shortcutsGroups('', shortcutsSettingsHere()), '')}</div>
     <p class="settings-note sk-settings-foot">Shortcuts don't fire while you type in a box.</p>`;
-  // Modern: one card (player-lib/settings-kit.js); Classic: its heading.
-  if (typeof settingsIsModern === 'function' && settingsIsModern()) {
-    return settingsCardHtml({ title: 'Keyboard shortcuts', sfind: 'shortcutsList', body });
-  }
-  return `
-    <h3 class="settings-h" data-sfind="shortcutsList">Keyboard shortcuts</h3>${body}`;
+  // One card (player-lib/settings-kit.js).
+  return settingsCardHtml({ title: 'Keyboard shortcuts', sfind: 'shortcutsList', body });
 }
 
 /** Where the user was when Settings opened (what is behind it), marked

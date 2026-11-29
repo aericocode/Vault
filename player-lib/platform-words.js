@@ -24,7 +24,7 @@ const VAULT_PLATFORM_WORDS = {
   win32: {
     recycleBin: 'Recycle Bin',
     recycleBinChoice: 'Recycle Bin',
-    // The Delete mode text (Modern, Classic), word for word as before Linux.
+    // The Delete mode text, word for word as before Linux.
     isRecovered: 'is recovered from Windows',
     canBeRecovered: 'can be recovered by Windows',
     filePicker: 'file picker',

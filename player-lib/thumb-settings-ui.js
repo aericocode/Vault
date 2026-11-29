@@ -12,7 +12,7 @@
    second click naming the size, and the files themselves are never touched.
 
    settings.js calls vaultThumbSettingsHtml() inside RENDERERS_library and
-   vaultWireThumbSettings() from wireLibrarySection, in both looks.
+   vaultWireThumbSettings() from wireLibrarySection.
    ========================================================================= */
 
 (function () {
@@ -106,16 +106,12 @@
     });
   }
 
-  // Modern words a few lines shorter; Classic keeps its own.
-  const modern = () => typeof settingsIsModern === 'function' && settingsIsModern();
-
   function html() {
     const c = current();
-    const m = modern();
     const group = `
       <div class="th-group" id="thGroup">${settingsRowHtml({
         cls: 'settings-seg-row', sfind: 'thMake', titleId: 'segLabel_thMake', title: 'Make thumbnails',
-        desc: m ? 'Pictures on tiles, in the preview pane and on the Wall.' : 'The small pictures on tiles, in the dock and on the Wall.',
+        desc: 'Pictures on tiles, in the preview pane and on the Wall.',
         extra: `
             <span class="settings-toggle-desc th-off-note" id="thOffNote" ${c.make === 'off' ? '' : 'hidden'}>Off: no pictures are made or saved, and tiles show the file type icon.</span>`,
         control: `<span class="settings-seg" role="group" aria-labelledby="segLabel_thMake">
@@ -133,12 +129,8 @@
         </div>
 
         <div class="th-more" id="thMore" ${c.make === 'off' ? 'hidden' : ''}>
-          ${toggle('inside', 'Use pictures already inside files', m
-            ? 'Album art in music and the cover art some videos carry. Nothing is made for those.'
-            : 'Album art in music, and cover art some videos carry (common for downloaded or ripped videos, rare from phones and cameras). Those files need nothing made or stored.')}
-          ${toggle('hover', 'Hover preview frames', m
-            ? '5 extra pictures per video for scrubbing on hover. Most of the space thumbnails use.'
-            : '5 extra pictures per video for scrubbing when you hover a tile. About 85% of the space thumbnails use.')}
+          ${toggle('inside', 'Use pictures already inside files', 'Album art in music and the cover art some videos carry. Nothing is made for those.')}
+          ${toggle('hover', 'Hover preview frames', '5 extra pictures per video for scrubbing on hover. Most of the space thumbnails use.')}
         </div>
 
         <p class="th-status" id="thStatus" role="status" aria-live="polite"></p>
@@ -153,9 +145,7 @@
           </div>
         </div>
       </div>`;
-    if (m) return settingsCardHtml({ title: 'Thumbnails', body: group });
-    return `
-      <h3 class="settings-h">Thumbnails</h3>${group}`;
+    return settingsCardHtml({ title: 'Thumbnails', body: group });
   }
 
   /* ── Saving ─────────────────────────────────────────────────────────── */

@@ -1,8 +1,8 @@
 /* =========================================================================
-   FILTER RAIL - the always-visible filter column (Modern library look only).
+   FILTER RAIL - the always-visible filter column.
 
-   Classic keeps today's chip row, popovers and More sheet. In Modern the user
-   can open a rail on the left of the library that shows every filter at once,
+   Besides the chip row, popovers and More sheet, the user can open a rail
+   on the left of the library that shows every filter at once,
    Stash style. The rail is NOT a second filter model: like the chips, every
    control here reads and writes the hidden #filterState elements and the
    filters.js globals (selectedMediaTypes, safeOnly, selectedExtensions)
@@ -15,7 +15,7 @@
    the search Options button are hidden (the rail carries all of them); the
    search box stays above the grid.
 
-   Shown only when all of these hold: Modern look, rail open (toggle button,
+   Shown only when all of these hold: rail open (toggle button,
    persisted; until the user has chosen, open from RAIL_AUTO_OPEN_MIN wide),
    window at least RAIL_MIN_WINDOW wide, and the Library or Collections tab.
    Faces has no rail: its pages hide the library search and filters.
@@ -29,8 +29,9 @@
    hand, so with it off no filter UI shows there at all (body
    .coll-filters-hidden hides the chip row, type bar and saved-search bar)
    and the Filters button counts any filter still on. With it on, the rail
-   shows where it can (Modern, wide enough), else the chip rows as in the
-   Library. Classic gets the Filters button on that tab too (body .coll-tab).
+   shows where it can (wide enough), else the chip rows as in the Library.
+   Below RAIL_MIN_WINDOW only that tab keeps the Filters button (body
+   .coll-tab, css/filter-rail.css).
 
    Hooks other modules call (all guarded with typeof at the call site):
    - renderFilterRail()   filter-chips.js renderFilterChipRow, saved-searches.js
@@ -41,7 +42,7 @@
    ========================================================================= */
 
 const RAIL_AUTO_OPEN_MIN = 1300;  // never chosen: open from this window width up
-const RAIL_MIN_WINDOW = 900;      // below this, Modern keeps the chip row
+const RAIL_MIN_WINDOW = 900;      // below this, the chip row stays
 const RAIL_TAGS_SHOWN = 40;       // tags listed before "type to find more"
 const RAIL_LIST_SHOWN = 30;       // other long lists (language, content, song)
 
@@ -79,8 +80,7 @@ function railTabFits() {
 }
 
 function railShouldShow() {
-  return typeof isModernLayout === 'function' && isModernLayout()
-    && railOpenWanted()
+  return railOpenWanted()
     && window.innerWidth >= RAIL_MIN_WINDOW
     && railTabFits();
 }
@@ -128,7 +128,7 @@ function railUpdateToggle() {
 function railSync(opts) {
   const rail = document.getElementById('filterRail');
   const onColl = railOnCollections();
-  // Classic has a Filters button on the Collections tab only (css/filter-rail.css).
+  // Narrow windows keep the Filters button on the Collections tab only (css/filter-rail.css).
   document.body.classList.toggle('coll-tab', onColl);
   const rowsHidden = onColl && !railCollFiltersOpen();
   const show = railShouldShow();
@@ -639,7 +639,6 @@ function railInit() {
   if (main && typeof MutationObserver === 'function') {
     new MutationObserver(() => railSync()).observe(main, { attributes: true, attributeFilter: ['style', 'class'] });
   }
-  window.addEventListener('vault:layout-style', () => railSync());
   window.addEventListener('vault:facets-changed', () => renderFilterRail());
 
   let queued = false;

@@ -229,11 +229,6 @@ function musicToolsProblem(t) {
   return 'Music ID is not available right now.';
 }
 
-/** The Modern look: tooltips name the line icons, not emoji (a title cannot swap). */
-function musicModern() {
-  return typeof vaultIsModern === 'function' && vaultIsModern();
-}
-
 /* ── Player sidebar section ────────────────────────────────────────────── */
 
 /** Synchronous shell — async content fills in via loadMusicSidebar. */
@@ -350,8 +345,8 @@ function musicSidebarHtml(mediaId, info) {
     parts.push(`<div class="music-song-list">` + info.songs.map(l => {
       const unknown = l.source === 'auto-cluster' && l.title.startsWith('Unknown Song');
       const badge = l.method === 'manual'
-        ? `<span class="music-badge music-badge-manual" title="Tagged by hand, used as a reference">${musicModern() ? 'Tagged' : 'manual'}</span>`
-        : `<span class="music-badge music-badge-auto" title="Auto-detected by fingerprint match. ${musicModern() ? 'Click the pencil to correct it' : 'Click ✎ to correct'}">${musicModern() ? 'Matched' : 'auto'}${l.confidence ? ` ${Math.round(l.confidence * 100)}%` : ''}</span>`;
+        ? `<span class="music-badge music-badge-manual" title="Tagged by hand, used as a reference">Tagged</span>`
+        : `<span class="music-badge music-badge-auto" title="Auto-detected by fingerprint match. Click the pencil to correct it">Matched${l.confidence ? ` ${Math.round(l.confidence * 100)}%` : ''}</span>`;
       return `
         <div class="music-song-row">
           <button class="music-time" onclick="musicSeekTo(${l.start_sec ?? 0}, ${mediaId})" title="Jump to ${musicFmtTime(l.start_sec)}">${musicFmtTime(l.start_sec)}–${musicFmtTime(l.end_sec)}</button>

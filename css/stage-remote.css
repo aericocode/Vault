@@ -501,7 +501,6 @@ body.layout-modern .stage-tips .st-btn:not(.st-pri) { background: var(--m-btn, r
 .stage-tabs .settings-seg-btn[aria-selected="true"] { background: var(--accent); color: var(--on-accent); }
 .stage-tab-panel[hidden], .stage-cd-more[hidden] { display: none; }
 body.layout-modern .settings-card .stage-tab-panel > .settings-toggle:first-child { border-top: 0; }
-body:not(.layout-modern) .stage-tab-panel { margin-bottom: 1.25rem; }
 /* The countdown's rows: Set up beside the Countdown pill opens them indented below */
 .stage-cd-more > .settings-toggle { padding-left: 1.5rem; }
 body.layout-modern .settings-card .stage-cd-more > .settings-toggle { padding-left: 1.5rem; }

@@ -22,9 +22,8 @@ const R = require('../player-lib/stage-bar.js');
 
 /* ── What fits ──────────────────────────────────────────────────────────── */
 
-/* Sizes as measured in each look (Classic's buttons carry a border and emoji glyphs). */
+/* Sizes as measured (Classic and its own sizes were removed in 3.12.1). */
 const SIZES = { right: 380, unLabel: 58, volSlider: 76, repeat: 38, hold: 38, ctrls: 190, skip: 76, times: 84, pad: 28, gap: 14 };
-const SIZES_CLASSIC = { ...SIZES, right: 374, ctrls: 196, unLabel: 56 };
 const ALL = { countEnds: true, countTime: true, count: true, skip: true, unLabel: true, volSlider: true, thumb: true, times: true, repeat: true, hold: true, back: true, backLabel: true };
 
 /** What a plan takes up: [right cluster, transport row, seek row]. */
@@ -37,7 +36,7 @@ function used(l, m) {
 }
 
 test('layout: the transport is in the middle of the window: both sides the same width, each holding the right-hand buttons', () => {
-  for (const m of [SIZES, SIZES_CLASSIC]) {
+  for (const m of [SIZES]) {
     for (const w of [2000, 1600, 1100, 1000, 900, 760, 600, 520]) {
       const l = R.layout(w, m);
       assert.ok(l.mid != null, `${w}: centred`);
@@ -65,8 +64,8 @@ test('layout: narrower bars drop the 10 s buttons, then the Up next word, the tr
   assert.ok(R.layout(1100).mid > 0, 'the nominal sizes stand in before the bar is measured');
 });
 
-test('layout sweep, every 10 px from 360 to 2000 in both looks: the seek bar never gets narrower as the window widens, no piece comes back narrower, nothing overflows', () => {
-  for (const [look, m] of [['Modern', SIZES], ['Classic', SIZES_CLASSIC]]) {
+test('layout sweep, every 10 px from 360 to 2000 in the Modern sizes: the seek bar never gets narrower as the window widens, no piece comes back narrower, nothing overflows', () => {
+  for (const [look, m] of [['Modern', SIZES]]) {
     let prev = null;
     for (let w = 360; w <= 2000; w += 10) {
       const l = R.layout(w, m);
@@ -87,11 +86,11 @@ test('layout sweep, every 10 px from 360 to 2000 in both looks: the seek bar nev
   }
   // The widths the verifier saw the seek bar collapse at
   for (const [a, b] of [[790, 820], [880, 910], [910, 940]]) {
-    for (const m of [SIZES, SIZES_CLASSIC]) assert.ok(R.layout(b, m).seek >= R.layout(a, m).seek, `${a} -> ${b}`);
+    for (const m of [SIZES]) assert.ok(R.layout(b, m).seek >= R.layout(a, m).seek, `${a} -> ${b}`);
   }
   for (let w = 360; w < 2000; w += 1) assert.ok(R.seekWant(w + 1) >= R.seekWant(w), `seekWant ${w}`);
   // A page scrollbar appearing makes the bar 15 px narrower than the window: the seek bar goes by the window
-  for (const m of [SIZES, SIZES_CLASSIC]) {
+  for (const m of [SIZES]) {
     for (let w = 600; w <= 2000; w += 10) assert.ok(R.layout(w - 15, m, w).seek >= R.layout(w - 10, m, w - 10).seek, `scrollbar at ${w}`);
   }
   assert.deepStrictEqual([R.seekWant(900), R.seekWant(1100), R.seekWant(1600), R.seekWant(2000)], [160, 200, 450, 560]);
@@ -598,7 +597,7 @@ const withCount = ({ track, time, ends }, base = SIZES) => {
 test('layout: the time left and its end time come last and only where they fit, at the cost of the Up next word and (the time left only) the volume slider at most, never the 10 s buttons', () => {
   assert.deepStrictEqual(R.DROP_ORDER, ['skip', 'unLabel', 'count', 'volSlider', 'times', 'repeat', 'hold']);
   assert.deepStrictEqual(R.TIME_PIECES, ['countTime', 'countEnds']);
-  for (const [look, base] of [['Modern', SIZES], ['Classic', SIZES_CLASSIC]]) {
+  for (const [look, base] of [['Modern', SIZES]]) {
     for (const track of [true, false]) {
       const full = { ...base, ...withCount({ track, time: true, ends: true }, base) };
       const before = { ...base, ...withCount({ track, time: false, ends: false }, base) };   // what the bar held with no time in it

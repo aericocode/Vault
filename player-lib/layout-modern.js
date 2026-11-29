@@ -1,7 +1,7 @@
 /* =========================================================================
-   LAYOUT MODERN - the toolbar pieces only the Modern library look has.
+   LAYOUT MODERN - the library toolbar's card-size slider.
 
-   The look itself is a body class (settings.js applyLayoutStyle) and CSS
+   The look itself is a body class (layout-modern, always on) and CSS
    (css/layout-modern.css). This file wires the card-size slider: it writes
    the same min tile width cards.js lays the grid out with, so pages mode still
    fills whole rows at any width. The slider re-lays the grid live while it is
@@ -42,10 +42,4 @@
   });
 
   syncSlider();
-  // Switching the look re-lays the grid (the min width source changes) and
-  // puts the slider on the stored value.
-  window.addEventListener('vault:layout-style', () => {
-    syncSlider();
-    window.vaultRelayoutLibrary?.();
-  });
 })();

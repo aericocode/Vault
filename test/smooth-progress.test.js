@@ -217,7 +217,7 @@ test('the page loads the helper before the players, and the player driver after 
   assert.ok(at('player/player-track.js') < at('player/player-smooth.js'));
 });
 
-test('the Classic seek bar has no width transition (a seek or a wrap snaps, nothing lags a frame write)', () => {
+test("the audio and mix players' seek bar has no width transition (a seek or a wrap snaps, nothing lags a frame write)", () => {
   const css = read('css/player/player-video.css');
   const rule = css.match(/\.video-progress-bar\s*\{[^}]*\}/)[0].replace(/\/\*[\s\S]*?\*\//g, '');
   assert.doesNotMatch(rule, /transition\s*:/);

@@ -219,20 +219,21 @@ test('page: the panel module loads before detail-view.js, its CSS after the dock
   assert.ok(at('css/player/player-modern.css') < at('css/player/player-panel-modern.css'));
 });
 
-test('player sidebar: the tabbed panel only in Modern, Classic keeps renderDetailBody', () => {
+test('player sidebar: always the tabbed panel (Classic and its renderDetailBody sidebar were removed in 3.12.1)', () => {
   const src = read('player-lib', 'player', 'player-core.js');
   const fn = src.slice(src.indexOf('function renderSidebar()'), src.indexOf('function closeMediaInfo()'));
-  assert.match(fn, /detailPanelTabbed\(\)\)[\s\S]*renderDetailPanel\(media, \{ extraFile: skipped \}\)/);
-  assert.match(fn, /renderDetailBody\(media, \{ context: 'player' \}\) \+ skipped/);
+  assert.match(fn, /body\.innerHTML = renderDetailPanel\(media, \{ extraFile: skipped \}\);\s*detailPanelMounted\(\);/);
+  assert.ok(!/renderDetailBody\(|classicSectionHtml|detailPanelTabbed/.test(fn), 'no other branch');
   const dv = read('player-lib', 'detail-view.js');
-  assert.match(dv, /function detailPanelTabbed\(\) \{\s*return typeof isModernLayout === 'function' && isModernLayout\(\);/);
+  assert.ok(!/function (renderDetailBody|detailPanelTabbed)\(/.test(dv), 'the single-column body is gone');
 });
 
-test('library detail view: the tabbed panel in Modern (library surface), Classic keeps renderDetailBody', () => {
+test('library detail view: always the tabbed panel (library surface)', () => {
   const src = read('player-lib', 'modal.js');
   const fn = src.slice(src.indexOf('function showDetails('), src.indexOf('function closeModal('));
-  assert.match(fn, /tabbed\s*\? renderDetailPanel\(media, \{ context: 'library' \}\)\s*: renderDetailBody\(media, \{ context: 'library' \}\)/);
-  assert.match(fn, /if \(tabbed\) detailPanelMounted\(\);/);
+  assert.match(fn, /innerHTML = renderDetailPanel\(media, \{ context: 'library' \}\);/);
+  assert.match(fn, /\n\s*detailPanelMounted\(\);/);
+  assert.ok(!/renderDetailBody|detailPanelTabbed/.test(fn), 'no other branch');
 });
 
 test('panel surfaces: player-only and library-only parts stay on their own side', () => {

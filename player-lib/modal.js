@@ -1,9 +1,9 @@
 /* =========================================================================
    MODAL - Detail modal for viewing media info -- default view.
 
-   The body itself comes from renderDetailBody (player-lib/detail-view.js),
-   which the player sidebar also uses, so the two surfaces cannot drift apart
-   again. In the Modern look both use the tabbed renderDetailPanel instead.
+   The body itself is the tabbed Info panel, renderDetailPanel
+   (player-lib/detail-view.js), which the player sidebar also uses, so the two
+   surfaces cannot drift apart.
    Only the title bar and overlay plumbing live here.
    ========================================================================= */
 
@@ -11,13 +11,9 @@ function showDetails(media) {
   // The open item's row stays cached and fresh while the panel shows it.
   if (typeof Library !== 'undefined') Library.pin('detail', [media.id]);
   document.getElementById('modalTitle').textContent = media.filename;
-  // Modern: the tabbed Info panel (detail-view.js renderDetailPanel).
-  const tabbed = typeof detailPanelTabbed === 'function' && detailPanelTabbed();
-  document.getElementById('modalBody').innerHTML = tabbed
-    ? renderDetailPanel(media, { context: 'library' })
-    : renderDetailBody(media, { context: 'library' });
+  document.getElementById('modalBody').innerHTML = renderDetailPanel(media, { context: 'library' });
   document.getElementById('modalOverlay').classList.add('active');
-  if (tabbed) detailPanelMounted();
+  detailPanelMounted();
   document.body.style.overflow = 'hidden';
 }
 

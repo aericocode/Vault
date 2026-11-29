@@ -145,7 +145,7 @@ function loadSettings(look, platform) {
 }
 
 for (const look of ['classic', 'modern']) {
-  test(`Settings (${look}): delete mode and Move paths follow the server's OS`, () => {
+  test(`Settings (stored ${look}): delete mode and Move paths follow the server's OS`, () => {
     const lin = loadSettings(look, 'linux').vaultSettingsPageHtml('library');
     assert.match(lin, /System Trash/);
     assert.match(lin, /the Trash in your file manager/);
@@ -158,9 +158,8 @@ for (const look of ['classic', 'modern']) {
     assert.match(win, /placeholder="C:\\Media"/);
     assert.doesNotMatch(win, /System Trash/);
     // The Windows text word for word as it was before Linux.
-    const winDelete = look === 'modern'
-      ? 'Trash folder can be undone. Recycle Bin is recovered from Windows. Permanent cannot be undone.'
-      : 'What the 🗑 button does. Soft can be undone from the trash. Recycle Bin can be recovered by Windows. Permanent erases the file from disk straight away.';
+    // (A stored 'classic' is the look removed in 3.12.1: the same page.)
+    const winDelete = 'Trash folder can be undone. Recycle Bin is recovered from Windows. Permanent cannot be undone.';
     assert.ok(win.includes(winDelete), 'Windows delete mode text unchanged');
 
     // Without platform-words.js (older tests load settings.js alone): the Windows words, unchanged
@@ -170,7 +169,7 @@ for (const look of ['classic', 'modern']) {
     assert.match(bare, /placeholder="C:\\Media"/);
   });
 
-  test(`Settings (${look}): About has Copy diagnostics`, () => {
+  test(`Settings (stored ${look}): About has Copy diagnostics`, () => {
     const html = loadSettings(look, 'linux').vaultSettingsPageHtml('about');
     assert.match(html, /id="settingsDiagBtn"/);
     assert.match(html, /data-sfind="diagnostics"/);

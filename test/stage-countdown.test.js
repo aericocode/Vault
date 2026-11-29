@@ -86,16 +86,15 @@ test('countdown settings: stored the way the other Stage settings are, off by de
   }
 });
 
-test('countdown settings: rows in both looks, in Settings search, the error line hides with [hidden]', () => {
+test('countdown settings: the rows, in Settings search, the error line hides with [hidden]', () => {
   const ui = read('player-lib/stage-settings-ui.js');
   for (const id of ['stageWarnings', 'stageCountdown', 'stageCountdownLook']) {
     assert.ok(ui.includes(`sfind: '${id}'`), `${id} row`);
     assert.ok(read('player-lib/settings-search.js').includes(`id: '${id}'`), `${id} in Settings search`);
   }
-  // Under the Countdown pill of "On the Stage picture", in both looks.
-  assert.match(ui, /_stagePictureRows\(s, true\)/, 'Modern');
-  assert.match(ui, /_stagePictureRows\(s, false\)/, 'Classic');
-  assert.match(ui, /data-stage-cd-more[\s\S]{0,400}\$\{_stageCountdownRows\(s, modern\)\}/);
+  // Under the Countdown pill of "On the Stage picture" (Classic's copy was removed in 3.12.1).
+  assert.match(ui, /screen: _stagePictureRows\(s\)/);
+  assert.match(ui, /data-stage-cd-more[\s\S]{0,400}\$\{_stageCountdownRows\(s\)\}/);
   assert.match(read('css/stage-remote.css'), /\.stage-warn-err\[hidden\] \{ display: none; \}/);
   for (const f of ['player-lib/stage-countdown.js', 'player-lib/stage-settings-ui.js', 'lib/stage/mpv-overlay.js']) assert.ok(!read(f).includes('—'), `${f}: no em dash`);
   const html = read('db-viewer.html');

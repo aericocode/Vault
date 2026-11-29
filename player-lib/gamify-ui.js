@@ -15,19 +15,17 @@
 (function () {
   let _enabled = false;
   let _stats = null;
-  let _theme = { a: '#a855f7', b: '#ec4899' };
 
   /* ── Icons ──────────────────────────────────────────────────────────────── */
 
-  /* Chrome glyphs: Classic keeps the emoji, Modern shows the line icon
-     (player-lib/icons.js). No icon name: Modern shows the words alone.
-     Achievement badges are content, not chrome, and stay emoji in both. */
+  /* Chrome glyphs: the line icon (player-lib/icons.js vaultIconSwap). No
+     icon name: the words alone. Achievement badges are content, not chrome,
+     and stay emoji. */
   function ic(emoji, name) {
     if (typeof vaultIconSwap !== 'function') return escapeHtml(emoji);
     if (!name) return `<span class="vi-c">${escapeHtml(emoji)}</span>`;
     return vaultIconSwap(emoji, name);
   }
-  const isModern = () => typeof vaultIsModern === 'function' && vaultIsModern();
   const plural = (n, one, many) => `${Number(n).toLocaleString()} ${n === 1 ? one : (many || one + 's')}`;
 
   /** A card title: the icon, then the words (HTML). */
@@ -35,16 +33,15 @@
     return `<div class="gamify-card-title">${ic(emoji + ' ', name)}${words}</div>`;
   }
 
-  /** ▲ / ▼ for a change: arrows in Modern, the triangles in Classic. */
+  /** The up or down arrow for a change. */
   function deltaArrow(up) {
     return up ? ic('▲ ', 'arrow-up') : ic('▼ ', 'arrow-down');
   }
 
   /** An achievement toast. The badge emoji is content, but mid-sentence in a
-   *  Modern toast it reads as chrome, so Modern leaves it out. */
+   *  toast it reads as chrome, so it is left out. */
   function achievementToast(a) {
-    const badge = isModern() || !a.icon ? '' : `${a.icon} `;
-    return `🏅 Achievement: ${badge}${a.name}${a.tier > 1 ? ` (tier ${a.tier})` : ''}, +${plural(a.points, 'point')}`;
+    return `🏅 Achievement: ${a.name}${a.tier > 1 ? ` (tier ${a.tier})` : ''}, +${plural(a.points, 'point')}`;
   }
 
   /* ── Bootstrap ──────────────────────────────────────────────────────────── */
@@ -82,7 +79,7 @@
       if (!status.enabled) return; // hard off (--no-gamify) — zero UI
       _enabled = true;
       _stats = status.stats;
-      applyTheme(_stats?.theme);
+      applyTheme();
       // Built either way so the Settings toggle can show/hide instantly instead
       // of demanding a reload; applyHidden() decides what's on screen.
       buildHeaderChip();
@@ -103,24 +100,15 @@
   }
   window.vaultApplyGamifyHidden = applyHidden;
 
-  /** Level-unlocked cosmetic theme → CSS vars used by all gamify gradients.
-   *  Classic only: in Modern the Theme setting's highlight and second color
-   *  are the score's colors (css/variables.css body.layout-modern), so level
-   *  colors are not written there. The level and its stored theme are kept. */
-  function applyTheme(theme) {
-    if (theme) _theme = theme;
+  /** The Theme setting's highlight and second color are the score's colors
+   *  (css/variables.css body.layout-modern), so level colors are never
+   *  written; this clears any an older Classic session left on <html>. The
+   *  level and its stored theme are kept on the server. */
+  function applyTheme() {
     const root = document.documentElement;
-    if (isModern()) {
-      root.style.removeProperty('--gamify-a');
-      root.style.removeProperty('--gamify-b');
-      return;
-    }
-    if (!theme) return;
-    root.style.setProperty('--gamify-a', _theme.a);
-    root.style.setProperty('--gamify-b', _theme.b);
+    root.style.removeProperty('--gamify-a');
+    root.style.removeProperty('--gamify-b');
   }
-  // Switching looks: Classic gets its level colors back, Modern drops them.
-  window.addEventListener('vault:layout-style', () => { if (_enabled) applyTheme(_stats?.theme); });
 
   /* ── Header chip ────────────────────────────────────────────────────────── */
 
@@ -190,8 +178,8 @@
     const overlay = document.createElement('div');
     overlay.className = 'gamify-overlay';
     overlay.id = 'gamifyModal';
-    // The notch is Classic's "phone"; Modern shows the header row instead
-    // (a normal dialog: title left, close right). css/gamify.css
+    // The header row makes it a normal dialog (title left, close right); the
+    // notch is hidden by css/gamify.css. 
     overlay.innerHTML = `<div class="gamify-phone" role="dialog" aria-modal="true" aria-labelledby="gamifyHeadTitle">
       <div class="gamify-phone-notch"></div>
       <div class="gamify-head"><h2 id="gamifyHeadTitle">Obsession Score</h2></div>
@@ -245,10 +233,9 @@
       const refreshesLeft = Array.isArray(questsResp) ? 0 : (questsResp.refreshesLeft || 0);
       const questsPending = !Array.isArray(questsResp) && !!questsResp.pending;
       _stats = stats;
-      applyTheme(stats.theme);
       renderChip();
-      // The cards sit in their own box: a grid in Classic, packed columns in
-      // Modern so short cards never leave holes beside tall ones.
+      // The cards sit in their own box, packed columns so short cards never
+      // leave holes beside tall ones.
       body.innerHTML =
         sectionScore(stats) +
         '<div class="gamify-cards">' +
@@ -257,8 +244,7 @@
         sectionAchievements(ach) +
         sectionQuests(quests, refreshesLeft) +
         sectionChart(history) +
-        sectionStats(stats) +
-        (isModern() ? '' : sectionThemes(stats)) +   // Modern: colors come from Settings > Theme
+        sectionStats(stats) +   // the colors come from Settings > Theme
         '</div>' +
         sectionShare();
       body.querySelector('#gamifyShareBtn')?.addEventListener('click', shareCard);
@@ -267,12 +253,6 @@
       achCard?.addEventListener('click', () => openAnalytics('achievements'));
       achCard?.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openAnalytics('achievements'); }
-      });
-      body.querySelectorAll('.gamify-theme-pick[data-theme]').forEach(el => {
-        el.addEventListener('click', () => selectTheme(el.dataset.theme));
-        el.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectTheme(el.dataset.theme); }
-        });
       });
       bindQuestRerolls(body);
       watchPendingQuests(questsPending);
@@ -428,9 +408,7 @@
         <polyline points="${pts}" fill="none" stroke="url(#gamifyGrad)" stroke-width="2.5"
           stroke-linejoin="round" stroke-linecap="round"/>
         <defs><linearGradient id="gamifyGrad" x1="0" y1="0" x2="1" y2="0">
-          ${isModern()
-            ? '<stop offset="0" style="stop-color:var(--accent)"/><stop offset="1" style="stop-color:var(--track-progress)"/>'
-            : `<stop offset="0" stop-color="${_theme.a}"/><stop offset="1" stop-color="${_theme.b}"/>`}
+          <stop offset="0" style="stop-color:var(--accent)"/><stop offset="1" style="stop-color:var(--track-progress)"/>
         </linearGradient></defs>
       </svg></div>`;
   }
@@ -448,42 +426,6 @@
       <div class="gamify-card-title gamify-subtitle">${ic('🎭 ', 'mask')}Top themes, last 30 days</div>
       <div class="gamify-themes">${themes}</div>
     </div>`;
-  }
-
-  function sectionThemes(s) {
-    const chips = (s.themes || []).map(t => {
-      const selected = s.theme?.id === t.id;
-      if (!t.unlocked) {
-        return `<div class="gamify-theme-pick locked" title="Unlocks at level ${t.minLevel}">
-          <span class="gamify-theme-dot" style="background:linear-gradient(135deg,${t.a},${t.b})"></span>
-          <span class="gamify-theme-name">${ic('🔒 ', 'lock')}Level ${t.minLevel}</span></div>`;
-      }
-      return `<div class="gamify-theme-pick ${selected ? 'selected' : ''}" data-theme="${t.id}" title="${escapeHtml(t.name)}"
-        role="button" tabindex="0" aria-pressed="${selected}">
-        <span class="gamify-theme-dot" style="background:linear-gradient(135deg,${t.a},${t.b})"></span>
-        <span class="gamify-theme-name">${escapeHtml(t.name)}</span></div>`;
-    }).join('');
-    return `<div class="gamify-card">${cardTitle('🎨', 'palette', 'Theme <small class="gamify-title-hint">Level up to unlock more</small>')}
-      <div class="gamify-theme-grid">${chips}</div></div>`;
-  }
-
-  async function selectTheme(id) {
-    if (!id) return;
-    try {
-      const resp = await fetch('/api/gamify/theme', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id }),
-      });
-      if (!resp.ok) throw new Error('locked');
-      _stats = await resp.json();
-      applyTheme(_stats.theme);
-      renderChip();
-      renderModal();
-      showToast(`🎨 Theme changed to ${_stats.theme.name}`, { type: 'success' });
-    } catch {
-      showToast('That theme is still locked. Level up to unlock it.');
-    }
   }
 
   /** Compact achievements card in the modal — click for the full tab. */
@@ -686,12 +628,10 @@
   function analyticsHeatmap(hourDow) {
     const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     const max = Math.max(1, ...hourDow.flat());
-    const rgb = _hexRgb(_theme.a);
-    // Modern: cells are the highlight at the same strengths, empty ones a
+    // Cells are the highlight at the strength of their count, empty ones a
     // neutral wash, so they read on a light page too.
     const cellBg = (n) => {
       const a = n === 0 ? 0.06 : 0.15 + 0.85 * (n / max);
-      if (!isModern()) return `rgba(${rgb},${a})`;
       return n === 0 ? 'var(--tint-06)' : `color-mix(in srgb, var(--accent) ${(a * 100).toFixed(1)}%, transparent)`;
     };
     let rows = '';
@@ -729,11 +669,9 @@
       return _emptyCard('🎭', 'mask', 'Theme drift', 'Watch more. Theme trends appear after a few days.');
     }
     const W = 600, H = 110, PAD = 6;
-    // Modern: the theme's two colors first; green and amber come from the
-    // meaning tokens so they darken in Light (the sky blue reads on both).
-    const palette = isModern()
-      ? ['var(--accent)', 'var(--track-progress)', '#38bdf8', 'var(--success-soft)', 'var(--warning-text)']
-      : [_theme.a, _theme.b, '#38bdf8', '#4ade80', '#fbbf24'];
+    // The theme's two colors first; green and amber come from the meaning
+    // tokens so they darken in Light (the sky blue reads on both).
+    const palette = ['var(--accent)', 'var(--track-progress)', '#38bdf8', 'var(--success-soft)', 'var(--warning-text)'];
     const max = Math.max(1, ...drift.themes.flatMap(t => t.counts));
     const xs = (i) => drift.weeks.length === 1 ? W / 2 : PAD + (i / (drift.weeks.length - 1)) * (W - PAD * 2);
     const ys = (v) => H - PAD - (v / max) * (H - PAD * 2);
@@ -766,10 +704,8 @@
   }
 
   function _gaGradDef() {
-    // Modern: the theme's highlight and second color, like the score chart.
-    const stops = isModern()
-      ? '<stop offset="0" style="stop-color:var(--accent)"/><stop offset="1" style="stop-color:var(--track-progress)"/>'
-      : `<stop offset="0" stop-color="${_theme.a}"/><stop offset="1" stop-color="${_theme.b}"/>`;
+    // The theme's highlight and second color, like the score chart.
+    const stops = '<stop offset="0" style="stop-color:var(--accent)"/><stop offset="1" style="stop-color:var(--track-progress)"/>';
     return `<defs><linearGradient id="gaGrad" x1="0" y1="0" x2="1" y2="0">
       ${stops}
     </linearGradient></defs>`;
@@ -859,11 +795,6 @@
         <div><b>${n.itemsWithNotes.toLocaleString()}</b><span>${n.itemsWithNotes === 1 ? 'file' : 'files'} with notes</span></div>
         <div><b>${n.snippets.toLocaleString()}</b><span>saved snippets</span></div>
       </div></div>`;
-  }
-
-  function _hexRgb(hex) {
-    const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex || '');
-    return m ? `${parseInt(m[1], 16)},${parseInt(m[2], 16)},${parseInt(m[3], 16)}` : '168,85,247';
   }
 
   /* ── Share card: server SVG → canvas → PNG (download + clipboard) ───────── */

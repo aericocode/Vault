@@ -11,16 +11,19 @@
    - The ... button at the end of the tabs opens a menu with a tick per tab
      (a click shows or hides it, the menu stays open) and "Tab settings…",
      which opens the Tabs card in Settings.
-   - Right-click on a tab: "Hide this tab" and "Show or hide tabs…" (the
-     app's small menu, faces.js facesMenu).
+   - Right-click on a tab: "Move left", "Move right", "Hide this tab" and
+     "Show or hide tabs…" (the app's small menu, faces.js facesMenu).
+   - The order: tabOrder in settings.js (Library is always first). Before the
+     first paint as CSS order (root custom properties), then as the real
+     order of the buttons.
    Library can never be hidden. Hiding the tab you are on moves you to
    Library. Anything that still asks for a hidden tab (tabs.js switchTab and
    the buttons that open one) stays where it is and says how to show it
    (window.vaultTabBlocked).
 
    Globals: vaultTabHidden(id), vaultTabBlocked(id), vaultApplyHiddenTabs(ids)
-   (settings.js calls it on every change, from this tab, another tab or the
-   settings file).
+   and vaultApplyTabOrder(ids) (settings.js calls them on every change, from
+   this tab, another tab or the settings file), vaultTabMoveVisible.
    ========================================================================= */
 
 (function () {
@@ -31,14 +34,21 @@
   // checks they match). Only these ids ever reach <html>, each once.
   const HIDEABLE = ['collections', 'faces', 'editor', 'games', 'wall'];
   const clean = (v) => (Array.isArray(v) ? HIDEABLE.filter(id => v.includes(id)) : []);
+  /** All five in the user's order (settings.js tabOrderFull): known ids of
+      the stored list, each once, then the rest in the usual order. */
+  const orderOf = (v) => {
+    const picked = Array.isArray(v) ? [...new Set(v.filter(id => HIDEABLE.includes(id)))] : [];
+    return [...picked, ...HIDEABLE.filter(id => !picked.includes(id))];
+  };
 
   let hidden = [];
+  let order = HIDEABLE.slice();
 
   function readStored() {
     try {
       const raw = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
-      return raw && typeof raw === 'object' ? clean(raw.hiddenTabs) : [];
-    } catch { return []; }
+      return raw && typeof raw === 'object' ? raw : {};
+    } catch { return {}; }
   }
 
   function setRootAttr() {
@@ -46,11 +56,48 @@
     else root.removeAttribute('data-hidden-tabs');
   }
 
-  hidden = readStored();
+  /* Before the scripts below run, the header is drawn in the user's order by
+     CSS (css/tab-visibility.css: order: var(--tab-pos-<id>)), so it never
+     flashes the usual order. Once the page is parsed the buttons are moved
+     too (syncOrder), so Tab key and screen-reader order match what is seen. */
+  function setRootOrder() {
+    const usual = order.every((id, i) => id === HIDEABLE[i]);
+    order.forEach((id, i) => {
+      if (usual) root.style?.removeProperty?.(`--tab-pos-${id}`);
+      else root.style?.setProperty?.(`--tab-pos-${id}`, String(i + 1));
+    });
+  }
+
+  {
+    const stored = readStored();
+    hidden = clean(stored.hiddenTabs);
+    order = orderOf(stored.tabOrder);
+  }
   setRootAttr();
+  setRootOrder();
 
   const isHidden = (id) => id !== 'library' && hidden.includes(id);
   window.vaultTabHidden = isHidden;
+
+  /**
+   * Move left / Move right on a tab's right-click menu: it trades places with
+   * the nearest SHOWN tab on that side, so one click always moves it on
+   * screen. Hidden tabs keep their places, so Move left then Move right gives
+   * back exactly the order there was. Library stays first. Returns the new
+   * order, or null when there is no shown tab on that side.
+   */
+  function moveVisible(list, hiddenIds, id, dir) {
+    const at = list.indexOf(id);
+    if (at < 0) return null;
+    let j = at + dir;
+    while (j >= 0 && j < list.length && hiddenIds.includes(list[j])) j += dir;
+    if (j < 0 || j >= list.length) return null;
+    const out = list.slice();
+    out[at] = list[j];
+    out[j] = id;
+    return out;
+  }
+  window.vaultTabMoveVisible = moveVisible;
 
   /* ── Header pieces (once the page is parsed) ─────────────────────────── */
 
@@ -165,6 +212,16 @@
     if (!x && !y) { const r = tab.getBoundingClientRect(); x = r.left; y = r.bottom + 4; }
     const items = [];
     if (id !== 'library') {
+      const move = (dir) => {
+        const next = moveVisible(order, hidden, id, dir);
+        if (!next || typeof window.vaultSetTabOrder !== 'function') return;
+        const hadFocus = document.activeElement === tab || document.activeElement === document.body || !document.activeElement;
+        window.vaultSetTabOrder(next);
+        // Moving the button takes the focus off it: give it back.
+        if (hadFocus && document.activeElement !== tab) tab.focus({ preventScroll: true });
+      };
+      if (moveVisible(order, hidden, id, -1)) items.push({ label: 'Move left', run: () => move(-1) });
+      if (moveVisible(order, hidden, id, 1)) items.push({ label: 'Move right', run: () => move(1) });
       items.push({ label: 'Hide this tab', run: () => {
         window.vaultSetTabHidden?.(id, true);
         // The tab that had the focus is gone: the ... button takes it.
@@ -180,6 +237,18 @@
       const h = isHidden(btn.dataset.tab);
       if (btn.hidden !== h) btn.hidden = h;
     }
+  }
+
+  /** The buttons in the user's order: Library first, the ... button last.
+      Only buttons out of place are moved; nothing is redrawn or reopened. */
+  function syncOrder() {
+    if (!nav) return;
+    const want = order.map(id => nav.querySelector(`.app-tab[data-tab="${id}"]`)).filter(Boolean);
+    const now = tabButtons().filter(b => b.dataset.tab !== 'library');
+    if (want.length === now.length && want.every((b, i) => b === now[i])) return;
+    const focused = document.activeElement;
+    for (const btn of want) nav.insertBefore(btn, wrap && wrap.parentNode === nav ? wrap : null);
+    if (focused && want.includes(focused) && document.activeElement !== focused) focused.focus({ preventScroll: true });
   }
 
   function boot() {
@@ -225,7 +294,6 @@
       }
     });
     nav.addEventListener('contextmenu', onTabMenu);
-    window.addEventListener('vault:layout-style', () => closeMenu(false));
     // Only a change of width: on phones the address bar coming and going
     // fires resize with the height alone.
     let lastWidth = innerWidth;
@@ -236,7 +304,17 @@
     });
 
     syncButtons();
+    syncOrder();
   }
+
+  /** The stored order changed (here, in another tab, or in the settings file). */
+  window.vaultApplyTabOrder = (ids) => {
+    order = orderOf(ids);
+    setRootOrder();
+    syncOrder();
+    // The ... menu lists the tabs in header order.
+    if (menuOpen()) { const at = usable().indexOf(document.activeElement); menu.innerHTML = menuHtml(); if (at >= 0) usable()[at]?.focus(); }
+  };
 
   /** The stored choice changed (here, in another tab, or in the settings file). */
   window.vaultApplyHiddenTabs = (ids) => {

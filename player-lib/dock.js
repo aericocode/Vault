@@ -1,14 +1,12 @@
 /* =========================================================================
-   DOCK - the docked preview pane (Modern library look only).
+   DOCK - the docked preview pane.
 
-   In Classic a tile click plays the file and the details live in the modal
-   and the player's slide-over sidebar. In Modern the user can dock a preview
-   column on the right of the library: the grid shrinks to make room (nothing
+   The user can dock a preview column on the right of the library: the grid shrinks to make room (nothing
    is covered), a single click on a tile shows it here, a double click or
    Enter plays it, and the arrow keys walk the grid with the pane following.
 
-   While Stage is open the pane is also how a click previews a file, in
-   both looks (player-lib/stage-preview.js).
+   While Stage is open the pane is also how a click previews a file, even
+   with the pane switched off (player-lib/stage-preview.js).
 
    The pane is deliberately a PREVIEW, not a third copy of the full detail
    view: renderDetailBody's Subtitles / Music / Faces sections and inline
@@ -62,10 +60,9 @@ function dockGridTabVisible() {
 
 function dockShouldShow() {
   // While Stage is open a click previews here (stage-preview.js): the pane
-  // shows in either look, whatever the user's own setting.
+  // shows whatever the user's own setting.
   const forStage = typeof stagePreviewForcing === 'function' && stagePreviewForcing();
-  return (forStage || (typeof isModernLayout === 'function' && isModernLayout()
-    && typeof window.vaultDockOpen === 'function' && window.vaultDockOpen()))
+  return (forStage || (typeof window.vaultDockOpen === 'function' && window.vaultDockOpen()))
     && window.innerWidth >= DOCK_MIN_WINDOW
     && dockGridTabVisible();
 }
@@ -669,7 +666,6 @@ function dockInit() {
   if (main && typeof MutationObserver === 'function') {
     new MutationObserver(() => dockSync()).observe(main, { attributes: true, attributeFilter: ['style', 'class'] });
   }
-  window.addEventListener('vault:layout-style', () => dockSync());
   // The full id list arrived: a pick that only looked possibly-gone against
   // the first page can be decided now.
   window.addEventListener('vault:results-counted', () => { if (_dockShown) dockDropIfGone(); });

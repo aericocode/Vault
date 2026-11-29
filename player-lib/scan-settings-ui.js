@@ -69,14 +69,11 @@
   function modelNote() {
     if (!data) return 'Used for new files. Picked from the models LM Studio has on disk.';
     if (data.envModel) {
-      // Modern keeps the variable's name in the line's tooltip.
-      return typeof settingsIsModern === 'function' && settingsIsModern()
-        ? `Fixed to ${shortName(data.envModel)} when Vault was started, which outranks this choice.`
-        : `AI_MODEL is set to ${shortName(data.envModel)}, and it outranks this choice.`;
+      // The variable's name stays in the line's tooltip.
+      return `Fixed to ${shortName(data.envModel)} when Vault was started, which outranks this choice.`;
     }
     if (data.sessionModel) {
-      // The page is called AI servers in Modern.
-      const page = typeof settingsIsModern === 'function' && settingsIsModern() ? 'AI servers' : 'Backend';
+      const page = 'AI servers';
       return `Right now scans use ${shortName(data.sessionModel)}, picked in the AI scan view under the Activity button or the ${page} page. This choice applies again once that pick is set back to Auto (${page}, Model for scans) or Vault restarts.`;
     }
     return 'Used for new files. Picked from the models LM Studio has on disk.';
@@ -130,9 +127,7 @@ ${settingsRowHtml({
       })}
         <p class="th-status scan-set-status" id="scanSetStatus" role="status" aria-live="polite"></p>
       </div>`;
-    if (typeof settingsIsModern === 'function' && settingsIsModern()) return settingsCardHtml({ title: 'Scanning', body: group });
-    return `
-      <h3 class="settings-h">Scanning</h3>${group}`;
+    return settingsCardHtml({ title: 'Scanning', body: group });
   }
 
   function status(text, bad = false) {

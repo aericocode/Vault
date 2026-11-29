@@ -123,7 +123,7 @@ function makeDom() {
 }
 
 /** importer.js (with icons.js and activity.js) in a VM against a scripted server. */
-function load({ modern = false } = {}) {
+function load() {
   const dom = makeDom();
   const stack = new dom.El();
   const intervals = new Map();
@@ -159,7 +159,6 @@ function load({ modern = false } = {}) {
     },
   };
   ctx.window = ctx;
-  ctx.isModernLayout = () => modern;
   vm.createContext(ctx);
   vm.runInContext(read('icons.js'), ctx);
   vm.runInContext(read('activity.js'), ctx);
@@ -421,20 +420,17 @@ test('Cancel takes the section away; files still finishing do not bring it back'
   assert.strictEqual(t.$('act-sec-ai'), null);
 });
 
-test('Modern: no emoji in anything the panel or its section draws; Classic keeps them', async () => {
-  for (const modern of [true, false]) {
-    const t = load({ modern });
-    t.server.queue = { ...RUNNING, done: 2, failed: 1, active: [], pending: [], pendingCount: 0 };
-    t.server.failures = { failed: { total: 1, groups: [{ key: 'other', label: 'Other', explain: 'x', count: 1,
-      sample: [{ id: 1, filename: 'a.mp4', folder: 'D:\\', error: 'e' }] }] }, waiting: { count: 0, sample: [] } };
-    await t.fire('DOMContentLoaded');
-    t.act.openView('ai');
-    await t.tick();
-    const html = t.$('scanAiPane').innerHTML + t.$('scanGroups').innerHTML + t.$('scanHeadIco').innerHTML
-      + t.$('act-sec-ai').innerHTML + t.$('act-ai-ic').innerHTML + t.$('activityWrap').innerHTML;
-    if (modern) assert.ok(!EMOJI.test(modernText(html)), modernText(html).match(EMOJI)?.[0]);
-    else assert.ok(EMOJI.test(html), 'Classic keeps its emoji');
-  }
+test('no emoji in anything the panel or its section draws', async () => {
+  const t = load();
+  t.server.queue = { ...RUNNING, done: 2, failed: 1, active: [], pending: [], pendingCount: 0 };
+  t.server.failures = { failed: { total: 1, groups: [{ key: 'other', label: 'Other', explain: 'x', count: 1,
+    sample: [{ id: 1, filename: 'a.mp4', folder: 'D:\\', error: 'e' }] }] }, waiting: { count: 0, sample: [] } };
+  await t.fire('DOMContentLoaded');
+  t.act.openView('ai');
+  await t.tick();
+  const html = t.$('scanAiPane').innerHTML + t.$('scanGroups').innerHTML + t.$('scanHeadIco').innerHTML
+    + t.$('act-sec-ai').innerHTML + t.$('act-ai-ic').innerHTML + t.$('activityWrap').innerHTML;
+  assert.ok(!EMOJI.test(modernText(html)), modernText(html).match(EMOJI)?.[0]);
 });
 
 test('a tab that empties gives way: Waiting picked, then the run ends with failures', async () => {

@@ -172,13 +172,12 @@ test('leading emoji: stripped once, stars and plain text left alone', () => {
   assert.strictEqual(s(''), '');
 });
 
-test('toasts: Modern drops the leading emoji, Classic keeps it (utils.js holds the only showToast)', () => {
-  const m = load(['icons.js', 'utils.js'], { modern: true });
-  m.showToast('💾 Saved');
-  assert.strictEqual(m.__toast.textContent, 'Saved');
-  const c = load(['icons.js', 'utils.js'], { modern: false });
-  c.showToast('💾 Saved');
-  assert.strictEqual(c.__toast.textContent, '💾 Saved');
+test('toasts: the leading emoji is dropped, whatever the page says about a look (utils.js holds the only showToast)', () => {
+  for (const modern of [true, false]) {
+    const m = load(['icons.js', 'utils.js'], { modern });
+    m.showToast('💾 Saved');
+    assert.strictEqual(m.__toast.textContent, 'Saved', `isModernLayout() ${modern}`);
+  }
   // One definition: app.js used to carry a second copy that replaced this one.
   for (const f of fs.readdirSync(LIB).filter(n => n.endsWith('.js') && n !== 'utils.js')) {
     assert.ok(!/^function showToast\(/m.test(fs.readFileSync(path.join(LIB, f), 'utf8')), `${f} defines no showToast`);
@@ -257,18 +256,15 @@ test('faves first: aria-pressed follows the toggle, in both looks', () => {
 const MODERN_EMOJI = /[\p{Extended_Pictographic}▤▦＋⬅⬆⬇]/u;
 const visibleModern = (h) => modernText(h.replace(/<option[\s\S]*?<\/option>/g, '')).replace(/\s+/g, ' ').trim();
 
-test('Settings menu: every page name is plain words in Modern, Classic keeps its emoji', () => {
+test('Settings menu: every page name is plain words, and the Support link drops its emoji', () => {
   const src = fs.readFileSync(path.join(LIB, 'settings.js'), 'utf8').replace(/\r\n/g, '\n');
-  const block = src.match(/const SECTIONS = \[([\s\S]*?)\n {2}\];/)[1];
-  const labels = [...block.matchAll(/^\s*\{ id: '[a-z]+',\s*label: '([^']+)' \}/gm)].map(m => m[1]);
-  assert.ok(labels.length >= 9, `${labels.length} pages`);
-  for (const l of labels) {
-    const out = I.vaultEmojiLabel(l, { icon: false });
-    assert.ok(!MODERN_EMOJI.test(modernText(out)), `${l}: ${modernText(out)}`);
-    assert.strictEqual(classicText(out), l);
-  }
-  assert.match(src, /data-section="\$\{s\.id\}">\$\{navLabel\(s\.label\)\}<\/button>/);
+  const kit = fs.readFileSync(path.join(LIB, 'settings-kit.js'), 'utf8').replace(/\r\n/g, '\n');
+  const titles = [...kit.matchAll(/\{ id: '[a-z]+', title: '([^']+)', icon: '[a-z]+' \}/g)].map(m => m[1]);
+  assert.ok(titles.length >= 10, `${titles.length} pages`);
+  for (const t of titles) assert.ok(!MODERN_EMOJI.test(t), t);
+  assert.ok(!/const SECTIONS = \[/.test(src), 'the old flat emoji menu is gone');
   assert.match(src, /\$\{navLabel\('🌿 Support Vault'\)\}/);
+  assert.strictEqual(modernText(I.vaultEmojiLabel('🌿 Support Vault', { icon: false })).trim(), 'Support Vault');
 });
 
 function loadUi(files, modern, extra = {}) {

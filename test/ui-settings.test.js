@@ -279,12 +279,31 @@ test('server: the file is written whole (temporary file, then renamed), with not
   assert.strictEqual(fileNow().ui.cardMinWidth, 240);
 });
 
+test('server: a stored Classic look (removed in 3.12.1) never reaches a page, is refused, and goes on the next save', async () => {
+  resetFile({ ui: { layoutStyle: 'classic', cardSize: 'L' } });
+  assert.deepStrictEqual((await getApp()).json.ui, { cardSize: 'L' }, 'not handed to the page');
+  const c = await postUi({ layoutStyle: 'classic' });
+  assert.strictEqual(c.status, 400, 'an older page sending it is refused');
+  assert.deepStrictEqual(c.json.uiRejected, ['layoutStyle']);
+  assert.deepStrictEqual(fileNow().ui, { layoutStyle: 'classic', cardSize: 'L' }, 'a refused change writes nothing');
+  await postUi({ cardSize: 'S' });
+  assert.deepStrictEqual(fileNow().ui, { cardSize: 'S' }, 'scrubbed on the next save');
+  // 'modern' (what earlier builds could store) stays valid, so a build that
+  // still reads it lands on Modern; this build ignores it.
+  const m = await postUi({ layoutStyle: 'modern' });
+  assert.strictEqual(m.status, 200);
+  assert.deepStrictEqual(fileNow().ui, { cardSize: 'S', layoutStyle: 'modern' });
+});
+
 test('server and page agree on which settings are stored', () => {
   const src = read('player-lib/settings.js');
   const m = src.match(/const SYNC_KEYS = \[([\s\S]*?)\];/);
   assert.ok(m, 'SYNC_KEYS found');
   const page = [...m[1].matchAll(/'([A-Za-z]+)'/g)].map(x => x[1]);
-  assert.deepStrictEqual([...page].sort(), [...uiSettings.KEYS].sort());
+  // layoutStyle stays known to the server only, so a stored 'classic' (the
+  // look removed in 3.12.1) is refused and scrubbed; the page never sends it.
+  assert.ok(uiSettings.KEYS.includes('layoutStyle') && !page.includes('layoutStyle'));
+  assert.deepStrictEqual([...page].sort(), uiSettings.KEYS.filter(k => k !== 'layoutStyle').sort());
   for (const never of ['_lastMediaId', 'dockOpen', 'dockWidth', 'railOpen', 'collectionFiltersOpen', 'wall', 'libraryDeepOpen', '_unlockHoldMigrated']) {
     assert.ok(!page.includes(never), `${never} stays in the browser`);
   }
@@ -300,6 +319,7 @@ test('server and page agree on which settings are stored', () => {
  */
 function openTab(store, { offline = () => false, stripUi = false, postStatus = null, selActions = null } = {}) {
   const listeners = {};
+  const docListeners = [];
   const gets = [];
   const inflight = new Set();
   const timers = new Map();
@@ -307,6 +327,7 @@ function openTab(store, { offline = () => false, stripUi = false, postStatus = n
   const posts = [];
   const applied = [];
   const tabsApplied = [];
+  const orderApplied = [];
   const noop = () => {};
   const stubEl = () => ({
     addEventListener: noop, appendChild: noop, prepend: noop, insertAdjacentHTML: noop,
@@ -352,15 +373,19 @@ function openTab(store, { offline = () => false, stripUi = false, postStatus = n
     vaultThemeApply: (theme, modern) => applied.push({ theme, modern }),
     // player-lib/tab-visibility.js, which draws the hidden tabs.
     vaultApplyHiddenTabs: (ids) => tabsApplied.push(JSON.parse(JSON.stringify(ids))),
+    vaultApplyTabOrder: (ids) => orderApplied.push(JSON.parse(JSON.stringify(ids))),
   };
   ctx.document = {
-    readyState: 'complete', addEventListener: noop, body: stubEl(), documentElement: stubEl(),
+    readyState: 'complete', body: stubEl(), documentElement: stubEl(),
+    addEventListener: (type, fn, capture) => { docListeners.push({ type, fn, capture: !!capture }); },
+    removeEventListener: (type, fn, capture) => { const i = docListeners.findIndex(l => l.type === type && l.fn === fn && l.capture === !!capture); if (i >= 0) docListeners.splice(i, 1); },
     getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], createElement: stubEl,
     visibilityState: 'visible',
   };
   ctx.window = ctx;
   ctx.self = ctx;
   ctx.addEventListener = (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); };
+  ctx.removeEventListener = (type, fn) => { const l = listeners[type] || []; const i = l.indexOf(fn); if (i >= 0) l.splice(i, 1); };
   ctx.dispatchEvent = noop;
   if (selActions) ctx.SEL_ACTIONS = selActions.map(id => ({ id }));   // as selection.js declares it
   vm.createContext(ctx);
@@ -383,8 +408,9 @@ function openTab(store, { offline = () => false, stripUi = false, postStatus = n
     }
   }
   return {
-    ctx, store, posts, gets, applied, tabsApplied, settle,
+    ctx, store, posts, gets, applied, tabsApplied, orderApplied, settle,
     /** Fire a window event at this tab's listeners. */
+    listeners, docListeners,
     fire: (type, ev = {}) => { for (const fn of listeners[type] || []) fn({ type, ...ev }); },
     timerCount: () => timers.size,
     get: (k) => JSON.parse(JSON.stringify(ctx.vaultSetting(k))),
@@ -398,15 +424,17 @@ const browser = (blob) => ({ vault_settings: JSON.stringify(blob) });
 test('page: the first browser uploads its own choices (and only preferences) when the file has none', async () => {
   resetFile({ serverPort: 9123 });
   const tab = openTab(browser({
-    layoutStyle: 'modern', cardSize: 'L', theme: THEME_ROSE, privacyMode: true, popSort: { language: 'count' },
+    layoutStyle: 'classic', cardSize: 'L', theme: THEME_ROSE, privacyMode: true, popSort: { language: 'count' },
     resumePlayback: true,                       // the default: not pinned in the file
     _lastMediaId: 42, dockWidth: 500, dockOpen: true, wall: { source: 'c:7' }, libraryDeepOpen: true,
   }));
   await tab.settle();
   const f = fileNow();
   assert.strictEqual(f.serverPort, 9123);
-  // Non-default choices only: Modern is the default look, resumePlayback on is the default.
+  // Non-default choices only: resumePlayback on is the default, and the
+  // removed Classic look is never uploaded (the browser drops it).
   assert.deepStrictEqual(f.ui, { theme: THEME_ROSE, cardSize: 'L', privacyMode: true, popSort: { language: 'count' } });
+  assert.ok(!('layoutStyle' in tab.blob()), 'dropped from the browser copy');
   const text = fs.readFileSync(SETTINGS_FILE, 'utf8');
   for (const never of ['_lastMediaId', 'dockWidth', 'dockOpen', 'wall', 'libraryDeepOpen', 'c:7']) {
     assert.ok(!text.includes(never), `${never} is not in the file`);
@@ -414,6 +442,30 @@ test('page: the first browser uploads its own choices (and only preferences) whe
   assert.deepStrictEqual(tab.pending(), {}, 'nothing left waiting');
   assert.strictEqual(tab.store.vault_settings_backup, undefined, 'nothing was replaced, so no backup');
   assert.strictEqual(tab.get('cardSize'), 'L');
+});
+
+test('page: Classic saved in the browser and in the file lands on one look with nothing sent about it, ever', async () => {
+  resetFile({ ui: { layoutStyle: 'classic', cardSize: 'L' } });
+  const store = {
+    ...browser({ layoutStyle: 'classic', cardSize: 'L' }),
+    vault_settings_pending: JSON.stringify({ layoutStyle: 'classic' }),
+    vault_settings_rejected: JSON.stringify({ layoutStyle: '"classic"' }),
+  };
+  const tab = openTab(store);
+  await tab.settle();
+  assert.strictEqual(tab.ctx.isModernLayout(), true);
+  assert.strictEqual(tab.posts.length, 0, 'nothing to send: the file and the browser agree on the rest');
+  assert.ok(!('layoutStyle' in tab.blob()));
+  assert.strictEqual(store.vault_settings_pending, undefined, 'the old queued value is gone');
+  assert.strictEqual(store.vault_settings_rejected, undefined, 'and its refusal memory');
+  assert.deepStrictEqual(fileNow().ui, { layoutStyle: 'classic', cardSize: 'L' }, 'the file is not touched just for opening the page');
+  const again = openTab(store);
+  await again.settle();
+  assert.strictEqual(again.posts.length, 0, 'no loop on the next load');
+  // The next real change scrubs it from the file too.
+  again.ctx.vaultSetCardMinWidth(200);
+  await again.settle();
+  assert.deepStrictEqual(fileNow().ui, { cardSize: 'L', cardMinWidth: 200 });
 });
 
 test('page: a fresh browser uploads nothing, so it cannot pin the defaults over another browser', async () => {
@@ -997,6 +1049,7 @@ test('page: another tab of the same browser hiding a tab redraws this one; the f
 /** player-lib/tab-visibility.js in a vm: what it puts on <html> before the first paint. */
 function bootTabVisibility(blob, { toasts = [] } = {}) {
   const attrs = {};
+  const vars = {};
   const store = blob === undefined ? {} : { vault_settings: typeof blob === 'string' ? blob : JSON.stringify(blob) };
   const ctx = {
     console, JSON, Array, Set, Object, String,
@@ -1011,12 +1064,13 @@ function bootTabVisibility(blob, { toasts = [] } = {}) {
     documentElement: {
       setAttribute: (k, v) => { attrs[k] = String(v); },
       removeAttribute: (k) => { delete attrs[k]; },
+      style: { setProperty: (k, v) => { vars[k] = String(v); }, removeProperty: (k) => { delete vars[k]; } },
     },
   };
   ctx.window = ctx;
   vm.createContext(ctx);
   vm.runInContext(read('player-lib/tab-visibility.js'), ctx);
-  return { ctx, attrs };
+  return { ctx, attrs, vars };
 }
 
 test('tab visibility: the hidden tabs are on <html> before the first paint, and a request for one is refused out loud', () => {
@@ -1048,4 +1102,319 @@ test('tab visibility: the hidden tabs are on <html> before the first paint, and 
   assert.strictEqual(ctx.vaultTabHidden('games'), false);
   ctx.vaultApplyHiddenTabs([]);
   assert.strictEqual(attrs['data-hidden-tabs'], undefined);
+});
+
+/* ── Tab order (tabOrder) ─────────────────────────────────────────────── */
+
+test('server: tabOrder takes an order of hideable tab ids, any part of it, each once', async () => {
+  resetFile({ ui: {} });
+  assert.strictEqual((await postUi({ tabOrder: ['wall', 'games', 'editor', 'faces', 'collections'] })).status, 200);
+  assert.deepStrictEqual(fileNow().ui.tabOrder, ['wall', 'games', 'editor', 'faces', 'collections'], 'kept in the given order');
+  assert.strictEqual((await postUi({ tabOrder: ['games'] })).status, 200, 'a part of the list');
+  assert.deepStrictEqual(fileNow().ui.tabOrder, ['games']);
+  assert.strictEqual((await postUi({ tabOrder: [] })).status, 200, 'the usual order');
+  assert.deepStrictEqual(fileNow().ui.tabOrder, []);
+
+  for (const tabOrder of [
+    ['games', 'games'],                // a repeat
+    ['wall', 'games', 'wall'],
+    ['library'],                       // always first, never in the list
+    ['library', 'games'],
+    ['settings'],                      // not a tab
+    ['Games'],
+    ['games', 'C:/Media/secret'],
+    ['__proto__'],
+    'games',                           // wrong types
+    null,
+    { games: 0 },
+    [1],
+    [['games']],
+    true,
+    ['collections', 'faces', 'editor', 'games', 'wall', 'wall'],   // longer than the list
+  ]) {
+    const r = await postUi({ tabOrder, cardSize: 'M' });
+    assert.strictEqual(r.status, 200, JSON.stringify(tabOrder));
+    assert.deepStrictEqual(r.json.uiRejected, ['tabOrder'], JSON.stringify(tabOrder));
+  }
+  assert.deepStrictEqual(fileNow().ui.tabOrder, [], 'the stored order was never replaced');
+
+  // A hand-edited file with a bad order is cleaned on read.
+  resetFile({ ui: { tabOrder: ['wall', 'wall'], cardSize: 'L' } });
+  assert.deepStrictEqual((await getApp()).json.ui, { cardSize: 'L' });
+});
+
+test('server: every hideable tab has its first-paint order rule and its pill', () => {
+  const css = read('css/tab-visibility.css');
+  uiSettings.HIDEABLE_TABS.forEach((id, i) => {
+    assert.ok(css.includes(`.app-tab[data-tab="${id}"] { order: var(--tab-pos-${id}, ${i + 1}); }`), `${id} drawn in order before the first paint`);
+  });
+  const page = read('player-lib/settings.js');
+  for (const id of uiSettings.HIDEABLE_TABS) assert.ok(new RegExp(`\\b${id}: \\{ label: `).test(page), `${id} has a pill`);
+});
+
+test('page: the tab order loads cleaned, uploads once, a change sends only the order, and the usual order is never stored', async () => {
+  resetFile({ ui: {} });
+  const store = browser({ tabOrder: ['wall', 'library', 'bogus', 'wall', 'faces'] });
+  const tab = openTab(store);
+  await tab.settle();
+  const full = ['wall', 'faces', 'collections', 'editor', 'games'];
+  assert.deepStrictEqual(tab.get('tabOrder'), full, 'known ids once, the rest after in the usual order');
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(tab.ctx.vaultTabOrder())), full);
+  assert.deepStrictEqual(fileNow().ui.tabOrder, full, 'uploaded once');
+
+  const before = tab.posts.length;
+  tab.ctx.vaultSetTabOrder(['games']);
+  const now = ['games', 'collections', 'faces', 'editor', 'wall'];
+  assert.deepStrictEqual(tab.orderApplied[tab.orderApplied.length - 1], now, 'drawn at once');
+  tab.ctx.vaultSetTabOrder(['games', 'library', 'games']);
+  assert.deepStrictEqual(tab.get('tabOrder'), now, 'Library is never in the order; a repeat counts once');
+  await tab.settle();
+  assert.deepStrictEqual(fileNow().ui.tabOrder, now);
+  assert.ok(tab.posts.length > before);
+  for (const p of tab.posts.slice(before)) assert.deepStrictEqual(Object.keys(p.ui), ['tabOrder']);
+
+  // Back to the usual order: stored as [] (nothing to send next time).
+  tab.ctx.vaultSetTabOrder(['collections', 'faces', 'editor', 'games', 'wall']);
+  assert.deepStrictEqual(tab.get('tabOrder'), []);
+  await tab.settle();
+  assert.deepStrictEqual(fileNow().ui.tabOrder, []);
+
+  // A fresh install keeps the usual order and uploads nothing for it.
+  resetFile(undefined);
+  const fresh = openTab({});
+  await fresh.settle();
+  assert.deepStrictEqual(fresh.get('tabOrder'), []);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(fresh.ctx.vaultTabOrder())), ['collections', 'faces', 'editor', 'games', 'wall']);
+  assert.strictEqual(fresh.posts.length, 0);
+
+  // An older file with part of an order: the rest follows in the usual order.
+  resetFile({ ui: { tabOrder: ['editor'] } });
+  const older = openTab(browser({}));
+  await older.settle();
+  assert.deepStrictEqual(older.get('tabOrder'), ['editor', 'collections', 'faces', 'games', 'wall']);
+});
+
+test('page: another tab of the same browser reordering redraws this one', async () => {
+  resetFile({ ui: {} });
+  const store = browser({});
+  const a = openTab(store);
+  const b = openTab(store);
+  await a.settle();
+  await b.settle();
+  a.ctx.vaultSetTabOrder(['wall', 'collections']);
+  const drawn = b.orderApplied.length;
+  b.fire('storage', { key: 'vault_settings', newValue: store.vault_settings });
+  const want = ['wall', 'collections', 'faces', 'editor', 'games'];
+  assert.deepStrictEqual(b.get('tabOrder'), want);
+  assert.ok(b.orderApplied.length > drawn, 'b drew the change');
+  assert.deepStrictEqual(b.orderApplied[b.orderApplied.length - 1], want);
+  await a.settle();
+  assert.deepStrictEqual(fileNow().ui.tabOrder, want);
+});
+
+test('page: the Tabs card moves by one place, drops before or after a pill, and a small press is a click', () => {
+  const tab = openTab({});
+  const ops = tab.ctx.vaultTabOrderOps;
+  const order = ['collections', 'faces', 'editor', 'games', 'wall'];
+  const j = (v) => JSON.parse(JSON.stringify(v));
+  assert.deepStrictEqual(j(ops.moveBy(order, 'faces', -1)), ['faces', 'collections', 'editor', 'games', 'wall']);
+  assert.deepStrictEqual(j(ops.moveBy(order, 'collections', -1)), order, 'first after Library stays');
+  assert.deepStrictEqual(j(ops.moveBy(order, 'wall', 1)), order, 'last stays');
+  assert.deepStrictEqual(j(ops.moveBy(order, 'editor', 1)), ['collections', 'faces', 'games', 'editor', 'wall']);
+  assert.deepStrictEqual(j(ops.drop(order, 'wall', 'collections', false)), ['wall', 'collections', 'faces', 'editor', 'games']);
+  assert.deepStrictEqual(j(ops.drop(order, 'collections', 'games', true)), ['faces', 'editor', 'games', 'collections', 'wall']);
+  assert.deepStrictEqual(j(ops.drop(order, 'faces', 'faces', true)), order);
+  assert.strictEqual(ops.dragStarted(0, 0), false);
+  assert.strictEqual(ops.dragStarted(3, 4), false, 'a 5px wobble is still a click');
+  assert.strictEqual(ops.dragStarted(6, 0), true);
+  assert.strictEqual(ops.dragStarted(-4, -5), true);
+});
+
+test('tab order: drawn before the first paint, and Move left / right pass over hidden tabs', () => {
+  const usual = bootTabVisibility({});
+  assert.deepStrictEqual(usual.vars, {}, 'the usual order sets nothing');
+  const { vars } = bootTabVisibility({ tabOrder: ['wall', 'games'] });
+  assert.deepStrictEqual(vars, { '--tab-pos-wall': '1', '--tab-pos-games': '2', '--tab-pos-collections': '3', '--tab-pos-faces': '4', '--tab-pos-editor': '5' });
+  // Odd and huge hand-made lists: only the five ids, each once.
+  const odd = bootTabVisibility({ tabOrder: ['library', 'x;y', 'faces', 'faces', 7, ...Array(50000).fill('t')] });
+  assert.deepStrictEqual(Object.keys(odd.vars).sort(), ['--tab-pos-collections', '--tab-pos-editor', '--tab-pos-faces', '--tab-pos-games', '--tab-pos-wall']);
+  assert.strictEqual(odd.vars['--tab-pos-faces'], '1');
+  assert.deepStrictEqual(bootTabVisibility({ tabOrder: 'wall' }).vars, {});
+
+  const { ctx, vars: live } = bootTabVisibility({});
+  ctx.vaultApplyTabOrder(['editor']);
+  assert.strictEqual(live['--tab-pos-editor'], '1');
+  ctx.vaultApplyTabOrder([]);
+  assert.deepStrictEqual(live, {}, 'back to the usual order');
+
+  const mv = (list, hidden, id, dir) => { const r = ctx.vaultTabMoveVisible(list, hidden, id, dir); return r && JSON.parse(JSON.stringify(r)); };
+  const order = ['collections', 'faces', 'editor', 'games', 'wall'];
+  assert.deepStrictEqual(mv(order, [], 'editor', -1), ['collections', 'editor', 'faces', 'games', 'wall']);
+  assert.deepStrictEqual(mv(order, [], 'editor', 1), ['collections', 'faces', 'games', 'editor', 'wall']);
+  assert.strictEqual(mv(order, [], 'collections', -1), null, 'cannot pass Library');
+  assert.strictEqual(mv(order, [], 'wall', 1), null, 'already last');
+  // Faces and Editor hidden: Games and Collections trade places, the hidden two stay put.
+  assert.deepStrictEqual(mv(order, ['faces', 'editor'], 'games', -1), ['games', 'faces', 'editor', 'collections', 'wall']);
+  assert.deepStrictEqual(mv(order, ['faces', 'editor'], 'collections', 1), ['games', 'faces', 'editor', 'collections', 'wall']);
+  // Only hidden tabs to the left: no Move left.
+  assert.strictEqual(mv(order, ['collections', 'faces'], 'editor', -1), null);
+  assert.strictEqual(mv(order, ['wall'], 'games', 1), null);
+});
+
+test('tab order: Move left then Move right (and right then left) gives back the exact order, for every order and every set of hidden tabs', () => {
+  const { ctx } = bootTabVisibility({});
+  const ids = ['collections', 'faces', 'editor', 'games', 'wall'];
+  const perms = (a) => (a.length <= 1 ? [a] : a.flatMap((x, i) => perms([...a.slice(0, i), ...a.slice(i + 1)]).map(p => [x, ...p])));
+  const orders = perms(ids);
+  assert.strictEqual(orders.length, 120);
+  let checked = 0;
+  for (const order of orders) {
+    for (let mask = 0; mask < 32; mask++) {
+      const hidden = ids.filter((_, i) => mask & (1 << i));
+      for (const id of ids) {
+        if (hidden.includes(id)) continue;           // only shown tabs have the menu
+        for (const dir of [-1, 1]) {
+          const once = ctx.vaultTabMoveVisible(order, hidden, id, dir);
+          if (!once) continue;
+          assert.notDeepStrictEqual([...once], order, 'a move always changes the order');
+          // The shown tabs, in order, really changed (a visible effect).
+          const seen = (o) => [...o].filter(t => !hidden.includes(t)).join();
+          assert.notStrictEqual(seen(once), seen(order));
+          const back = ctx.vaultTabMoveVisible(once, hidden, id, -dir);
+          assert.ok(back, `${order} ${hidden} ${id} ${dir}: the reverse move exists`);
+          assert.deepStrictEqual([...back], order, `${order} hidden ${hidden}: ${id} ${dir} then back`);
+          checked++;
+        }
+      }
+    }
+  }
+  assert.ok(checked > 1000, `${checked} moves checked`);
+});
+
+test('page: a pill press ends with the press, whatever happens to the pointer', () => {
+  const tab = openTab({});
+  const G = tab.ctx.vaultTabOrderOps.gesture;
+  const run = (events) => {
+    let g = null; const acts = []; let swallow = false;
+    for (const ev of events) { const r = G(g, { pointerId: 1, ...ev }); g = r.g; acts.push(r.act); if (r.swallow) swallow = true; }
+    return { g, acts, swallow };
+  };
+  // A click: no move, no drag, nothing swallowed.
+  let r = run([{ type: 'down', x: 10, y: 10 }, { type: 'up', x: 10, y: 10 }]);
+  assert.deepStrictEqual(r.acts, ['none', 'none']);
+  assert.strictEqual(r.g, null);
+  assert.strictEqual(r.swallow, false);
+  // A wobble under the threshold is still a click.
+  r = run([{ type: 'down', x: 10, y: 10 }, { type: 'move', x: 13, y: 14, buttons: 1 }, { type: 'up', x: 13, y: 14 }]);
+  assert.deepStrictEqual(r.acts, ['none', 'none', 'none']);
+  assert.strictEqual(r.swallow, false);
+  // A drag released in the row: start, move, commit, and its click is swallowed.
+  r = run([{ type: 'down', x: 10, y: 10 }, { type: 'move', x: 30, y: 10, buttons: 1 }, { type: 'move', x: 60, y: 12, buttons: 1 }, { type: 'up', x: 60, y: 12 }]);
+  assert.deepStrictEqual(r.acts, ['none', 'start', 'move', 'commit']);
+  assert.strictEqual(r.g, null);
+  assert.strictEqual(r.swallow, true);
+  // Released far outside the row: put back.
+  r = run([{ type: 'down', x: 10, y: 10 }, { type: 'move', x: 30, y: 10, buttons: 1 }, { type: 'up', x: 30, y: 400, outside: true }]);
+  assert.deepStrictEqual(r.acts, ['none', 'start', 'cancel']);
+  // Pressed, then moved quickly out and released where the row never saw it:
+  // the next move arrives with no button held and ends the press.
+  r = run([{ type: 'down', x: 10, y: 10 }, { type: 'move', x: 200, y: 300, buttons: 0 }, { type: 'move', x: 20, y: 10, buttons: 0 }]);
+  assert.strictEqual(r.g, null, 'nothing left over');
+  assert.deepStrictEqual(r.acts, ['none', 'none', 'none'], 'no drag starts afterwards');
+  r = run([{ type: 'down', x: 10, y: 10 }, { type: 'move', x: 40, y: 10, buttons: 1 }, { type: 'move', x: 50, y: 10, buttons: 0 }, { type: 'move', x: 60, y: 10, buttons: 0 }]);
+  assert.deepStrictEqual(r.acts, ['none', 'start', 'cancel', 'none']);
+  // Cancel, lost capture, blur or Escape mid-drag: called off, its click swallowed, the later release ignored.
+  r = run([{ type: 'down', x: 10, y: 10 }, { type: 'move', x: 40, y: 10, buttons: 1 }, { type: 'end', pointerId: undefined }, { type: 'up', x: 40, y: 10 }]);
+  assert.deepStrictEqual(r.acts, ['none', 'start', 'cancel', 'none']);
+  assert.strictEqual(r.swallow, true);
+  // Another pointer's events do not touch this press.
+  r = run([{ type: 'down', x: 10, y: 10 }, { type: 'up', x: 10, y: 10, pointerId: 2 }, { type: 'end', pointerId: 2 }]);
+  assert.ok(r.g, 'still pressed');
+  // The 24px margin around the row.
+  const out = tab.ctx.vaultTabOrderOps.outside;
+  const rect = { left: 100, right: 500, top: 50, bottom: 90 };
+  assert.strictEqual(out(rect, 300, 70), false);
+  assert.strictEqual(out(rect, 80, 70), false, 'inside the margin');
+  assert.strictEqual(out(rect, 75, 70), true);
+  assert.strictEqual(out(rect, 300, 115), true);
+});
+
+test('page: a pill press called off before any drag (blur, cancel, Escape, the row going away) swallows its click', () => {
+  const tab = openTab({});
+  const G = tab.ctx.vaultTabOrderOps.gesture;
+  for (const end of [{ type: 'end' }, { type: 'end', pointerId: 1 }, { type: 'move', x: 10, y: 10, buttons: 0 }]) {
+    const a = G(null, { type: 'down', pointerId: 1, x: 10, y: 10 });
+    const b = G(a.g, { pointerId: 1, ...end });
+    assert.strictEqual(b.g, null, JSON.stringify(end));
+    assert.strictEqual(b.act, 'none');
+    assert.strictEqual(b.swallow, true, `${JSON.stringify(end)}: the later release must not toggle the pill`);
+  }
+  // A plain click still toggles.
+  const a = G(null, { type: 'down', pointerId: 1, x: 10, y: 10 });
+  assert.strictEqual(G(a.g, { type: 'up', pointerId: 1, x: 10, y: 10 }).swallow, false);
+});
+
+test('page: the page listeners of a pill press live exactly as long as the press, and a section redraw waits for a drag', () => {
+  const tab = openTab({});
+  const press = tab.ctx.vaultTabOrderOps.press;
+  const escKeys = () => tab.docListeners.filter(l => l.type === 'keydown' && l.capture).length;
+  const blurs = () => (tab.listeners.blur || []).length;
+  const baseKeys = escKeys(), baseBlurs = blurs();
+
+  // A plain press: Escape ends it and is let through (Settings closes).
+  let ended = 0;
+  press.begin(() => { ended++; press.done(); });
+  assert.strictEqual(escKeys(), baseKeys + 1);
+  assert.strictEqual(blurs(), baseBlurs + 1);
+  const key = tab.docListeners.filter(l => l.type === 'keydown' && l.capture).pop().fn;
+  let stopped = false;
+  key({ key: 'Escape', preventDefault: () => { stopped = true; }, stopPropagation: () => { stopped = true; } });
+  assert.strictEqual(ended, 1);
+  assert.strictEqual(stopped, false, 'Escape still reaches Settings');
+  assert.strictEqual(escKeys(), baseKeys, 'listener gone with the press');
+  assert.strictEqual(blurs(), baseBlurs);
+  key({ key: 'Escape', preventDefault: () => { stopped = true; }, stopPropagation: () => { stopped = true; } });
+  assert.strictEqual(ended, 1, 'a leftover listener does nothing');
+
+  // A drag: Escape calls it off and is kept from the page; blur ends it too.
+  press.begin(() => { ended++; press.done(); });
+  press.dragging();
+  const key2 = tab.docListeners.filter(l => l.type === 'keydown' && l.capture).pop().fn;
+  key2({ key: 'Escape', preventDefault: () => { stopped = true; }, stopPropagation: () => {} });
+  assert.strictEqual(ended, 2);
+  assert.strictEqual(stopped, true);
+  assert.strictEqual(escKeys(), baseKeys);
+  press.begin(() => { ended++; press.done(); });
+  tab.fire('blur');
+  assert.strictEqual(ended, 3);
+  assert.strictEqual(blurs(), baseBlurs);
+
+  // Another tab's change during a drag: the redraw waits, then runs once.
+  let redraws = 0;
+  press.begin(() => { ended++; press.done(); });
+  press.dragging();
+  press.redraw(() => redraws++);
+  press.redraw(() => redraws++);
+  assert.strictEqual(redraws, 0, 'not while dragging');
+  press.done();
+  assert.strictEqual(redraws, 1, 'once, when the drag ends');
+  press.redraw(() => redraws++);
+  assert.strictEqual(redraws, 2, 'no press: at once');
+
+  // The row going away ends the press and drops a held redraw (it is redrawn anyway).
+  press.begin(() => { ended++; press.done(); });
+  press.dragging();
+  press.redraw(() => redraws++);
+  press.abort();
+  assert.strictEqual(ended, 4);
+  assert.strictEqual(redraws, 2);
+  assert.strictEqual(escKeys(), baseKeys);
+  assert.strictEqual(blurs(), baseBlurs);
+  // A new press ends the old one first.
+  press.begin(() => { ended++; press.done(); });
+  press.begin(() => { ended++; press.done(); });
+  assert.strictEqual(ended, 5);
+  assert.strictEqual(escKeys(), baseKeys + 1);
+  press.abort();
+  assert.strictEqual(escKeys(), baseKeys);
 });

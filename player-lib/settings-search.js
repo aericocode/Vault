@@ -17,49 +17,16 @@
    vaultSettingsSearchReset (modal opened), and from there
    vaultSettingsSelect / vaultSettingsIsOpen.
 
-   The index names each setting's Classic page. Modern has its own pages
-   (player-lib/settings-kit.js SETTINGS_PAGES_MODERN): an entry's Modern
-   page is its mpage if it has one (the privacy rows moved to Privacy and
-   security), else its Classic page under its Modern name (Settings is
-   General, Backend is AI servers).
+   Each index line names the page its setting is on (player-lib/settings-kit.js
+   SETTINGS_PAGES_MODERN).
    ========================================================================= */
 
-/** The Settings pages, in menu order, with their names in plain words. */
-const SETTINGS_SEARCH_PAGES = [
-  { id: 'settings', title: 'Settings' },
-  { id: 'library', title: 'Library' },
-  { id: 'faces', title: 'Face search' },
-  { id: 'sharing', title: 'Private sharing' },
-  { id: 'shortcuts', title: 'Keyboard shortcuts' },
-  { id: 'stage', title: 'Stage' },
-  { id: 'guides', title: 'Guides' },
-  { id: 'models', title: 'Models' },
-  { id: 'seedpacks', title: 'Seed packs' },
-  { id: 'backend', title: 'Backend' },
-  { id: 'about', title: 'About' },
-];
-
-/** Classic page ids and the Modern page each one became (settings-kit.js has the same map). */
-const SETTINGS_SEARCH_MODERN_PAGE = { settings: 'general', backend: 'servers' };
-
-/** The pages for a look, in menu order: { id, title }. */
-function settingsSearchPages(look) {
-  if (look === 'modern' && typeof SETTINGS_PAGES_MODERN !== 'undefined') {
-    return SETTINGS_PAGES_MODERN.flatMap(g => g.pages.map(p => ({ id: p.id, title: p.title })));
-  }
-  return SETTINGS_SEARCH_PAGES;
-}
-
-/** The page an index entry is on in a look. */
-function settingsSearchPageOf(entry, look) {
-  if (look !== 'modern') return entry.page;
-  return entry.mpage || SETTINGS_SEARCH_MODERN_PAGE[entry.page] || entry.page;
-}
+/** The Settings pages, in menu order, with their names in plain words (settings-kit.js). */
+const SETTINGS_SEARCH_PAGES = SETTINGS_PAGES_MODERN.flatMap(g => g.pages.map(p => ({ id: p.id, title: p.title })));
 
 /**
- * Every setting on every page. id is the row's data-sfind value. page: its
- * Classic page; mpage: its Modern page when that is not just the Classic
- * page renamed. look: 'modern' or 'classic' for a row only one look shows.
+ * Every setting on every page. id is the row's data-sfind value; page is the
+ * page it is on.
  */
 /* The few index lines that read differently on Windows follow the server's
    OS, like the Settings rows (player-lib/platform-words.js). Without that
@@ -67,73 +34,60 @@ function settingsSearchPageOf(entry, look) {
 const settingsSearchOnWindows = () => typeof vaultServerPlatform !== 'function' || vaultServerPlatform() === 'win32';
 
 const SETTINGS_INDEX = [
-  // Settings
-  { page: 'settings', mpage: 'privacy', id: 'privacyMode', label: 'Privacy mode',
+  // General, Privacy and security
+  { page: 'privacy', id: 'privacyMode', label: 'Privacy mode',
     desc: 'Hide personal data on screen. Ctrl+Shift+H turns it on or off.',
     keywords: ['streaming', 'screen share', 'hide', 'blur', 'private'] },
-  { page: 'settings', mpage: 'privacy', id: 'privacyHide', label: 'Privacy mode: what to hide',
+  { page: 'privacy', id: 'privacyHide', label: 'Privacy mode: what to hide',
     desc: 'File paths, notes, note chips, saved searches, import folders, thumbnails, file names, My shares.',
     keywords: ['hide while on', 'blur thumbnails', 'streaming', 'screen share'] },
-  { page: 'settings', id: 'resumePlayback', label: 'Resume playback positions',
+  { page: 'general', id: 'resumePlayback', label: 'Resume playback positions',
     desc: 'Go back to where you left off when you open a video or audio file again.',
     keywords: ['continue', 'seek', 'left off', 'position', 'where i left off'] },
-  { page: 'settings', id: 'restoreSession', label: 'Restore last session on open',
+  { page: 'general', id: 'restoreSession', label: 'Restore last session on open',
     desc: 'When Vault starts, open the last file you played, paused.',
     keywords: ['reopen', 'last file', 'startup', 'launch', 'session'] },
-  { page: 'settings', id: 'libraryLayout', label: 'Library layout',
+  { page: 'general', id: 'libraryLayout', label: 'Library layout',
     desc: 'Pages fill the screen with whole rows. Continuous scrolls freely.',
     keywords: ['pages', 'continuous', 'scroll', 'infinite', 'pagination', 'browsing'] },
-  { page: 'settings', id: 'layoutStyle', label: 'Library look',
-    desc: 'Classic or Modern. Modern uses the full width and line icons.',
-    keywords: ['classic', 'modern', 'style', 'appearance', 'theme', 'icons', 'emoji'] },
-  { page: 'settings', mpage: 'general', id: 'theme', label: 'Theme', look: 'modern',
+  { page: 'general', id: 'theme', label: 'Theme',
     desc: 'Dark, Light or Match system, and the colors: six palettes or your own.',
     keywords: ['light mode', 'dark mode', 'brightness', 'colors', 'colours', 'palette', 'accent', 'highlight', 'custom', 'appearance'] },
-  { page: 'settings', id: 'cardSize', label: 'Card size', look: 'classic',
-    desc: 'Small, medium or large tiles. Modern sets this with the Size slider above the grid.',
-    keywords: ['tile size', 'thumbnail size', 'bigger', 'smaller', 'zoom'] },
-  // Modern sets the size with the slider above the grid, outside Settings:
+  // The card size is the slider above the grid, outside Settings:
   // outside names that element (db-viewer.html); going there closes Settings.
-  { page: 'settings', id: 'cardSizeRange', outside: 'cardSizeRange', label: 'Card size', look: 'modern',
+  { page: 'general', id: 'cardSizeRange', outside: 'cardSizeRange', label: 'Card size',
     desc: 'The Size slider above the library grid. Drag it for smaller or bigger tiles.',
     keywords: ['tile size', 'thumbnail size', 'bigger', 'smaller', 'zoom', 'slider'] },
-  { page: 'settings', id: 'gamifyHidden', label: 'Show or hide the Obsession Score',
+  { page: 'general', id: 'gamifyHidden', label: 'Show or hide the Obsession Score',
     desc: 'The score chip and its toasts. Scoring carries on in the background.',
     keywords: ['gamify', 'points', 'streak', 'level', 'achievements', 'flame'] },
-  { page: 'settings', id: 'hiddenTabs', label: 'Tabs',
-    desc: 'Show or hide the tabs at the top: Collections, Faces, Editor, Games and Wall. Library always shows.',
-    keywords: ['hide tab', 'show tab', 'header', 'games', 'wall', 'editor', 'faces', 'collections', 'menu'] },
-  { page: 'settings', id: 'aiScan', label: 'AI scan',
+  { page: 'general', id: 'hiddenTabs', label: 'Tabs',
+    desc: 'Show, hide or reorder the tabs at the top: Collections, Faces, Editor, Games and Wall. Library always shows, first.',
+    keywords: ['hide tab', 'show tab', 'tab order', 'reorder', 'move tab', 'header', 'games', 'wall', 'editor', 'faces', 'collections', 'menu'] },
+  { page: 'general', id: 'aiScan', label: 'AI scan',
     desc: 'Off, On or Auto. Off never scans files with AI and never asks. Auto waits while something is playing.',
     keywords: ['ai', 'scan', 'tagging', 'lm studio', 'off', 'auto', 'analyse', 'analyze', 'describe', 'model'] },
-  { page: 'settings', id: 'instanceName', label: 'Instance name',
+  { page: 'general', id: 'instanceName', label: 'Instance name',
     desc: 'The page title and the word at the top left.',
     keywords: ['rename', 'title', 'second vault', 'this copy'] },
-  { page: 'settings', id: 'port', label: 'Port',
+  { page: 'general', id: 'port', label: 'Port',
     desc: 'The port Vault runs on. Takes effect at the next launch.',
     keywords: ['address', 'url', 'localhost', 'network', '8765'] },
-  { page: 'settings', mpage: 'privacy', id: 'modelDownloads', label: 'AI model downloads',
+  { page: 'privacy', id: 'modelDownloads', label: 'AI model downloads',
     desc: 'Approve the one-time model downloads for subtitles, translation, speaker detection and face search.',
     keywords: ['download', 'consent', 'hugging face', 'whisper', 'offline', 'internet'] },
-  { page: 'settings', mpage: 'privacy', id: 'vaultSecurity', label: 'Vault security',
+  { page: 'privacy', id: 'vaultSecurity', label: 'Vault security',
     desc: 'The vault password and how the library locks itself.',
     keywords: ['password', 'encrypt', 'encryption', 'lock', 'padlock'] },
-  { page: 'settings', mpage: 'privacy', id: 'vaultPassword', label: 'Vault password',
+  { page: 'privacy', id: 'vaultPassword', label: 'Vault password',
     desc: 'Set a password to encrypt the library, or change it.',
     keywords: ['password', 'encrypt', 'encryption', 'lock', 'change password', 'set password'] },
-  { page: 'settings', mpage: 'privacy', id: 'autolockMinutes', label: 'Auto-lock after',
+  { page: 'privacy', id: 'autolockMinutes', label: 'Auto-lock after',
     desc: 'Lock the vault after this many minutes with no activity. 0 means never.',
     keywords: ['password', 'lock', 'timeout', 'idle', 'security', 'minutes'] },
-  // The Planned group is Classic's only.
-  { page: 'settings', id: 'p_confirmTrash', label: 'Confirm before trash (planned)', look: 'classic',
-    desc: 'Ask before moving a file to the trash. Not available yet.',
-    keywords: ['delete', 'confirm', 'ask'] },
-  { page: 'settings', id: 'p_defaultSort', label: 'Default sort and filter on open (planned)', look: 'classic',
-    desc: 'Start every session with a saved sort and filter. Not available yet.',
-    keywords: ['sort', 'filter', 'preset', 'startup'] },
 
   // Library
-  { page: 'library', id: 'dbFile', label: 'Library file', look: 'modern',
+  { page: 'library', id: 'dbFile', label: 'Library file',
     desc: 'Which database file this library uses, and where it is.',
     keywords: ['database', 'db', 'sqlite', 'path', 'location'] },
   // Watched folders (player-lib/watchers-ui.js)
@@ -376,20 +330,20 @@ const SETTINGS_INDEX = [
     desc: 'Import song references without the audio, then open them in the Editor.',
     keywords: ['songs', 'music id', 'import', 'fingerprints'] },
 
-  // Backend
-  { page: 'backend', id: 'backendInstances', label: 'Loaded models',
+  // AI servers
+  { page: 'servers', id: 'backendInstances', label: 'Loaded models',
     desc: 'What LM Studio has loaded right now, and which copies scans use.',
     keywords: ['lm studio', 'models', 'gpu', 'instances', 'loaded', 'backend', 'ai servers'] },
-  { page: 'backend', id: 'scanWorkers', label: 'Scans at once, per copy',
+  { page: 'servers', id: 'scanWorkers', label: 'Scans at once, per copy',
     desc: 'How many files each loaded model scans at once.',
     keywords: ['parallel', 'concurrency', 'speed', 'threads', 'scan', 'backend', 'workers', 'instances'] },
-  { page: 'backend', id: 'backendModel', label: 'Model for scans',
+  { page: 'servers', id: 'backendModel', label: 'Model for scans',
     desc: 'Auto uses whatever is loaded, or pick one model family.',
     keywords: ['vision model', 'family', 'choose model', 'scan', 'backend'] },
-  { page: 'backend', id: 'backendAiServer', label: 'AI server',
+  { page: 'servers', id: 'backendAiServer', label: 'AI server',
     desc: 'Where scans go: LM Studio, Ollama or vLLM on this PC.',
     keywords: ['lm studio', 'ollama', 'vllm', 'endpoint', 'url', 'address', 'backend', 'ai servers'] },
-  { page: 'backend', id: 'backendAdvanced', label: 'Advanced: AI servers',
+  { page: 'servers', id: 'backendAdvanced', label: 'Advanced: AI servers',
     desc: 'Add a second machine or another program, and test a server.',
     keywords: ['endpoint', 'network', 'remote', 'ollama', 'url', 'lm_studio_urls', 'backend'] },
 
@@ -458,14 +412,11 @@ function settingsSearchShortcutItem(row) {
 
 /**
  * The results for a query: groups in the order of their best match (menu
- * order breaks ties), each with its items best first. look: 'modern' or
- * 'classic' (rows only one look shows are left out of the other). The
- * shortcuts group lists its first few rows; more says how many it left out.
+ * order breaks ties), each with its items best first. The shortcuts group lists its first few rows; more says how many it left out.
  */
 function settingsSearch(query, opts = {}) {
   const words = settingsSearchWords(query);
   if (!words.length) return [];
-  const look = opts.look || 'classic';
   const limit = opts.shortcutLimit == null ? SETTINGS_SEARCH_SHORTCUT_LIMIT : opts.shortcutLimit;
   const byPage = new Map();
   const add = (item, m) => {
@@ -473,10 +424,8 @@ function settingsSearch(query, opts = {}) {
     byPage.get(item.page).push({ item, score: m.score, related: m.related });
   };
   for (const e of SETTINGS_INDEX) {
-    if (e.look && e.look !== look) continue;
     const m = settingsSearchScore(e, words);
-    // The result names the page it is on in this look.
-    if (m) add({ ...e, page: settingsSearchPageOf(e, look) }, m);
+    if (m) add(e, m);
   }
   let more = 0;
   if (typeof SHORTCUTS !== 'undefined' && typeof shortcutsFilter === 'function') {
@@ -489,7 +438,7 @@ function settingsSearch(query, opts = {}) {
     });
     more = Math.max(0, rows.length - limit);
   }
-  const pages = settingsSearchPages(look);
+  const pages = SETTINGS_SEARCH_PAGES;
   const order = pages.map(p => p.id);
   return [...byPage.entries()]
     .map(([page, items]) => {
@@ -532,7 +481,7 @@ function settingsSearchMark(text, words) {
 }
 
 /** Where a result goes: "page|anchor" in Settings, or "@id" for a control
-    outside it (the Modern Size slider). */
+    outside it (the library Size slider). */
 function settingsSearchTarget(item) {
   return item.outside ? `@${item.outside}` : `${item.page}|${item.id}`;
 }
@@ -581,7 +530,6 @@ function settingsSearchFocusTarget(el) {
   const $input = () => document.getElementById('settingsSearch');
   const $results = () => document.getElementById('settingsResults');
   const $body = () => document.getElementById('settingsBody');
-  const look = () => (typeof window.isModernLayout === 'function' && window.isModernLayout() ? 'modern' : 'classic');
   let active = 0;
   let goSeq = 0;      // a newer jump (or a new search) cancels a pending one
 
@@ -615,7 +563,7 @@ function settingsSearchFocusTarget(el) {
     goSeq++;
     const q = input.value;
     if (!q.trim()) { show(false); return; }
-    r.innerHTML = settingsSearchResultsHtml(settingsSearch(q, { look: look() }), q);
+    r.innerHTML = settingsSearchResultsHtml(settingsSearch(q), q);
     r.scrollTop = 0;
     show(true);
     active = 0;
@@ -633,7 +581,7 @@ function settingsSearchFocusTarget(el) {
   const visible = (el) => !!el && el.getClientRects().length > 0;
 
   /** The row to show for an anchor that is hidden right now (its group is
-      folded away, or only one look shows it): the nearest one above it. */
+      folded away): the nearest one above it. */
   function fallbackFor(el, body) {
     const all = [...body.querySelectorAll('[data-sfind]')];
     const i = el ? all.indexOf(el) : -1;
@@ -682,7 +630,7 @@ function settingsSearchFocusTarget(el) {
     }
   }
 
-  /** A control outside Settings (the Modern Size slider): close Settings,
+  /** A control outside Settings (the library Size slider): close Settings,
       show the Library, and flash and focus it there. */
   function goOutside(id) {
     clear();

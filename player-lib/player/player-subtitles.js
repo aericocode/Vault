@@ -55,36 +55,23 @@ const SUB_MODERN_TITLES = {
   auto: 'Subtitles: auto. Click to turn them off',
 };
 
+/** The dock's CC button (player-modern.js); the make / fix chips stay hidden
+ *  and the gear menu offers them. Classic's CC bar button was removed in 3.12.1. */
 function renderSubtitleButton() {
-  if (typeof mpBuildingDock === 'function' && mpBuildingDock()) {
-    return `<span class="subtitle-ctl mp-subctl" id="subtitleCtl">
+  return `<span class="subtitle-ctl mp-subctl" id="subtitleCtl">
       <button type="button" onclick="cycleSubtitleMode()" id="subtitleBtn" class="mp-ic mp-cc${subtitleMode !== 'off' ? ' on' : ''}"
         data-mode="${subtitleMode}" title="${SUB_MODERN_TITLES[subtitleMode]}" aria-label="Subtitles">${mpIcon('cc')}</button>
       <button type="button" onclick="subtitlesGenerate()" id="subtitleGenBtn" class="subtitle-gen-btn" style="display:none" tabindex="-1">＋</button>
       <button type="button" onclick="subtitlesFixHere()" id="subtitleFixBtn" class="subtitle-gen-btn" style="display:none" tabindex="-1">⟳ Fix</button>
     </span>`;
-  }
-  return `<span class="subtitle-ctl" id="subtitleCtl">
-    <button onclick="cycleSubtitleMode()" id="subtitleBtn" class="subtitle-btn sub-mode-${subtitleMode}"
-      title="Subtitles: Off → On → Auto (English only for foreign audio)">CC${subtitleMode === 'auto' ? '<sup>AUTO</sup>' : ''}</button>
-    <button onclick="subtitlesGenerate()" id="subtitleGenBtn" class="subtitle-gen-btn" style="display:none"
-      title="No subtitles yet. Generate them now (Whisper, runs in the background)">＋</button>
-    <button onclick="subtitlesFixHere()" id="subtitleFixBtn" class="subtitle-gen-btn" style="display:none"
-      title="Re-scan the subtitles around the current spot (±1 min), for gaps or wrong lines">⟳ Fix</button>
-  </span>`;
 }
 
 function _syncSubtitleBtn() {
   const btn = document.getElementById('subtitleBtn');
   if (!btn) return;
-  if (btn.classList.contains('mp-ic')) {
-    btn.classList.toggle('on', subtitleMode !== 'off');
-    btn.dataset.mode = subtitleMode;
-    btn.title = SUB_MODERN_TITLES[subtitleMode];
-    return;
-  }
-  btn.className = `subtitle-btn sub-mode-${subtitleMode}`;
-  btn.innerHTML = `CC${subtitleMode === 'auto' ? '<sup>AUTO</sup>' : ''}`;
+  btn.classList.toggle('on', subtitleMode !== 'off');
+  btn.dataset.mode = subtitleMode;
+  btn.title = SUB_MODERN_TITLES[subtitleMode];
 }
 
 function cycleSubtitleMode() {
@@ -101,7 +88,7 @@ function setSubtitleMode(mode) {
   // userInitiated → auto-generate when this video has no subs yet (turning CC
   // on is the "make subtitles" gesture; no separate + click needed)
   if (media) applySubtitlesFor(media, { userInitiated: true });
-  // The Modern dock's CC button shows the mode; Classic keeps its toast
+  // The dock's CC button shows the mode; without the dock, a toast says it
   if (!(typeof mpQuietToast === 'function' && mpQuietToast())) showToast(`CC: ${subtitleMode === 'off' ? 'Off' : subtitleMode === 'on' ? 'On' : 'Auto (non-English only)'}`);
 }
 
@@ -613,7 +600,7 @@ function subtitlesSidebarHtml(mediaId, info) {
       <div class="subs-track">
         <span class="subs-track-label">${escapeHtml(subLangName(t.lang))} <span class="subs-track-kind">${kindLabel}</span></span>
         <span class="subs-track-btns">
-          <button class="subs-btn" title="Transcript. Click a line to jump there, ${typeof vaultIsModern === 'function' && vaultIsModern() ? 'the pin' : '📌'} to save it as a note snippet" onclick="subtitlesToggleTranscript(${mediaId}, '${escapeHtml(t.lang)}')">${subsGlyph('≡', 'table')}</button>
+          <button class="subs-btn" title="Transcript. Click a line to jump there, the pin to save it as a note snippet" onclick="subtitlesToggleTranscript(${mediaId}, '${escapeHtml(t.lang)}')">${subsGlyph('≡', 'table')}</button>
           <button class="subs-btn" title="Edit the subtitle lines" onclick="subtitlesOpenEditor(${mediaId}, '${escapeHtml(t.lang)}')">${subsGlyph('✎ ', 'edit')}Edit</button>
           <a class="subs-btn" title="Download as SRT" href="/api/media/${mediaId}/subtitles?lang=${encodeURIComponent(t.lang)}&format=srt">${subsGlyph('⤓ ', 'download')}SRT</a>
           <button class="subs-btn subs-btn-danger" title="Delete this track" onclick="subtitlesDeleteTrack(${mediaId}, '${escapeHtml(t.lang)}')">${subsGlyph('✕', 'close')}</button>

@@ -2,8 +2,8 @@
  * Settings copy from the 3.9 UI audit (player-lib/settings.js), run in a VM
  * with a stub server: the vault password row (L8) says "vault password" and
  * offers Set / Change, the model download rows (M5) use plain names with the
- * size after a middle dot instead of codenames, and the Modern model table
- * (M6) keeps the Whisper codename out of its columns.
+ * size after a middle dot instead of codenames, and the model table (M6)
+ * keeps the Whisper codename out of its columns.
  */
 
 require('./helpers/no-real-lm');   // never the user's own LM Studio
@@ -26,7 +26,7 @@ function stubEl() {
   };
 }
 
-/** settings.js in one look, with the server answering from `routes` (url prefix -> JSON). */
+/** settings.js (look: a stored layoutStyle, as older profiles have), with the server answering from `routes` (url prefix -> JSON). */
 async function loadSettings(look, routes = {}) {
   const store = { vault_settings: JSON.stringify({ layoutStyle: look }) };
   const ctx = {
@@ -63,10 +63,11 @@ async function loadSettings(look, routes = {}) {
 
 const text = (html) => html.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 
-test('L8: no password yet, both looks offer "Set a password" and say "vault password"', async () => {
+test('L8: no password yet, the row offers "Set a password" and says "vault password"', async () => {
+  // 'classic': a profile that saved the removed look gets the same page.
   for (const look of ['modern', 'classic']) {
     const s = await loadSettings(look, { '/api/settings/app': { encrypted: false, autolockMinutes: 30 } });
-    const html = s.vaultSettingsPageHtml(look === 'modern' ? 'privacy' : 'settings');
+    const html = s.vaultSettingsPageHtml('privacy');
     assert.match(html, /<div id="settingsPassRow">/, look);
     assert.match(html, /data-sfind="vaultPassword"/, look);
     assert.match(html, /data-vault-pass="set"[^>]*>Set a password<\/button>/, look);
@@ -102,7 +103,7 @@ test('M5: model download rows use plain names and the size after a middle dot', 
   assert.match(s.vaultSettingsPageHtml('privacy'), /data-setting="modelConsent:whisper:large-v3-turbo"/);
 });
 
-test('M6: the Modern model table says Version and Subtitles; the codename only in Advanced', async () => {
+test('M6: the model table says Version and Subtitles; the codename only in Advanced', async () => {
   const s = await loadSettings('modern');
   const html = s.vaultSettingsPageHtml('models');
   const table = html.slice(html.indexOf('models-tiers'), html.indexOf('settings-fold'));
@@ -110,7 +111,6 @@ test('M6: the Modern model table says Version and Subtitles; the codename only i
   assert.match(table, /Q4_K_M/);
   assert.doesNotMatch(table, /large-v3-turbo|Quant|instance|worker/);
   assert.match(html.slice(html.indexOf('settings-fold')), /large-v3-turbo/);
-  // Classic keeps its own table.
-  const c = (await loadSettings('classic')).vaultSettingsPageHtml('models');
-  assert.match(c, /<span>Quant<\/span>/);
+  // A profile that saved the removed Classic look gets the same table.
+  assert.strictEqual((await loadSettings('classic')).vaultSettingsPageHtml('models'), html);
 });

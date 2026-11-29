@@ -235,13 +235,13 @@ test('queue: with mpv (not Basic) nothing is passed over', async () => {
 
 /* ── The remote in Basic (stage-control.js in a VM with a fake page) ─────── */
 
-function page({ classic = false } = {}) {
+function page() {
   const listeners = {};
   const toasts = [];
   const cmds = [];
   const navs = [];
   let observer = null;
-  const classes = new Set(classic ? [] : ['layout-modern']);
+  const classes = new Set(['layout-modern']);
   const changed = (before) => { if ([...classes].join() !== before && observer) observer(); };
   const body = {
     classList: {
@@ -300,22 +300,20 @@ function page({ classic = false } = {}) {
 
 const isOpen = (p) => [p.SC._state().basic, p.SC._state().open];
 
-for (const classic of [false, true]) {
-  test(`Basic in the ${classic ? 'Classic' : 'Modern'} look stays open: the page's own class changes and privacy are not a server session (1)`, async () => {
-    const p = page({ classic });
-    await p.wait(10);
-    await p.SC.openStage();
-    await p.wait(50);
-    assert.deepStrictEqual(isOpen(p), [true, true]);
-    assert.ok(p.doc.pictureInPictureElement, 'in picture-in-picture');
-    p.body.classList.add('pm-names');          // privacy mode hides file names
-    await p.wait(50);
-    assert.deepStrictEqual(p.cmds, [], 'no server command in Basic');
-    assert.deepStrictEqual(isOpen(p), [true, true]);
-    await p.SC.closeStage();
-    assert.deepStrictEqual(isOpen(p), [false, false]);
-  });
-}
+test("Basic stays open: the page's own class changes and privacy are not a server session (1)", async () => {
+  const p = page();
+  await p.wait(10);
+  await p.SC.openStage();
+  await p.wait(50);
+  assert.deepStrictEqual(isOpen(p), [true, true]);
+  assert.ok(p.doc.pictureInPictureElement, 'in picture-in-picture');
+  p.body.classList.add('pm-names');          // privacy mode hides file names
+  await p.wait(50);
+  assert.deepStrictEqual(p.cmds, [], 'no server command in Basic');
+  assert.deepStrictEqual(isOpen(p), [true, true]);
+  await p.SC.closeStage();
+  assert.deepStrictEqual(isOpen(p), [false, false]);
+});
 
 test('Basic: the window going without the user leaves Stage open, says so, and offers it back; the mini player closing closes Stage (2)', async () => {
   const p = page();

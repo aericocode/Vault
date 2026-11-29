@@ -1,7 +1,7 @@
 /* =========================================================================
    SETTINGS › STAGE - the window shared in Discord (PLAYLISTS_SPEC 5).
 
-   One page, both looks (player-lib/settings.js draws it: RENDERERS.stage,
+   One page (player-lib/settings.js draws it: RENDERERS.stage,
    wired by stageSettingsWire). The values live on the server
    (GET / POST /api/stage/settings, lib/stage/settings.js), because the
    server runs Stage (mpv) and acts on them; an open Stage takes a change at
@@ -11,14 +11,13 @@
    the server to open the native file picker (POST /api/stage/mpv/choose):
    the page never sends a path, and the server checks what was picked.
 
-   Four tabs (Window, On screen, Sound, Flow order) over the rows, in both
-   looks; Lanes and stream tags stay below them. On screen opens with "On
+   Four tabs (Window, On screen, Sound, Flow order) over the rows; Lanes
+   and stream tags stay below them. On screen opens with "On
    the Stage picture": pills for what mpv Stage draws (Name, Time, Line,
    Countdown, Nothing) and when; Set up beside Countdown opens the countdown's
    three rows in place. The player's and the Wall's own two rows follow.
 
-   Modern: a card of rows (settings-kit.js). Classic: its own heading and the
-   same rows, the seconds inside the sentence ("for 3 s").
+   A card of rows (settings-kit.js).
    ========================================================================= */
 
 const STAGE_SETTINGS_DEFAULTS = {
@@ -164,7 +163,7 @@ function _stPicHint(st) {
 }
 
 /** The two pill rows, with the countdown rows (Set up) between them. */
-function _stagePictureRows(s, modern) {
+function _stagePictureRows(s) {
   const st = _stPicState(s);
   const press = (on) => `aria-pressed="${on ? 'true' : 'false'}"`;
   const item = (i) => `<button type="button" class="stage-pic-chip" data-stage-pic="${i.id}" ${press(st.items[i.id])}>${i.label}</button>`;
@@ -189,7 +188,7 @@ function _stagePictureRows(s, modern) {
   return settingsRowHtml({ cls: 'stage-pic-row', sfind: 'stagePicture', title: 'On the Stage picture', extra: chips })
     + `<div class="stage-cd-more" id="stageCdMore" data-stage-cd-more${open ? '' : ' hidden'}>`
     + `<p class="settings-note stage-cd-nothing" data-stage-cd-nothing${s.pictureNothing === true ? '' : ' hidden'}>${_stEsc(STAGE_CD_NOTHING)}</p>`
-    + `${_stageCountdownRows(s, modern)}</div>`
+    + `${_stageCountdownRows(s)}</div>`
     + settingsRowHtml({
       cls: 'stage-pic-row', sfind: 'stagePictureWhen', title: 'When',
       extra: `${when}<span class="settings-toggle-desc stage-pic-hint" data-stage-pic-hint>${_stEsc(_stPicHint(st))}</span>`,
@@ -392,8 +391,8 @@ function _stTip(full) {
   return full ? ` title="${_stEsc(full)}"` : '';
 }
 
-/** The countdown rows (both looks): warnings, the clock, where it shows. */
-function _stageCountdownRows(s, modern) {
+/** The countdown rows: warnings, the clock, where it shows. */
+function _stageCountdownRows(s) {
   const warnField = `<span class="settings-num-wrap stage-warn-wrap">
           <input class="settings-text stage-warn-text" type="text" inputmode="numeric" maxlength="60" spellcheck="false" autocomplete="off"
             data-stage-warn placeholder="30, 15, 10" value="${_stEsc(_stWarnText(s.warnMinutes))}" aria-label="Minutes before the end, for example 30, 15, 10">
@@ -407,25 +406,14 @@ function _stageCountdownRows(s, modern) {
   const lookFull = 'Where the countdown and warnings show on Stage. Only times show, never a name. mpv Stage only: Basic shows the time left on the Stage bar only.';
   const lookDesc = 'Only times show, never a name. mpv Stage only: Basic shows the time left on its bar.';
   const where = `<span class="stage-set-pair">${_stSel('countdownCorner', STAGE_CORNER_OPTIONS, s.countdownCorner, 'Countdown corner')}${_stSel('countdownSize', STAGE_COUNTDOWN_SIZE_OPTIONS, s.countdownSize, 'Countdown size')}</span>`;
-  if (modern) {
-    return settingsRowHtml({
-      sfind: 'stageWarnings', title: 'Warnings before the end', desc: warnDesc, extra: warnErr, attrs: _stTip(warnFull),
-      control: `<span class="stage-set-pair">${warnField}<label class="stage-set-sw" title="Show warnings">${_stSwitch('warnOn', s.warnOn)}</label></span>`,
-    })
-      + settingsRowHtml({
-        sfind: 'stageCountdown', title: 'Countdown to the end', desc: clockDesc, attrs: _stTip(clockFull),
-        control: `<span class="stage-set-pair">${_stNum('countdownMinutes', s.countdownMinutes, 1, 60, 'Minutes before the end the countdown starts', 'min')}
-        <label class="stage-set-sw" title="Show the countdown">${_stSwitch('countdownOn', s.countdownOn)}</label></span>`,
-      })
-      + settingsRowHtml({ sfind: 'stageCountdownLook', title: 'Countdown corner and size', desc: lookDesc, attrs: _stTip(lookFull), control: where });
-  }
   return settingsRowHtml({
-    sfind: 'stageWarnings', title: `Warnings before the end, at ${warnField}`, desc: warnDesc, extra: warnErr, attrs: _stTip(warnFull),
-    control: `<label class="stage-set-sw">${_stSwitch('warnOn', s.warnOn)}</label>`,
+    sfind: 'stageWarnings', title: 'Warnings before the end', desc: warnDesc, extra: warnErr, attrs: _stTip(warnFull),
+    control: `<span class="stage-set-pair">${warnField}<label class="stage-set-sw" title="Show warnings">${_stSwitch('warnOn', s.warnOn)}</label></span>`,
   })
     + settingsRowHtml({
-      sfind: 'stageCountdown', title: `Countdown to the end, for the last ${_stNum('countdownMinutes', s.countdownMinutes, 1, 60, 'Minutes before the end the countdown starts', 'min')}`,
-      desc: clockDesc, attrs: _stTip(clockFull), control: `<label class="stage-set-sw">${_stSwitch('countdownOn', s.countdownOn)}</label>`,
+      sfind: 'stageCountdown', title: 'Countdown to the end', desc: clockDesc, attrs: _stTip(clockFull),
+      control: `<span class="stage-set-pair">${_stNum('countdownMinutes', s.countdownMinutes, 1, 60, 'Minutes before the end the countdown starts', 'min')}
+        <label class="stage-set-sw" title="Show the countdown">${_stSwitch('countdownOn', s.countdownOn)}</label></span>`,
     })
     + settingsRowHtml({ sfind: 'stageCountdownLook', title: 'Countdown corner and size', desc: lookDesc, attrs: _stTip(lookFull), control: where });
 }
@@ -492,10 +480,9 @@ function _stageTabSelect(root, id, focus) {
   try { localStorage.setItem(STAGE_TAB_KEY, id); } catch {}
 }
 
-/** The Stage page, in the look that is on. */
+/** The Stage page. */
 function stageSettingsHtml() {
   const s = _stageSettings;
-  const modern = typeof settingsIsModern === 'function' && settingsIsModern();
   const tab = _stageTabNow();
   const sizeSel = `<select class="settings-sel" data-stage-sel="openSize" aria-label="Size when Stage opens">
           ${STAGE_SIZE_OPTIONS.map(o => `<option value="${o.value}"${s.openSize === o.value ? ' selected' : ''}>${_stEsc(o.label)}</option>`).join('')}
@@ -526,7 +513,7 @@ function stageSettingsHtml() {
           data-stage-text="windowName" placeholder="Vault Stage" value="${_stEsc(s.windowName)}" aria-label="Window name">`;
 
   // Lanes and stream tags (player-lib/stream-tags-settings.js), after the Stage rows, on every tab.
-  const lanes = typeof streamLanesSettingsHtml === 'function' ? streamLanesSettingsHtml(modern) : '';
+  const lanes = typeof streamLanesSettingsHtml === 'function' ? streamLanesSettingsHtml() : '';
 
   // The set log (player-lib/stage-setlog.js): old sets, Stage open or not.
   const setLogRow = settingsRowHtml({
@@ -546,66 +533,35 @@ function stageSettingsHtml() {
 
   const panels = (rows) => STAGE_TABS.map(t => _stageTabPanelHtml(t.id, tab, rows[t.id])).join('');
 
-  if (modern) {
-    const rows = {
-      window: playerRow
-        + settingsRowHtml({ sfind: 'stageOpenSize', title: 'Size when Stage opens', desc: (typeof vaultServerPlatform === 'function' && vaultServerPlatform() === 'linux')
-          ? 'Free size opens at the size you last left it at. Where it opens is up to the desktop.'
-          : sizeFull, control: sizeSel })
-        + settingsRowHtml({ sfind: 'stageWindowName', title: 'Window name', desc: 'What Discord lists, and may show on the stream.', control: nameField })
-        + settingsRowHtml({ tag: 'label', sfind: 'stageHwDecoding', title: 'Hardware decoding', desc: hwDesc, attrs: _stTip(hwFull), control: _stSwitch('hwDecoding', s.hwDecoding) })
-        + xwRow
-        + setLogRow
-        + settingsRowHtml({ tag: 'label', sfind: 'stageTips', title: 'Tips when Stage opens', desc: 'How to share it in Discord.', control: _stSwitch('tips', s.tips) }),
-      screen: _stagePictureRows(s, true)
-        + settingsRowHtml({ sfind: 'stageImageSeconds', title: 'Show pictures for', desc: 'GIFs play at least one full loop.', control: _stNum('imageSeconds', s.imageSeconds, 1, 600, 'Seconds a picture shows') })
-        + settingsRowHtml({ sfind: 'stageCursor', title: 'Hide the cursor', desc: 'After it stops moving over Stage.', control: _stNum('cursorSeconds', s.cursorSeconds, 1, 60, 'Seconds before the cursor hides') })
-        + playerHead
-        + settingsRowHtml({
-          sfind: 'stageShowName', title: 'Show the name as a file opens', desc: nameDesc, attrs: _stTip(STAGE_NAME_DESC),
-          control: `<span class="stage-set-pair">${_stNum('nameSeconds', s.nameSeconds, 1, 30, 'Seconds the name shows')}
-        <label class="stage-set-sw" title="Show the name">${_stSwitch('showName', s.showName)}</label></span>`,
-        })
-        + settingsRowHtml({ tag: 'label', sfind: 'stageProgressAlways', title: 'Always show the progress line', desc: progressDesc, attrs: _stTip(STAGE_PROGRESS_DESC), control: _stSwitch('progressAlways', s.progressAlways) }),
-      sound: settingsRowHtml({ tag: 'label', sfind: 'stageMuteVault', title: 'Mute Vault while Stage is open', desc: 'So viewers don’t hear the file twice.', control: _stSwitch('muteVault', s.muteVault) })
-        + settingsRowHtml({ tag: 'label', sfind: 'stageEvenLoudness', title: 'Even out loudness on Stage', desc: loudDesc, attrs: _stTip(loudFull), control: _stSwitch('evenLoudness', s.evenLoudness) }),
-      flow: settingsRowHtml({ sfind: 'stageFlowMeasure', title: 'Measure for Flow', desc: measureDesc, attrs: _stTip(measureFull), control: measureSel })
-        + settingsRowHtml({ sfind: 'stageFlowEdges', title: 'Ignore calm intros and credits', desc: edgesDesc, control: edgesSel })
-        + settingsRowHtml({ tag: 'label', sfind: 'stageFlowShuffle', title: 'Flow shuffle', desc: shuffleDesc, attrs: _stTip(shuffleFull), control: _stSwitch('flowShuffle', s.flowShuffle) }),
-    };
-    return `<p class="settings-note stage-set-lead">Stage is the window you share in Discord. Open it from the mini player, the full player, or Play on Stage on a collection.</p>`
-      + _stageTabsHtml(tab)
-      + settingsCardHtml({ sfind: 'stage', cls: 'stage-set-card', body: panels(rows) }) + lanes;
-  }
-
-  // Classic: its own heading, the same tabs, the seconds inside the sentence.
-  const lbl = (text, body) => `${text} ${body}`;
   const rows = {
     window: playerRow
-      + settingsRowHtml({ sfind: 'stageOpenSize', title: 'Size when Stage opens', control: sizeSel })
+      + settingsRowHtml({ sfind: 'stageOpenSize', title: 'Size when Stage opens', desc: (typeof vaultServerPlatform === 'function' && vaultServerPlatform() === 'linux')
+        ? 'Free size opens at the size you last left it at. Where it opens is up to the desktop.'
+        : sizeFull, control: sizeSel })
       + settingsRowHtml({ sfind: 'stageWindowName', title: 'Window name', desc: 'What Discord lists, and may show on the stream.', control: nameField })
       + settingsRowHtml({ tag: 'label', sfind: 'stageHwDecoding', title: 'Hardware decoding', desc: hwDesc, attrs: _stTip(hwFull), control: _stSwitch('hwDecoding', s.hwDecoding) })
       + xwRow
       + setLogRow
-      + settingsRowHtml({ tag: 'label', sfind: 'stageTips', title: 'Tips when Stage opens', control: _stSwitch('tips', s.tips) }),
-    screen: _stagePictureRows(s, false)
-      + settingsRowHtml({ sfind: 'stageImageSeconds', title: lbl('Show pictures for', _stNum('imageSeconds', s.imageSeconds, 1, 600, 'Seconds a picture shows')), desc: 'GIFs play at least one full loop.' })
-      + settingsRowHtml({ sfind: 'stageCursor', title: lbl('Hide the cursor after', _stNum('cursorSeconds', s.cursorSeconds, 1, 60, 'Seconds before the cursor hides')) })
+      + settingsRowHtml({ tag: 'label', sfind: 'stageTips', title: 'Tips when Stage opens', desc: 'How to share it in Discord.', control: _stSwitch('tips', s.tips) }),
+    screen: _stagePictureRows(s)
+      + settingsRowHtml({ sfind: 'stageImageSeconds', title: 'Show pictures for', desc: 'GIFs play at least one full loop.', control: _stNum('imageSeconds', s.imageSeconds, 1, 600, 'Seconds a picture shows') })
+      + settingsRowHtml({ sfind: 'stageCursor', title: 'Hide the cursor', desc: 'After it stops moving over Stage.', control: _stNum('cursorSeconds', s.cursorSeconds, 1, 60, 'Seconds before the cursor hides') })
       + playerHead
-      + settingsRowHtml({ sfind: 'stageShowName', title: lbl('Show the name as a file opens, for', _stNum('nameSeconds', s.nameSeconds, 1, 30, 'Seconds the name shows')), desc: nameDesc, attrs: _stTip(STAGE_NAME_DESC), control: `<label class="stage-set-sw">${_stSwitch('showName', s.showName)}</label>` })
+      + settingsRowHtml({
+        sfind: 'stageShowName', title: 'Show the name as a file opens', desc: nameDesc, attrs: _stTip(STAGE_NAME_DESC),
+        control: `<span class="stage-set-pair">${_stNum('nameSeconds', s.nameSeconds, 1, 30, 'Seconds the name shows')}
+      <label class="stage-set-sw" title="Show the name">${_stSwitch('showName', s.showName)}</label></span>`,
+      })
       + settingsRowHtml({ tag: 'label', sfind: 'stageProgressAlways', title: 'Always show the progress line', desc: progressDesc, attrs: _stTip(STAGE_PROGRESS_DESC), control: _stSwitch('progressAlways', s.progressAlways) }),
-    sound: settingsRowHtml({ tag: 'label', sfind: 'stageMuteVault', title: 'Mute Vault while Stage is open', control: _stSwitch('muteVault', s.muteVault) })
+    sound: settingsRowHtml({ tag: 'label', sfind: 'stageMuteVault', title: 'Mute Vault while Stage is open', desc: 'So viewers don’t hear the file twice.', control: _stSwitch('muteVault', s.muteVault) })
       + settingsRowHtml({ tag: 'label', sfind: 'stageEvenLoudness', title: 'Even out loudness on Stage', desc: loudDesc, attrs: _stTip(loudFull), control: _stSwitch('evenLoudness', s.evenLoudness) }),
     flow: settingsRowHtml({ sfind: 'stageFlowMeasure', title: 'Measure for Flow', desc: measureDesc, attrs: _stTip(measureFull), control: measureSel })
       + settingsRowHtml({ sfind: 'stageFlowEdges', title: 'Ignore calm intros and credits', desc: edgesDesc, control: edgesSel })
       + settingsRowHtml({ tag: 'label', sfind: 'stageFlowShuffle', title: 'Flow shuffle', desc: shuffleDesc, attrs: _stTip(shuffleFull), control: _stSwitch('flowShuffle', s.flowShuffle) }),
   };
-  return `
-      <h3 class="settings-h" data-sfind="stage">${typeof vaultEmojiLabel === 'function' ? vaultEmojiLabel('🎬 Stage', { icon: false }) : '🎬 Stage'}</h3>
-      <p class="settings-note">The window you share in Discord. Open it from the mini player, the full player, or Play on Stage on a collection.</p>
-      ${_stageTabsHtml(tab)}
-      ${panels(rows)}
-      ${lanes}`;
+  return `<p class="settings-note stage-set-lead">Stage is the window you share in Discord. Open it from the mini player, the full player, or Play on Stage on a collection.</p>`
+    + _stageTabsHtml(tab)
+    + settingsCardHtml({ sfind: 'stage', cls: 'stage-set-card', body: panels(rows) }) + lanes;
 }
 
 /*

@@ -1,12 +1,12 @@
 /**
- * The Settings building blocks and the Modern page map
- * (player-lib/settings-kit.js), run in a VM, and settings.js on top of them
- * in both looks: the row, card, fold and dialog markup; old page ids landing
- * on the new pages (and back); the Modern menu grouped with line icons; the
- * Modern pages built from cards, with no emoji in their names or buttons, no
- * Planned group, environment variables only inside Advanced folds; and the
+ * The Settings building blocks and the page map (player-lib/settings-kit.js),
+ * run in a VM, and settings.js on top of them: the row, card, fold and dialog
+ * markup; old page ids landing on the new pages; the menu grouped with line
+ * icons; the pages built from cards, with no emoji in their names or buttons,
+ * no Planned group, environment variables only inside Advanced folds; the
  * Obsession Score switch worded the other way round without changing what
- * is stored.
+ * is stored; and a profile that saved the Classic look (removed in 3.12.1)
+ * landing on the same pages with the old choice dropped.
  */
 
 require('./helpers/no-real-lm');   // never the user's own LM Studio
@@ -30,10 +30,9 @@ function stubEl() {
 }
 
 /** The kit alone (with the icons it draws with). */
-function loadKit(modern = false) {
+function loadKit() {
   const ctx = { console, Math, JSON, Array, Object, String, Number, Boolean, Map, Set, RegExp };
   ctx.window = ctx;
-  ctx.isModernLayout = () => modern;
   vm.createContext(ctx);
   vm.runInContext(`${read('icons.js')}\n${read('settings-kit.js')}
     ;globalThis.__k = { settingsRowHtml, settingsCardHtml, settingsFoldHtml, settingsDialogHtml, settingsDialogOpenerAttrs,
@@ -41,15 +40,15 @@ function loadKit(modern = false) {
   return ctx.__k;
 }
 
-/** settings.js and the files whose pages it shows, in one look. */
-function loadSettings(look, stored = {}) {
-  const store = { vault_settings: JSON.stringify({ layoutStyle: look, ...stored }) };
+/** settings.js and the files whose pages it shows. look: a stored layoutStyle (an older profile), or none. */
+function loadSettings(look, stored = {}, extraStore = {}) {
+  const store = { vault_settings: JSON.stringify({ layoutStyle: look, ...stored }), ...extraStore };
   let shell = '';
   const ctx = {
     console, Math, JSON, Array, Object, String, Number, Boolean, Map, Set, RegExp, Date, Promise, Error, Symbol,
     setTimeout: () => 0, clearTimeout: noop, setInterval: () => 0, clearInterval: noop, requestAnimationFrame: noop,
     fetch: async () => ({ ok: false, status: 404, json: async () => ({}) }),
-    localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: noop },
+    localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } },
     sessionStorage: { getItem: () => null, setItem: noop, removeItem: noop },
     location: { port: '8765', hostname: '127.0.0.1' },
     CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
@@ -70,10 +69,11 @@ function loadSettings(look, stored = {}) {
     vm.runInContext(read(f), ctx);
   }
   ctx.__shell = () => shell;
+  ctx.__store = store;
   return ctx;
 }
 
-/** What a page shows in Modern: Classic-only emoji spans and comments go. */
+/** What a page shows: the CSS-hidden emoji spans and comments go. */
 const shown = (html) => html.replace(/<!--[\s\S]*?-->/g, '').replace(/<span class="vi-c">[\s\S]*?<\/span>/g, '');
 const EMOJI = /\p{Extended_Pictographic}/u;
 
@@ -111,7 +111,7 @@ test('card, fold and dialog: heading, Advanced, and an opener the search can unf
     ' data-dlg-open="migQuickDlg" aria-controls="migQuickDlg" aria-expanded="false" aria-haspopup="dialog"');
 });
 
-test('Modern menu: You, Library, AI, Help, each page with a line icon', () => {
+test('menu: You, Library, AI, Help, each page with a line icon', () => {
   const K = loadKit();
   assert.deepStrictEqual(plain(K.SETTINGS_PAGES_MODERN.map(g => g.group)), ['You', 'Library', 'AI', 'Help']);
   assert.deepStrictEqual(plain(K.SETTINGS_PAGE_IDS_MODERN),
@@ -128,64 +128,56 @@ test('Modern menu: You, Library, AI, Help, each page with a line icon', () => {
   }
 });
 
-test('page map: old ids land on the new pages, and new ids on the old ones', () => {
+test('page map: old ids land on the new pages', () => {
   const K = loadKit();
-  const classic = ['settings', 'library', 'faces', 'sharing', 'shortcuts', 'stage', 'guides', 'models', 'seedpacks', 'backend', 'about'];
-  const m = (id) => K.settingsResolvePage(id, 'modern', K.SETTINGS_PAGE_IDS_MODERN);
-  const c = (id) => K.settingsResolvePage(id, 'classic', classic);
+  const m = (id) => K.settingsResolvePage(id, K.SETTINGS_PAGE_IDS_MODERN);
   assert.strictEqual(m('settings'), 'general');
   assert.strictEqual(m('backend'), 'servers');
-  for (const id of ['library', 'faces', 'sharing', 'shortcuts', 'stage', 'guides', 'models', 'seedpacks', 'about']) {
-    assert.strictEqual(m(id), id, `${id} kept its id`);
-    assert.strictEqual(c(id), id);
-  }
-  assert.strictEqual(c('general'), 'settings');
-  assert.strictEqual(c('privacy'), 'settings');
-  assert.strictEqual(c('servers'), 'backend');
+  for (const id of K.SETTINGS_PAGE_IDS_MODERN) assert.strictEqual(m(id), id, `${id} kept its id`);
+  assert.strictEqual(K.settingsResolvePage('backend'), 'servers', 'the menu ids are the default list');
   assert.strictEqual(m('cove'), null, 'a hidden page is no page');
   assert.strictEqual(m('nope'), null);
-  assert.strictEqual(c('nope'), null);
-  // Every id of either look finds a page in the other.
-  for (const id of classic) assert.ok(m(id), `classic ${id} in Modern`);
-  for (const id of K.SETTINGS_PAGE_IDS_MODERN) assert.ok(c(id), `modern ${id} in Classic`);
+  assert.strictEqual(m('constructor'), null, 'only own aliases');
+  assert.strictEqual(K.settingsIsModern(), true, 'kept for callers, always true');
 });
 
 /* ── settings.js on top ────────────────────────────────────────────────── */
 
-test('settings.js: each look lists its own pages, and any id renders its page', () => {
-  const c = loadSettings('classic');
-  const m = loadSettings('modern');
-  assert.deepStrictEqual(plain(c.vaultSettingsPageIds()),
-    ['settings', 'library', 'faces', 'sharing', 'shortcuts', 'stage', 'guides', 'models', 'seedpacks', 'backend', 'about']);
-  assert.deepStrictEqual(plain(m.vaultSettingsPageIds()),
-    ['general', 'privacy', 'shortcuts', 'stage', 'library', 'faces', 'sharing', 'models', 'servers', 'seedpacks', 'guides', 'about']);
-  assert.strictEqual(m.vaultSettingsResolvePage('backend'), 'servers');
-  assert.strictEqual(m.vaultSettingsResolvePage('settings'), 'general');
-  assert.strictEqual(c.vaultSettingsResolvePage('servers'), 'backend');
+test('settings.js: the menu pages, any old id renders its page, whatever look was saved', () => {
+  const PAGES = ['general', 'privacy', 'shortcuts', 'stage', 'library', 'faces', 'sharing', 'models', 'servers', 'seedpacks', 'guides', 'about'];
+  for (const look of [undefined, 'modern', 'classic', 'nonsense']) {
+    const m = loadSettings(look);
+    assert.deepStrictEqual(plain(m.vaultSettingsPageIds()), PAGES, `stored ${look}`);
+    assert.strictEqual(m.vaultSettingsResolvePage('backend'), 'servers');
+    assert.strictEqual(m.vaultSettingsResolvePage('settings'), 'general');
+    assert.strictEqual(m.vaultSettingsResolvePage('privacy'), 'privacy');
+  }
+  const m = loadSettings('classic');
   assert.strictEqual(m.vaultSettingsPageHtml('backend'), m.vaultSettingsPageHtml('servers'));
-  assert.strictEqual(c.vaultSettingsPageHtml('privacy'), c.vaultSettingsPageHtml('settings'));
-  assert.ok(c.vaultSettingsPageHtml('cove').includes('Move to Cove'), 'the hidden page still renders by its id');
+  assert.strictEqual(m.vaultSettingsPageHtml('settings'), m.vaultSettingsPageHtml('general'));
+  assert.ok(m.vaultSettingsPageHtml('cove').includes('Move to Cove'), 'the hidden page still renders by its id');
 });
 
-test('menu: Classic keeps its flat list with emoji, Modern groups it with icons', () => {
-  const c = loadSettings('classic').__shell();
-  const m = loadSettings('modern').__shell();
-  assert.match(c, /data-section="settings">.*Settings<\/button>/);
-  assert.ok(!c.includes('settings-nav-group'));
-  assert.ok(!c.includes('data-section="general"'));
-  for (const g of ['You', 'Library', 'AI', 'Help']) assert.match(m, new RegExp(`<div class="settings-nav-group" aria-hidden="true">${g}</div>`));
-  assert.match(m, /data-section="servers"><svg class="vi vi-plug settings-nav-ic"[^>]*>[\s\S]*?<\/svg><span>AI servers<\/span><\/button>/);
-  assert.ok(!m.includes('data-section="backend"'));
+test('menu: grouped with icons, also for a profile that saved Classic', () => {
+  for (const look of ['modern', 'classic']) {
+    const m = loadSettings(look).__shell();
+    for (const g of ['You', 'Library', 'AI', 'Help']) assert.match(m, new RegExp(`<div class="settings-nav-group" aria-hidden="true">${g}</div>`));
+    assert.match(m, /data-section="servers"><svg class="vi vi-plug settings-nav-ic"[^>]*>[\s\S]*?<\/svg><span>AI servers<\/span><\/button>/);
+    assert.ok(!m.includes('data-section="backend"') && !m.includes('data-section="settings"'), look);
+  }
 });
 
-test('Modern pages: cards with headings, no emoji in names or buttons, no Planned group', () => {
-  const ctx = loadSettings('modern');
+test('pages: cards with headings, no emoji in names or buttons, no Planned group, no look choice', () => {
+  const ctx = loadSettings('classic');
   for (const id of ctx.vaultSettingsPageIds()) {
     const html = ctx.vaultSettingsPageHtml(id);
     // Stage: its tabs over one card of rows (stage-settings-ui.js); that card needs no heading.
     if (id === 'stage') assert.match(html, /role="tablist"[\s\S]*<section class="settings-card stage-set-card"/, 'stage: tabs over a card');
     else assert.match(html, /<section class="settings-card[^"]*"[^>]*>\s*<h3 class="settings-card-h">/, `${id}: built from cards`);
-    assert.ok(!/class="settings-h[ "]/.test(html), `${id}: no Classic headings`);
+    assert.ok(!/class="settings-h[ "]/.test(html), `${id}: no old-style headings`);
+    assert.ok(!/layoutStyle/.test(html), `${id}: no look setting`);
+    // ("the classic LM Studio" in the AI scanning guide is the app's own name.)
+    assert.ok(!/\bclassic\b(?!\s+LM Studio)|\bmodern\b|old look|new look/i.test(shown(html).replace(/<[^>]+>/g, '')), `${id}: no look words`);
     const names = [...shown(html).matchAll(/<(?:span class="settings-toggle-title"|h3[^>]*|button[^>]*|a [^>]*)>([\s\S]*?)<\/(?:span|h3|button|a)>/g)]
       .map(x => x[1].replace(/<[^>]+>/g, '').trim());
     for (const n of names) assert.ok(!EMOJI.test(n), `${id}: emoji in "${n}"`);
@@ -193,14 +185,14 @@ test('Modern pages: cards with headings, no emoji in names or buttons, no Planne
   }
   const general = ctx.vaultSettingsPageHtml('general');
   assert.ok(!/planned/i.test(general + ctx.vaultSettingsPageHtml('privacy')), 'no Planned group');
-  assert.ok(!general.includes('data-sfind="cardSize"'), 'Card size is the Size slider in Modern');
+  assert.ok(!general.includes('data-sfind="cardSize"'), 'Card size is the Size slider');
   for (const h of ['Look', 'Playback', 'This copy of Vault']) assert.ok(general.includes(`<h3 class="settings-card-h">${h}</h3>`), h);
   // The Hold to unlock row stays commented out.
   assert.match(ctx.vaultSettingsPageHtml('privacy'), /<!-- "Hold to unlock" row removed deliberately/);
   assert.ok(!ctx.vaultSettingsPageHtml('privacy').includes('data-setting-num="unlockHoldSeconds"'));
 });
 
-test('Modern: environment variables and flags only inside Advanced folds', () => {
+test('environment variables and flags only inside Advanced folds', () => {
   const ctx = loadSettings('modern');
   const ENV = /SUB_ALLOW_DOWNLOADS|VAULT_OFFLINE|WHISPER_MODEL|VISION_WORKERS|LM_STUDIO_URLS|MEDIA_TAGGER_PORT|AI_MODEL|--no-gamify|SETUP\.md/;
   for (const id of ['general', 'privacy', 'models', 'servers', 'guides']) {
@@ -215,10 +207,7 @@ test('Modern: environment variables and flags only inside Advanced folds', () =>
   assert.match(guides, /<b>Advanced:<\/b> Start Vault with <code>--no-gamify<\/code>/);
   assert.match(guides, /turns any video into a jigsaw puzzle \(under 800 pieces\)/, 'typo fixed');
   assert.match(guides, /30 minutes unless you change it/, 'timeout typo fixed');
-  const classicGuides = loadSettings('classic').vaultSettingsPageHtml('guides');
-  assert.match(classicGuides, /turn any video into a jigsaw puzzle \(under 800 pieces\)/, 'Classic typo fixed');
-  assert.match(classicGuides, /idle timeout \(default 30 min\)/, 'Classic timeout typo fixed');
-  // A card per guide, each opening its own dialog, anchored like Classic's.
+  // A card per guide, each opening its own dialog.
   for (const slug of ['ai-scanning', 'semantic-search', 'music-id', 'beat-bar', 'subtitles', 'games', 'obsession-score', 'encryption']) {
     assert.match(guides, new RegExp(`class="settings-guide" data-sfind="guide-${slug}" data-dlg-open="guideDlg-${slug}"`));
     assert.match(guides, new RegExp(`<div class="settings-dlg-ov" id="guideDlg-${slug}" hidden>`));
@@ -233,38 +222,46 @@ test('Show the Obsession Score: worded the other way round, stored the same', ()
   assert.ok(!/checked/.test(box(hidden)), 'hidden: the Show switch is off');
   assert.match(box(shownOn), /checked/, 'shown: the Show switch is on');
   assert.match(shownOn, /Show the Obsession Score/);
-  // Classic keeps its Hide wording and its plain switch.
-  const classic = loadSettings('classic', { gamifyHidden: true }).vaultSettingsPageHtml('settings');
-  assert.match(classic, /Hide 🏆 Obsession Score/);
-  assert.ok(!box(classic).includes('data-invert'));
-  assert.match(box(classic), /checked/);
   // The handler reads data-invert.
   assert.match(read('settings.js'), /settings\.gamifyHidden = input\.dataset\.invert \? !input\.checked : input\.checked;/);
 });
 
-test('Modern Library: watched folders, moves and guides open in dialogs with the same ids', () => {
+test('Library: watched folders and moves open in dialogs', () => {
   const lib = loadSettings('modern').vaultSettingsPageHtml('library');
-  // The summary row and its dialog, holding the same group Classic shows inline.
+  // The summary row and its dialog.
   assert.match(lib, /id="wfManageBtn" data-dlg-open="wfDlg"/);
   assert.match(lib, /<div class="settings-dlg-ov" id="wfDlg" hidden>[\s\S]*id="wfGroup"/);
-  // Quick move and Deep search: Classic's forms, each in a dialog.
+  // Quick move and Deep search, each in a dialog.
   assert.match(lib, /data-dlg-open="migQuickDlg"[^>]*>Quick move<\/button>/);
   assert.match(lib, /data-dlg-open="migDeepDlg"[^>]*>Deep search<\/button>/);
   assert.match(lib, /id="migQuickDlg" hidden>[\s\S]*data-mig-mode="prefix"[\s\S]*id="migOldPrefix"/);
   assert.match(lib, /id="migDeepDlg" hidden>[\s\S]*data-mig-mode="auto"[\s\S]*id="migNewRoot"/);
-  assert.ok(!lib.includes('migDeepToggle'), 'no expander in Modern');
+  assert.ok(!lib.includes('migDeepToggle'), 'no expander');
   // The other wiring ids are all there.
   for (const id of ['thGroup', 'pbCard', 'pbCheckBtn', 'pbResult', 'settingsDbFile', 'migRowNote']) assert.ok(lib.includes(`id="${id}"`), id);
-  // Classic is as it was: inline forms, the expander, no dialogs.
-  const c = loadSettings('classic').vaultSettingsPageHtml('library');
-  assert.ok(c.includes('id="migDeepToggle"') && !c.includes('settings-dlg-ov'));
 });
 
-test('a profile that never picked a look gets Modern; a saved pick is kept', () => {
+test('a saved Classic look lands on the one look, and the old choice is dropped from every store', () => {
   // No stored layoutStyle at all, as in every profile from 3.8 and earlier
   const fresh = loadSettings(undefined, { repeatMode: 'all' });
-  assert.equal(fresh.vaultLayoutStyle(), 'modern');
   assert.equal(fresh.isModernLayout(), true);
-  assert.equal(loadSettings('classic').vaultLayoutStyle(), 'classic');
-  assert.equal(loadSettings('nonsense').vaultLayoutStyle(), 'modern');
+  assert.equal(fresh.vaultSetting('layoutStyle'), undefined);
+  for (const look of ['classic', 'modern', 'nonsense']) {
+    const ctx = loadSettings(look, { cardSize: 'L' }, {
+      vault_settings_pending: JSON.stringify({ layoutStyle: look, cardSize: 'L' }),
+      vault_settings_rejected: JSON.stringify({ layoutStyle: JSON.stringify(look) }),
+    });
+    assert.equal(ctx.isModernLayout(), true, look);
+    assert.equal(ctx.vaultSetting('layoutStyle'), undefined, look);
+    const blob = JSON.parse(ctx.__store.vault_settings);
+    assert.ok(!('layoutStyle' in blob), `${look}: dropped from vault_settings`);
+    assert.strictEqual(blob.cardSize, 'L', 'the rest of the blob is kept');
+    assert.deepStrictEqual(JSON.parse(ctx.__store.vault_settings_pending), { cardSize: 'L' }, `${look}: dropped from the queue, the rest kept`);
+    assert.ok(!('vault_settings_rejected' in ctx.__store), `${look}: an empty rejected list goes`);
+  }
+  // Nothing asks for it any more: not in the settings file keys the page syncs.
+  const src = read('settings.js');
+  const keys = src.slice(src.indexOf('const SYNC_KEYS = ['), src.indexOf('];', src.indexOf('const SYNC_KEYS = [')));
+  assert.ok(!keys.includes('layoutStyle'));
+  assert.ok(!/vault:layout-style/.test(src), 'no look switch event');
 });

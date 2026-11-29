@@ -1,6 +1,6 @@
 /**
  * Settings › Stage as tabs (player-lib/stage-settings-ui.js), run in a VM:
- * Window, On screen, Sound and Flow order in both looks, every row drawn on
+ * Window, On screen, Sound and Flow order, every row drawn on
  * its tab (the others [hidden]), the last tab remembered per browser,
  * Countdown and warnings as one row whose three rows open in place, the
  * summary it shows when closed, the short Player line when mpv is fine, and
@@ -16,7 +16,7 @@ const vm = require('node:vm');
 const ROOT = path.join(__dirname, '..');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
-function load({ modern = true, store = {}, throwing = false, fetch = undefined } = {}) {
+function load({ store = {}, throwing = false, fetch = undefined } = {}) {
   const ctx = {
     console, Math, JSON, Array, Object, String, Number, Boolean, Map, Set, RegExp, Promise, Error,
     fetch, document: { activeElement: null },
@@ -25,7 +25,6 @@ function load({ modern = true, store = {}, throwing = false, fetch = undefined }
       : { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
   };
   ctx.window = ctx;
-  ctx.isModernLayout = () => modern;
   vm.createContext(ctx);
   vm.runInContext(`${read('player-lib/settings-kit.js')}\n${read('player-lib/stage-countdown.js')}\n${read('player-lib/stage-settings-ui.js')}
 ${read('player-lib/stream-tags-settings.js')}
@@ -69,73 +68,68 @@ const WANT = {
   flow: ['stageFlowMeasure', 'stageFlowEdges', 'stageFlowShuffle'],
 };
 
-for (const modern of [true, false]) {
-  const look = modern ? 'Modern' : 'Classic';
+test(`four tabs, each row on its own tab, the others hidden, Lanes below them all`, () => {
+  const t = load();
+  const html = t.html();
+  assert.match(html, /<div class="settings-seg stage-tabs" role="tablist" aria-label="Stage settings">/);
+  const tabs = [...html.matchAll(/role="tab" id="stageTab-(\w+)"[^>]*aria-controls="stageTabPanel-\1" aria-selected="(true|false)" tabindex="(0|-1)">([^<]+)</g)];
+  assert.deepStrictEqual(tabs.map(m => m[4]), ['Window', 'On screen', 'Sound', 'Flow order']);
+  assert.deepStrictEqual(tabs.map(m => m[2]), ['true', 'false', 'false', 'false'], 'Window first');
+  assert.deepStrictEqual(tabs.map(m => m[3]), ['0', '-1', '-1', '-1'], 'one tab in the Tab order');
+  const p = panels(html);
+  assert.deepStrictEqual(Object.keys(p), ['window', 'screen', 'sound', 'flow']);
+  for (const [id, want] of Object.entries(WANT)) {
+    assert.deepStrictEqual(sfinds(p[id].html), want, `${id}: its rows, in order`);
+    assert.strictEqual(p[id].hidden, id !== 'window', `${id}: hidden unless picked`);
+  }
+  // The XWayland row's place (filled in later by _stageMpvPaint) is on Window.
+  assert.ok(p.window.html.includes('data-stage-xwayland-row'));
+  // Every Stage anchor in Settings search is drawn (XWayland only on Linux Wayland).
+  const search = [...read('player-lib/settings-search.js').matchAll(/page: 'stage', id: '(\w+)'/g)].map(m => m[1]);
+  for (const id of search) assert.ok(sfinds(html).includes(id), `${id} on the page`);
+  // Lanes and stream tags come after the tabs, outside them.
+  assert.ok(html.indexOf('data-sfind="stageLanes"') > html.indexOf('id="stageTabPanel-flow"'));
+  assert.match(html, /<section class="settings-card stage-set-card" data-sfind="stage">/);
+});
 
-  test(`${look}: four tabs, each row on its own tab, the others hidden, Lanes below them all`, () => {
-    const t = load({ modern });
-    const html = t.html();
-    assert.match(html, /<div class="settings-seg stage-tabs" role="tablist" aria-label="Stage settings">/);
-    const tabs = [...html.matchAll(/role="tab" id="stageTab-(\w+)"[^>]*aria-controls="stageTabPanel-\1" aria-selected="(true|false)" tabindex="(0|-1)">([^<]+)</g)];
-    assert.deepStrictEqual(tabs.map(m => m[4]), ['Window', 'On screen', 'Sound', 'Flow order']);
-    assert.deepStrictEqual(tabs.map(m => m[2]), ['true', 'false', 'false', 'false'], 'Window first');
-    assert.deepStrictEqual(tabs.map(m => m[3]), ['0', '-1', '-1', '-1'], 'one tab in the Tab order');
-    const p = panels(html);
-    assert.deepStrictEqual(Object.keys(p), ['window', 'screen', 'sound', 'flow']);
-    for (const [id, want] of Object.entries(WANT)) {
-      assert.deepStrictEqual(sfinds(p[id].html), want, `${id}: its rows, in order`);
-      assert.strictEqual(p[id].hidden, id !== 'window', `${id}: hidden unless picked`);
-    }
-    // The XWayland row's place (filled in later by _stageMpvPaint) is on Window.
-    assert.ok(p.window.html.includes('data-stage-xwayland-row'));
-    // Every Stage anchor in Settings search is drawn (XWayland only on Linux Wayland).
-    const search = [...read('player-lib/settings-search.js').matchAll(/page: 'stage', id: '(\w+)'/g)].map(m => m[1]);
-    for (const id of search) assert.ok(sfinds(html).includes(id), `${id} on the page`);
-    // Lanes and stream tags come after the tabs, outside them.
-    assert.ok(html.indexOf('data-sfind="stageLanes"') > html.indexOf('id="stageTabPanel-flow"'));
-    if (modern) assert.match(html, /<section class="settings-card stage-set-card" data-sfind="stage">/);
-    else assert.match(html, /<h3 class="settings-h" data-sfind="stage">/);
-  });
+test(`the Countdown pill has Set up beside it, which opens the countdown's three rows, closed at first`, () => {
+  const t = load();
+  t.set({ countdownOn: true, countdownMinutes: 10, warnOn: true, warnMinutes: [30, 15, 10] });
+  const html = panels(t.html()).screen.html;
+  assert.match(html, /<button type="button" class="stage-pic-chip" data-stage-pic="countdown" aria-pressed="true">Countdown<\/button><button type="button" class="stage-pic-link" data-stage-cd-toggle aria-controls="stageCdMore" aria-expanded="false">Set up<\/button>/);
+  const more = html.slice(html.indexOf('id="stageCdMore"'));
+  assert.match(more, /^id="stageCdMore" data-stage-cd-more hidden>/);
+  assert.deepStrictEqual(sfinds(more).slice(0, 3), ['stageWarnings', 'stageCountdown', 'stageCountdownLook']);
+  // Each keeps its own switch and the warnings keep their error line.
+  for (const k of ['warnOn', 'countdownOn']) assert.ok(more.includes(`data-stage-setting="${k}"`), k);
+  assert.ok(more.includes('data-stage-warn-err role="alert" hidden'));
+  assert.ok(!/data-stage-setting="(countdown|warnings)Enabled"|data-stage-cd-switch/.test(html), 'no made-up master switch');
+  // Countdown off: no Set up to see.
+  t.set({});
+  assert.match(panels(t.html()).screen.html, /data-stage-cd-toggle aria-controls="stageCdMore" aria-expanded="false" hidden>Set up</);
+});
 
-  test(`${look}: the Countdown pill has Set up beside it, which opens the countdown's three rows, closed at first`, () => {
-    const t = load({ modern });
-    t.set({ countdownOn: true, countdownMinutes: 10, warnOn: true, warnMinutes: [30, 15, 10] });
-    const html = panels(t.html()).screen.html;
-    assert.match(html, /<button type="button" class="stage-pic-chip" data-stage-pic="countdown" aria-pressed="true">Countdown<\/button><button type="button" class="stage-pic-link" data-stage-cd-toggle aria-controls="stageCdMore" aria-expanded="false">Set up<\/button>/);
-    const more = html.slice(html.indexOf('id="stageCdMore"'));
-    assert.match(more, /^id="stageCdMore" data-stage-cd-more hidden>/);
-    assert.deepStrictEqual(sfinds(more).slice(0, 3), ['stageWarnings', 'stageCountdown', 'stageCountdownLook']);
-    // Each keeps its own switch and the warnings keep their error line.
-    for (const k of ['warnOn', 'countdownOn']) assert.ok(more.includes(`data-stage-setting="${k}"`), k);
-    assert.ok(more.includes('data-stage-warn-err role="alert" hidden'));
-    assert.ok(!/data-stage-setting="(countdown|warnings)Enabled"|data-stage-cd-switch/.test(html), 'no made-up master switch');
-    // Countdown off: no Set up to see.
-    t.set({});
-    assert.match(panels(t.html()).screen.html, /data-stage-cd-toggle aria-controls="stageCdMore" aria-expanded="false" hidden>Set up</);
-  });
-
-  test(`${look}: "On the Stage picture" draws the mockup's two rows of pills, the format choice beside Time, and the note`, () => {
-    const t = load({ modern });
-    const html = panels(t.html()).screen.html;
-    const pills = [...html.matchAll(/data-stage-pic="(\w+)" aria-pressed="(true|false)">([^<]+)</g)].map(m => [m[1], m[2], m[3]]);
-    assert.deepStrictEqual(pills, [['name', 'true', 'Name'], ['time', 'true', 'Time'], ['line', 'true', 'Line'], ['countdown', 'false', 'Countdown'], ['nothing', 'false', 'Nothing']]);
-    assert.match(html, /<span class="stage-pic-fmt" role="group" aria-label="How the time shows" data-stage-pic-fmts><button type="button" data-stage-pic-fmt="both" title="Time played and length" aria-pressed="false">6:22 \/ 15:12<\/button><button type="button" data-stage-pic-fmt="left" title="Time left in the file" aria-pressed="true">8:50 left<\/button><\/span>/);
-    const when = [...html.matchAll(/data-stage-pic-when="(\w+)" aria-pressed="(true|false)">([^<]+)</g)].map(m => [m[1], m[2], m[3]]);
-    assert.deepStrictEqual(when, [['pictureStart', 'true', 'As a file starts'], ['pictureAlways', 'false', 'Always'], ['pictureMouse', 'true', 'When the mouse moves']]);
-    assert.match(html, /data-stage-pic-wrap="pictureStart">[\s\S]*?data-stage-num="pictureSeconds" value="3" aria-label="Seconds they show"/, 'the seconds box sits in the pill');
-    assert.match(html, /data-stage-pic-hint>Always keeps the time and line on; the name still fades, so it follows the other two\. The countdown keeps its own timing\.</);
-    assert.ok(html.includes('These apply to Stage only. The main player and the Wall keep their own behavior. Full Stage only: Basic Stage is the browser’s picture-in-picture window and shows the video alone.'));
-    assert.ok(html.includes('In the player and on the Wall'));
-    assert.ok(!/<select[^>]*data-stage-(pic|sel="picture)/.test(html), 'no dropdowns');
-    // Time off: the format choice hides. Nothing on: every pill shows off, Nothing on.
-    t.set({ pictureTime: false });
-    assert.match(panels(t.html()).screen.html, /data-stage-pic-fmts hidden>/);
-    t.set({ pictureNothing: true, countdownOn: true });
-    const nothing = panels(t.html()).screen.html;
-    assert.deepStrictEqual([...nothing.matchAll(/data-stage-pic="(\w+)" aria-pressed="true"/g)].map(m => m[1]), ['nothing']);
-    assert.match(nothing, /stage-pic-chip stage-pic-with on dim" data-stage-pic-wrap/, 'When does not matter: dimmed');
-  });
-}
+test(`"On the Stage picture" draws the mockup's two rows of pills, the format choice beside Time, and the note`, () => {
+  const t = load();
+  const html = panels(t.html()).screen.html;
+  const pills = [...html.matchAll(/data-stage-pic="(\w+)" aria-pressed="(true|false)">([^<]+)</g)].map(m => [m[1], m[2], m[3]]);
+  assert.deepStrictEqual(pills, [['name', 'true', 'Name'], ['time', 'true', 'Time'], ['line', 'true', 'Line'], ['countdown', 'false', 'Countdown'], ['nothing', 'false', 'Nothing']]);
+  assert.match(html, /<span class="stage-pic-fmt" role="group" aria-label="How the time shows" data-stage-pic-fmts><button type="button" data-stage-pic-fmt="both" title="Time played and length" aria-pressed="false">6:22 \/ 15:12<\/button><button type="button" data-stage-pic-fmt="left" title="Time left in the file" aria-pressed="true">8:50 left<\/button><\/span>/);
+  const when = [...html.matchAll(/data-stage-pic-when="(\w+)" aria-pressed="(true|false)">([^<]+)</g)].map(m => [m[1], m[2], m[3]]);
+  assert.deepStrictEqual(when, [['pictureStart', 'true', 'As a file starts'], ['pictureAlways', 'false', 'Always'], ['pictureMouse', 'true', 'When the mouse moves']]);
+  assert.match(html, /data-stage-pic-wrap="pictureStart">[\s\S]*?data-stage-num="pictureSeconds" value="3" aria-label="Seconds they show"/, 'the seconds box sits in the pill');
+  assert.match(html, /data-stage-pic-hint>Always keeps the time and line on; the name still fades, so it follows the other two\. The countdown keeps its own timing\.</);
+  assert.ok(html.includes('These apply to Stage only. The main player and the Wall keep their own behavior. Full Stage only: Basic Stage is the browser’s picture-in-picture window and shows the video alone.'));
+  assert.ok(html.includes('In the player and on the Wall'));
+  assert.ok(!/<select[^>]*data-stage-(pic|sel="picture)/.test(html), 'no dropdowns');
+  // Time off: the format choice hides. Nothing on: every pill shows off, Nothing on.
+  t.set({ pictureTime: false });
+  assert.match(panels(t.html()).screen.html, /data-stage-pic-fmts hidden>/);
+  t.set({ pictureNothing: true, countdownOn: true });
+  const nothing = panels(t.html()).screen.html;
+  assert.deepStrictEqual([...nothing.matchAll(/data-stage-pic="(\w+)" aria-pressed="true"/g)].map(m => m[1]), ['nothing']);
+  assert.match(nothing, /stage-pic-chip stage-pic-with on dim" data-stage-pic-wrap/, 'When does not matter: dimmed');
+});
 
 test('pills: the state, from the settings (Nothing hides what is stored; the countdown pill is the warnings or the clock)', () => {
   const t = load();
@@ -291,7 +285,7 @@ test('the remembered tab opens; a stored value that is no tab, or storage that t
   let p = panels(load({ store }).html());
   assert.strictEqual(p.sound.hidden, false);
   assert.strictEqual(p.window.hidden, true);
-  assert.match(load({ store, modern: false }).html(), /id="stageTab-sound"[^>]*aria-selected="true"/);
+  assert.match(load({ store }).html(), /id="stageTab-sound"[^>]*aria-selected="true"/);
   p = panels(load({ store: { vault_stage_settings_tab: 'nope' } }).html());
   assert.strictEqual(p.window.hidden, false);
   p = panels(load({ throwing: true }).html());

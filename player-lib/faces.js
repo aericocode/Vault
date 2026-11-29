@@ -85,10 +85,9 @@ function facesReady() {
 
 /* ── Look helpers: line icons (player-lib/icons.js) with plain fallbacks ── */
 
-const facesModern = () => typeof vaultIsModern === 'function' && vaultIsModern();
 /** One line icon, or '' when icons.js is missing. */
 const facesIcon = (name, cls = '') => (typeof vaultIcon === 'function' ? vaultIcon(name, cls) : '');
-/** Classic's glyph and Modern's icon side by side (vaultIconSwap); the glyph alone without icons.js. */
+/** The glyph and the line icon side by side (vaultIconSwap; CSS shows the icon); the glyph alone without icons.js. */
 const facesSwap = (glyph, name) => (typeof vaultIconSwap === 'function' ? vaultIconSwap(glyph, name) : escapeHtml(glyph));
 /** The stand-in for a face with no picture: the person icon. */
 function facesBlankHtml(cls = '') {
@@ -179,7 +178,7 @@ function renderFacesSection(media) {
   setTimeout(() => facesLoad(media.id), 0);
   return `
     <div class="detail-section faces-section" data-faces-section="${media.id}" hidden>
-      <h3>${facesModern() ? 'People' : '👤 People'}</h3>
+      <h3>People</h3>
       <div class="field-content" data-faces-box="${media.id}"></div>
     </div>`;
 }
@@ -1402,10 +1401,10 @@ async function facesTileMenuItems(id) {
 /** The filter-row button; '' while the feature is off (also read by fchipFitRow). */
 function facesFindChipHtml() {
   if (!facesReady()) return '';
-  // fchipFitRow swaps in the icon alone when the row is short of room (Classic;
-  // Modern has no emoji to fall back to, so it keeps the words and folds).
-  const full = facesModern() ? 'Find a person' : '👤 Find a person';
-  const compact = facesModern() ? full : '👤';
+  // No emoji to fall back to when the row is short of room: the chip keeps
+  // the words and the row folds (fchipFitRow).
+  const full = 'Find a person';
+  const compact = full;
   return `<button type="button" class="fchip fchip-more faces-find-chip" id="findPersonChip"
     aria-haspopup="dialog" aria-expanded="false" aria-label="Find a person" data-tip="Find a person"
     data-full="${full}" data-compact="${compact}">${full}</button>`;
@@ -1415,7 +1414,7 @@ function facesFindChipHtml() {
 function facesSheetHtml() {
   if (!facesReady()) return '';
   return `<div class="faces-sheet-row"><button type="button" class="fchip fchip-more faces-sheet-find"
-    aria-haspopup="dialog">${facesModern() ? 'Find a person' : '👤 Find a person'}</button></div>`;
+    aria-haspopup="dialog">Find a person</button></div>`;
 }
 
 function facesOpenPopover(anchor) {
@@ -1525,13 +1524,9 @@ let facesPlayerPath = null;   // the file the video player was built for
 /** Called from renderVideoPlayer with the file it is about to play. */
 function renderFacesFrameButton(filepath) {
   facesPlayerPath = filepath || null;
-  // The Modern dock's line icon (player-lib/player/player-modern.js)
-  if (typeof mpBuildingDock === 'function' && mpBuildingDock()) {
-    return `<button type="button" onclick="facesFindInFrame()" class="mp-ic faces-frame-btn" id="facesFrameBtn"
+  // The dock's line icon (player-lib/player/player-modern.js)
+  return `<button type="button" onclick="facesFindInFrame()" class="mp-ic faces-frame-btn" id="facesFrameBtn"
       title="Find people in this frame" aria-label="Find faces"${facesReady() ? '' : ' hidden'}>${mpIcon('face-scan')}</button>`;
-  }
-  return `<button onclick="facesFindInFrame()" class="control-btn faces-frame-btn" id="facesFrameBtn"
-    title="Find people in this frame"${facesReady() ? '' : ' hidden'}>👤</button>`;
 }
 
 async function facesFindInFrame() {
@@ -1572,10 +1567,9 @@ function facesStatHtml(id) {
   return `<div><span class="faces-stat-num" id="${id}Num"></span><span class="faces-stat-label" id="${id}Label"></span></div>`;
 }
 
-/* The pieces of the Face search page. Classic puts a heading over each;
-   Modern a card around each (facesSettingsHtml below). Same ids either way,
-   so facesSettingsPaint and facesWireSettings serve both looks. */
-function facesSettingsParts(modern) {
+/* The pieces of the Face search page; facesSettingsHtml below puts a card
+   around each. */
+function facesSettingsParts() {
   return {
     privacy: `<p class="settings-note faces-privacy">Face search runs entirely on this computer. Nothing is
       uploaded. Faces are stored in your library and can be deleted here at any time.</p>`,
@@ -1584,7 +1578,7 @@ function facesSettingsParts(modern) {
         <div class="mig-card-title">What you can do with it</div>
         <ul class="faces-list">
           <li>Click a face in a file's info to see every file that person is in.</li>
-          <li>Drop a photo on ${modern ? 'Find a person' : '👤 Find a person'} to search with it.</li>
+          <li>Drop a photo on Find a person to search with it.</li>
           <li>Pause a video and find the people in that frame.</li>
         </ul>
         <p class="faces-card-foot">The first time, Vault downloads three models (about ${facesSetupMB()} MB).
@@ -1646,8 +1640,7 @@ function facesSettingsParts(modern) {
         ${settingsRowHtml({
           cls: 'settings-seg-row faces-stack', sfind: 'facesInterval', titleId: 'facesIntervalLabel',
           title: 'How closely to check videos',
-          desc: modern ? 'Closer finds more faces but takes longer. Applies from now on.'
-            : 'Closer checks find more faces but take longer. Applies to files checked from now on.',
+          desc: 'Closer finds more faces but takes longer. Applies from now on.',
           control: `<span class="settings-seg" role="group" aria-labelledby="facesIntervalLabel">
             ${FACES_INTERVALS.map(v => `<button type="button" class="settings-seg-btn" data-faces-interval="${v}"
               aria-pressed="false">Every ${v} seconds</button>`).join('')}
@@ -1659,8 +1652,7 @@ function facesSettingsParts(modern) {
         })}
         ${settingsRowHtml({
           tag: 'label', sfind: 'facesMaxFrames', title: 'Most frames per video',
-          desc: modern ? 'Long videos spread these frames evenly. More finds more faces but takes longer.'
-            : 'Longer videos spread these frames evenly. More frames find more faces but take longer.',
+          desc: 'Long videos spread these frames evenly. More finds more faces but takes longer.',
           control: `<span class="settings-num-wrap">
             <input class="settings-num faces-maxframes" type="number" id="facesMaxFrames" min="100" max="20000" step="1">
           </span>`,
@@ -1675,13 +1667,11 @@ function facesSettingsParts(modern) {
 
 /** The whole Settings > Face search section (settings.js RENDERERS.faces). */
 function facesSettingsHtml() {
-  const modern = typeof settingsIsModern === 'function' && settingsIsModern();
-  const P = facesSettingsParts(modern);
+  const P = facesSettingsParts();
   const mainToggle = facesToggleRow('enabled', 'Face search',
     'Click a face in a file\'s info to see every file that person is in, or search with a photo.', 'faces-main-toggle');
-  if (modern) {
-    const card = settingsCardHtml;
-    return `
+  const card = settingsCardHtml;
+  return `
     <div class="faces-settings" id="facesSettings">
       ${card({ title: 'Face search', body: mainToggle + P.privacy + P.offCard })}
       ${card({ title: 'Setting up', id: 'facesSetup', hidden: true, body: P.setupCard })}
@@ -1691,35 +1681,6 @@ function facesSettingsHtml() {
         ${card({ title: 'Checking', body: P.checking })}
       </div>
       ${card({ title: 'Face data', id: 'facesDeleteRow', hidden: true, body: P.deleteRow })}
-    </div>`;
-  }
-  return `
-    <div class="faces-settings" id="facesSettings">
-      ${mainToggle}
-      ${P.privacy}
-${P.offCard}
-
-      <div id="facesSetup" hidden>
-        <h3 class="settings-h faces-h">Setting up</h3>${P.setupCard}
-      </div>
-
-      <div id="facesOnRows" hidden>
-        <h3 class="settings-h faces-h" data-sfind="facesLibrary">Your library</h3>${P.libraryCard}
-
-        <div id="facesModelRows" hidden>
-          <h3 class="settings-h faces-h" data-sfind="facesModel">Face model</h3>${P.models}
-        </div>
-
-        <h3 class="settings-h faces-h">Checking</h3>${P.checking}
-      </div>
-
-      <!-- Its own section, outside facesOnRows: the privacy line promises
-           deletion at any time, so this shows whenever face data exists,
-           on or off. -->
-      <div id="facesDeleteRow" hidden>
-        <h3 class="settings-h faces-h">Face data</h3>
-        ${P.deleteRow}
-      </div>
     </div>`;
 }
 

@@ -104,7 +104,9 @@
 
   <link rel="icon" type="image/svg+xml" href="./images/favicon.svg">
 </head>
-<body>
+<!-- layout-modern carries the look (every css/*-modern.css rule hangs off it). It is
+     here so the first paint already has it; settings.js puts it on again. -->
+<body class="layout-modern">
   <!-- Main App (served by the local viewer server — library auto-loads) -->
   <header class="header" id="appHeader">
     <div class="header-content">
@@ -339,8 +341,8 @@
     <div class="results-info">
       <div class="results-count">
         <!-- Open / close the filters (player-lib/filter-rail.js): the left rail
-             in Modern, and on the Collections tab (filters off there by default)
-             the chip rows too, so Classic shows it on that tab. -->
+             when it fits, and on the Collections tab (filters off there by default)
+             the chip rows too. -->
         <button type="button" class="rail-toggle-btn" id="railToggleBtn" aria-pressed="false"
                 aria-controls="filterRail" title="Show or hide the filter panel"><span class="vi-w" data-vi="filter">☰ </span>Filters<span class="rail-toggle-n" id="railToggleN" hidden></span></button>
         <button class="search-collapse-btn" id="searchCollapseBtn" title="Show/hide search &amp; filters" aria-expanded="true"><span class="vi-w" data-vi="search">▲ </span>Search<span class="vi-w" data-vi="chevron"></span></button>
@@ -357,8 +359,7 @@
           onclick="rescanFiltered()"></button>
       </div>
       <div class="results-controls">
-        <!-- Modern look only: card size as a slider (player-lib/layout-modern.js).
-             Classic keeps Small / Medium / Large in Settings. -->
+        <!-- Card size as a slider (player-lib/layout-modern.js). -->
         <div class="card-size-control modern-only">
           <label for="cardSizeRange">Size</label>
           <input type="range" id="cardSizeRange" min="120" max="480" step="10" value="170"

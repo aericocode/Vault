@@ -2271,13 +2271,7 @@ async function shareStatePoll() {
 
 /* ── Entry points ─────────────────────────────────────────────────────── */
 
-/** Classic details: a button beside Copy Path, for one file. */
-function shareDetailButtonHtml(media) {
-  if (!shareEnabled() || !media || media.media_type === 'mix') return '';
-  return `<button onclick="shareOpenForIds([${Number(media.id)}])" class="detail-copy-btn" title="Pack this file into a locked archive and upload it to gofile.io, after two checks">📤 Share privately</button>`;
-}
-
-/** Modern Info panel: a row in the More menu, for one file. */
+/** The Info panel: a row in the More menu, for one file. */
 function shareMenuItemHtml(media) {
   if (!shareEnabled() || !media || media.media_type === 'mix') return '';
   return `<button type="button" role="menuitem" class="mpp-menu-item" data-qa-item="share" onclick="detailPanelMoreClose(); shareOpenForIds([${Number(media.id)}])">${shIcon('upload')}<span>Share privately</span></button>`;
