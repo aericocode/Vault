@@ -238,7 +238,7 @@ try {
 step('bundle worker threads (embedded)');
 try {
   const esbuild = require(path.join(NM, 'esbuild'));
-  for (const [key, entry] of [['flow-worker.js', 'lib/flow/worker.js']]) {
+  for (const [key, entry] of [['flow-worker.js', 'lib/flow/worker.js'], ['peoplepack-worker.js', 'lib/peoplepack/worker.js']]) {
     const out = path.join(BUILD, 'workers', key);
     const r = esbuild.buildSync({
       absWorkingDir: REPO,

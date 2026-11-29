@@ -351,6 +351,7 @@ function ftRenderHome() {
             </label>
             <button class="ft-pill" type="button" id="ftSortBtn" aria-haspopup="menu"></button>
             ${ftSizeHtml('ftSize', 'people', 'Card size')}
+            <button class="ft-btn ghost ft-btn-md" type="button" data-ft-share aria-haspopup="menu">Share people${facesIcon('caret', 'ft-caret') || ' ▾'}</button>
           </div>
           <div class="ft-row ft-chips" id="ftChips" role="group" aria-label="Show"></div>
           <div class="ft-checking" id="ftStrip" hidden></div>
@@ -525,6 +526,7 @@ async function ftLoadReview() {
   try { FT.review = ftReviewMinusSkipped(await ftApi(`/api/faces/review?limit=${limit}`, { background: true })); }
   catch { return; }
   ftPaintReview();
+  ftWantPackPeople((FT.review.pairs || []).flatMap(pr => [pr.a, pr.b]), () => ftPaintReview());
 }
 
 function ftEmptyText() {
@@ -640,10 +642,27 @@ function ftNameItHtml(p) {
   return `<div class="ft-nm-slot"><button class="ft-addname ft-nameit" type="button" data-ft-nameit="${p.id}" title="Add a name">Not named yet</button></div>`;
 }
 
+/**
+ * Someone with no faces of their own whose fingerprints came from a people
+ * pack (player-lib/peoplepack.js): their picture is the blank stand-in and
+ * they have 0 files, so a short line says where they come from.
+ */
+function ftFromPack(p) {
+  return !!(p && p.name && !p.files && typeof peoplepackFromPack === 'function' && peoplepackFromPack(p.id));
+}
+const FT_FROM_PACK_HTML = '<div class="pp-from-pack" title="Known from a people pack. No faces of their own yet.">From a people pack</div>';
+
+/** Pairs or a page with such a person: fetch who they are once, then draw again. */
+function ftWantPackPeople(people, repaint) {
+  if (typeof peoplepackLoadPackPeople !== 'function' || typeof peoplepackPackPeopleKnown !== 'function' || peoplepackPackPeopleKnown()) return;
+  if (!people.some(p => p && p.name && !p.files)) return;
+  peoplepackLoadPackPeople().then(() => { if (peoplepackPackPeopleKnown()) repaint(); });
+}
+
 /** A name under a pair's face, or "Not named yet" (opens the name field). */
 function ftPairName(p) {
   const name = ftName(p);
-  return `<div class="ft-f2">${name ? `<div class="ft-pname">${ftEsc(name)}</div>` : ftNameItHtml(p)}</div>`;
+  return `<div class="ft-f2">${name ? `<div class="ft-pname">${ftEsc(name)}</div>${ftFromPack(p) ? FT_FROM_PACK_HTML : ''}` : ftNameItHtml(p)}</div>`;
 }
 
 /** The three answers' words, everywhere a pair is asked about. */
@@ -849,6 +868,7 @@ function ftPaintDialog(toast) {
     return `<div class="ft-col">
       ${ftCropImg(p.coverUrl, 'ft-big')}
       ${name ? `<div class="ft-who">${ftEsc(name)}</div>` : ftNameItHtml(p)}
+      ${ftFromPack(p) ? FT_FROM_PACK_HTML : ''}
       <div class="ft-sub">${ftPlural(p.files, 'file', 'files')}${kinds ? ` · ${kinds}` : ''}</div>
       <div class="ft-files">${((typeof thumbsOff === 'function' && thumbsOff()) ? [] : (sample || [])).slice(0, 3).map(id => `<img class="ft-file tile-img" src="/thumb/${id}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">`).join('')}</div>
     </div>`;
@@ -1103,7 +1123,7 @@ async function ftNameOptions(nm) {
   if (!v) { nm.opts = []; ftPaintDrop(nm); return; }
   let list = [];
   try {
-    const qs = new URLSearchParams({ filter: 'named', q: v, sort: 'name', limit: '5' });
+    const qs = new URLSearchParams({ filter: 'named', q: v, sort: 'name', limit: '5', withEmpty: '1' });
     list = ((await ftApi(`/api/faces/people?${qs}`, { background: true })).people || []).filter(p => p.id !== nm.id);
   } catch {}
   if (seq !== nm.seq || FT.naming !== nm) return;
@@ -1156,6 +1176,8 @@ function ftPickOption(nm, o) {
   if (o.person && ftPairSame(nm, o.person.id)) return;
   // A picker (add faces to someone): an existing person is simply the answer.
   if (o.person && nm.pickPerson) { ftCloseNaming(); nm.pickPerson(o.person); return; }
+  // A name with no faces yet (one a people pack brought in): naming takes it over, nothing to ask.
+  if (o.person && !o.person.files && o.person.name) { ftSaveName(nm, o.person.name); return; }
   if (o.person) { nm.seq++; nm.ask = o.person; nm.askName = o.person.name; ftPaintDrop(nm); return; }
   ftSaveName(nm, o.name);
 }
@@ -1530,6 +1552,7 @@ async function ftLoadPerson() {
     FT.fileIds = (files.ids || []);
     FT.fileInfo = files.files || {};
     ftPaintPerson();
+    ftWantPackPeople([person], () => { if (FT.person === person) ftPaintPerson(); });
     await applyFilters();
   })();
   return FT.filesReady;
@@ -1590,6 +1613,7 @@ function ftPaintPerson() {
           <button class="ft-icon-btn ft-favbtn${p.favorite ? ' on' : ''}" type="button" data-ft-fav aria-pressed="${!!p.favorite}" aria-label="Favorite" title="${p.favorite ? 'Remove from favorites' : 'Add to favorites'}">${facesIcon('star', 'ft-favico') || '★'}</button>
         </div>
         <div class="ft-stats"><span class="ft-stats-full">${ftEsc(stats.join(' · '))}</span><span class="ft-stats-short" title="${ftEsc(stats.join(' · '))}" aria-label="${ftEsc(stats.join(' · '))}">${ftEsc([stats[0], ...(t ? [`${t} on screen`] : [])].join(' · '))}</span></div>
+        ${ftFromPack(p) ? FT_FROM_PACK_HTML : ''}
         <div class="ft-acts">
           <button class="ft-btn ft-btn-md" type="button" data-ft-play="0">${facesIcon('play', 'ft-bico') || '▶'} Play all</button>
           <button class="ft-btn ghost ft-btn-md ft-dots" type="button" data-ft-play="1" aria-label="Shuffle" title="Shuffle">${facesIcon('shuffle') || 'Shuffle'}</button>
@@ -2120,7 +2144,7 @@ function ftMergeWith(anchor) {
   let rows = [];
   const load = async () => {
     const s = ++seq;
-    const qs = new URLSearchParams({ filter: 'all', sort: input.value.trim() ? 'name' : 'files', q: input.value.trim(), limit: '9' });
+    const qs = new URLSearchParams({ filter: 'all', sort: input.value.trim() ? 'name' : 'files', q: input.value.trim(), limit: '9', withEmpty: '1' });
     let r;
     try { r = await ftApi(`/api/faces/people?${qs}`, { background: true }); } catch { return; }
     if (s !== seq) return;
@@ -2657,6 +2681,8 @@ function ftWire() {
       })));
       return;
     }
+    const share = t.closest('[data-ft-share]');
+    if (share) { e.stopPropagation(); if (typeof peoplepackShareMenu === 'function') peoplepackShareMenu(share); return; }
     const q = t.closest('[data-ft-queue]');
     if (q) { ftQueue(q.dataset.ftQueue); return; }
     if (t.closest('[data-ft-reviewall]')) { if (typeof facesPairsReviewOpen === 'function') facesPairsReviewOpen(t.closest('button')); else ftOpenReview(); return; }

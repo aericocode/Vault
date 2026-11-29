@@ -140,6 +140,8 @@ app.use('/api/library', libraryRoutes.bodyErrorHandler);
 // Share privately: a bad body never reaches the default handler's log line,
 // which can quote the body (server/share-routes.js).
 app.use('/api/share', require('./share-routes').bodyErrorHandler);
+// People packs: the same, for bodies that carry a pack password.
+app.use('/api/peoplepacks', require('./peoplepack-routes').bodyErrorHandler);
 
 // ── Vault lock (routes stay reachable while locked; everything below gates) ──
 
@@ -2609,7 +2611,9 @@ const FIND_FOLDER_PICKER_PS1 = PICKER_CS_TOP + PICKER_BODY_FIND_FOLDER + PICKER_
 // declares those (IFileSaveDialog's own methods come after them in the vtable
 // and are left out). Everything that varies comes in through environment
 // variables, never spliced into the script text, so a collection name cannot
-// change the code: VAULT_SAVE_NAME (default file name). M3U8 only. Options:
+// change the code: VAULT_SAVE_NAME (default file name), and for files other
+// than playlists VAULT_SAVE_EXT (no dot), VAULT_SAVE_TYPE (the file type line)
+// and VAULT_SAVE_TITLE (title and button); left out, an M3U8 playlist. Options:
 // overwrite prompt, strict file type, path must exist, file system only, not
 // read-only. Its own remembered folder (SAVER_CLIENT_GUID; SetClientGuid sits
 // in the same IFileDialog slot as in the pickers' interface, just before
@@ -2695,7 +2699,9 @@ namespace VaultSave {
     public static string Save() {
       EnsureDpiAware();
       try { SetPreferredAppMode(2); } catch {}
-      const string ext = "m3u8";
+      string ext = Env("VAULT_SAVE_EXT"); if (ext == "") ext = "m3u8";
+      string typeName = Env("VAULT_SAVE_TYPE"); if (typeName == "") typeName = "M3U8 playlist (*.m3u8)";
+      string title = Env("VAULT_SAVE_TITLE"); if (title == "") title = "Save playlist";
 
       IntPtr owner = CreateWindowEx(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, "STATIC", "",
         WS_POPUP, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, GetModuleHandle(null), IntPtr.Zero);
@@ -2710,14 +2716,14 @@ namespace VaultSave {
         // FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOREADONLYRETURN
         dlg.SetOptions(fos | 0x2 | 0x4 | 0x8 | 0x40 | 0x800 | 0x8000);
         var types = new FilterSpec[1];
-        types[0].Name = "M3U8 playlist (*.m3u8)";
+        types[0].Name = typeName;
         types[0].Spec = "*." + ext;
         dlg.SetFileTypes(1, types);
         dlg.SetFileTypeIndex(1);
         dlg.SetDefaultExtension(ext);
         dlg.SetFileName(Env("VAULT_SAVE_NAME"));
-        dlg.SetTitle("Save playlist");
-        dlg.SetOkButtonLabel("Save playlist");
+        dlg.SetTitle(title);
+        dlg.SetOkButtonLabel(title);
         uint hr = dlg.Show(owner);
         if (hr != 0) return "${PICK_CANCEL}";      // dismissed / closed
         IShellItem item; dlg.GetResult(out item);
@@ -4151,6 +4157,20 @@ app.use('/api', require('./faces-routes').buildRouter());
 // ── Studios (files and people grouped by studio — see lib/studios.js) ──────
 app.use('/api', require('./studios-routes').buildRouter());
 
+// ── People packs (names, studios and memberships shared in a password-locked
+//    file — see lib/peoplepack/). Export saves through the Save As window. ──
+const peoplepackRouter = require('./peoplepack-routes').buildRouter({
+  pickCancel: PICK_CANCEL,
+  saveDialog: (res, name, onClose) => spawnPicker(res, SAVER_PS1, 'save', onClose, {
+    env: {
+      VAULT_SAVE_NAME: name, VAULT_SAVE_EXT: 'vaultpeople',
+      VAULT_SAVE_TYPE: 'People pack (*.vaultpeople)', VAULT_SAVE_TITLE: 'Save people pack',
+    },
+    native: { mode: 'save', key: 'peoplepack', title: 'Save people pack', filter: { label: 'People packs', exts: ['vaultpeople'] }, name },
+  }),
+});
+app.use('/api', peoplepackRouter);
+
 // ── Stream tags (lanes of the user's own labels for stream sets, kept apart
 //    from the library's tags — see lib/stream-tags.js) ─────────────────────
 app.use('/api', require('./stream-tags-routes').buildRouter());
@@ -4901,4 +4921,6 @@ module.exports = {
   // Tests only: fake pickers and drop resolver for Import playlist (null restores).
   _setPlaylistDialogsForTest: playlistImportRoutes._setDialogsForTest,
   _playlistPickerScripts: { playlist: PLAYLIST_PICKER_PS1, folder: FIND_FOLDER_PICKER_PS1 },
+  // Tests only: fake Save As window for people pack export (null restores).
+  _setPeoplePackSaveDialogForTest: peoplepackRouter._setSaveDialogForTest,
 };

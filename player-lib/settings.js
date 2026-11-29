@@ -1353,6 +1353,7 @@
     if (id === 'shortcuts' && typeof shortcutsWireSettings === 'function') shortcutsWireSettings();
     if (id === 'stage' && typeof stageSettingsWire === 'function') stageSettingsWire(body);
     if (id === 'sharing' && typeof shareSettingsWire === 'function') shareSettingsWire(body);
+    if (id === 'sharing' && typeof peoplepackSettingsWire === 'function') peoplepackSettingsWire(body);
     if (id === 'seedpacks') wireSeedpacksSection();
     if (id === 'about') loadAbout();
     // The Move to Cove tab polls too, and only while it is on screen.
@@ -5213,7 +5214,8 @@
     faces:     () => (typeof facesSettingsHtml === 'function' ? facesSettingsHtml() : ''),
     shortcuts: () => (typeof shortcutsSettingsHtml === 'function' ? shortcutsSettingsHtml() : ''),
     stage:     () => (typeof stageSettingsHtml === 'function' ? stageSettingsHtml() : ''),
-    sharing:   () => (typeof shareSettingsHtml === 'function' ? shareSettingsHtml() : ''),
+    sharing:   () => (typeof shareSettingsHtml === 'function' ? shareSettingsHtml() : '')
+      + (typeof peoplepackSettingsHtml === 'function' ? peoplepackSettingsHtml() : ''),
     guides:    RENDERERS_guides,
     models:    () => aiScanOffNote() + (window.vaultScanSettingsHtml ? window.vaultScanSettingsHtml() : '') + RENDERERS_models(),
     seedpacks: () => aiScanOffNote() + RENDERERS_seedpacks(),

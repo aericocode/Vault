@@ -188,6 +188,7 @@ function stRenderHome() {
             </label>
             <button class="ft-pill" type="button" id="stSortBtn" aria-haspopup="menu"></button>
             <button class="st-new" type="button" data-st-new>+ New studio</button>
+            <button class="ft-btn ghost ft-btn-md" type="button" data-st-share aria-haspopup="menu">Share studios${stIcon('caret', 'ft-caret') || ' ▾'}</button>
           </div>
           <div class="ft-row ft-chips">
             <span class="st-chips" id="stChips" role="group" aria-label="Show"></span>
@@ -836,7 +837,7 @@ function stAddPerson(anchor) {
   const load = async () => {
     const q = ++seq;
     const v = input.value.trim();
-    const qs = new URLSearchParams({ filter: 'all', sort: v ? 'name' : 'files', q: v, limit: '12' });
+    const qs = new URLSearchParams({ filter: 'all', sort: v ? 'name' : 'files', q: v, limit: '12', withEmpty: '1' });
     let r;
     try { r = await facesApi(`/api/faces/people?${qs}`, { background: true }); }
     catch (err) {
@@ -1237,6 +1238,8 @@ function stWire() {
     const nw = t.closest('[data-st-new]');
     if (nw) { stNewStudio(nw); return; }
     if (t.closest('[data-st-auto]')) { stAutoMatch(); return; }
+    const share = t.closest('[data-st-share]');
+    if (share) { e.stopPropagation(); if (typeof peoplepackShareMenu === 'function') peoplepackShareMenu(share, { studios: true }); return; }
     if (t.closest('[data-st-showmore]')) { ST.limit += ST_PAGE; stLoadList(); return; }
     const card = t.closest('.st-card');
     if (card) { stOpenStudio(Number(card.dataset.studio)); return; }

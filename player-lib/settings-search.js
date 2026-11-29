@@ -195,6 +195,12 @@ const SETTINGS_INDEX = [
   { page: 'sharing', id: 'shareCopyFormat', label: 'Copy format',
     desc: 'What Copy as block puts on the clipboard: link, code, password, name.',
     keywords: ['share', 'gofile', 'upload', 'copy', 'format', 'clipboard', 'block', 'template'] },
+  // People packs (player-lib/peoplepack.js)
+  { page: 'sharing', id: 'peoplePacks', label: 'People packs',
+    desc: 'Make a locked file of names, studios and face fingerprints for a friend, open one they gave you, or take a pack out again.',
+    keywords: ['people pack', 'share people', 'share studios', 'names', 'performers', 'creators', 'models', 'studios',
+      'import', 'export', 'vaultpeople', 'friend', 'take out', 'undo', 'face fingerprints', 'fingerprints',
+      'remove imported fingerprints'] },
   { page: 'sharing', id: 'shareRememberPasswords', label: 'Remember passwords of past shares',
     desc: 'Turning it off deletes the stored passwords.',
     keywords: ['share', 'gofile', 'upload', 'password', 'remember', 'forget'] },

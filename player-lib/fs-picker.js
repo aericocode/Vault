@@ -8,7 +8,7 @@
    this instead:
 
      const picked = await vaultFsPicker.fromReply(reply, { kind });
-       kind: 'folder' | 'files' | 'playlist' | 'findFolder' | 'save' | 'mpv'
+       kind: 'folder' | 'files' | 'playlist' | 'findFolder' | 'save' | 'peoplepack' | 'mpv'
        → a path (string), an array of paths (kind 'files'), or null (Cancel)
 
    It lists one folder at a time through GET /api/fs/list (read-only on the
@@ -68,6 +68,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { decodeUr
     save: { mode: 'save', title: 'Save playlist as',
       sub: 'Pick a folder and a name. Other players can open the file.',
       primary: 'Save', empty: 'No playlists in this folder yet.' },
+    peoplepack: { mode: 'save', title: 'Save people pack as',
+      sub: 'Pick a folder and a name. You pass the file along yourself.',
+      primary: 'Save', empty: 'No people packs in this folder yet.' },
     mpv: { mode: 'exe', title: 'Choose mpv',
       sub: 'Pick the mpv program. Most systems keep it in /usr/bin. If it is missing, install mpv from your distribution’s packages (not Flatpak or Snap).',
       primary: 'Use this mpv', empty: 'No programs here.' },

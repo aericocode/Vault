@@ -1,0 +1,135 @@
+/* =========================================================================
+   PEOPLE PACKS (player-lib/peoplepack.js): the People packs card in
+   Settings > Private sharing, and the Make a pack and Open a pack windows.
+   The windows sit on the share dialog shell (css/share.css, css/vault.css);
+   this file only adds what is new. Theme colours only.
+   ========================================================================= */
+
+/* The card */
+.pp-added { display: flex; flex-direction: column; gap: 8px; padding-top: 0.8rem; margin-top: 0.4rem; border-top: 1px solid var(--border); }
+.pp-added-h { margin: 0; font-size: 0.9rem; font-weight: 600; color: var(--text-primary); }
+.pp-packs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.pp-pack { display: flex; align-items: center; gap: 16px; }
+.pp-pack-text { flex: 1 1 auto; min-width: 0; }
+.pp-pack-name { overflow-wrap: anywhere; color: var(--text-primary); }
+.pp-pack-line { font-size: 0.8rem; color: var(--text-secondary); }
+.pp-empty { margin: 0; }
+
+/* The windows */
+.share-dlg.pp-dlg { width: min(760px, 96vw); display: flex; flex-direction: column; gap: 12px; }
+:where(body.layout-modern) .share-dlg.pp-dlg { width: min(760px, 100%); }
+.pp-panel { display: flex; flex-direction: column; gap: 12px; }
+.pp-panel[hidden] { display: none; }
+.pp-head-right { display: flex; align-items: center; gap: 12px; flex: none; }
+.pp-steps { display: flex; gap: 10px; margin: 0; padding: 0; list-style: none; font-size: 0.8rem; color: var(--text-secondary); }
+.pp-steps li[aria-current="step"] { color: var(--accent-fg); font-weight: 600; }
+.pp-panel h4, .pp-h { margin: 0; font-size: 0.9rem; font-weight: 600; color: var(--text-primary); }
+.pp-panel h5 { margin: 0; font-size: 0.84rem; font-weight: 600; color: var(--text-primary); }
+.pp-sec-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.pp-sec-head p { margin: 0; }
+
+.pp-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.pp-search { flex: 1 1 14rem; display: flex; min-width: 0; }
+.pp-search .vault-input { width: 100%; box-sizing: border-box; }
+.pp-pills { display: flex; gap: 6px; }
+.pp-pill {
+  min-height: 2.4rem; padding: 0 0.85rem; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--bg-tertiary); color: var(--text-primary); cursor: pointer; font: inherit; font-size: 0.82rem;
+}
+.pp-pill[aria-pressed="true"] { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-fg); }
+.pp-pill:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
+.pp-allnone { display: flex; gap: 14px; font-size: 0.8rem; }
+
+.pp-list {
+  border: 1px solid var(--border); border-radius: 8px; background: var(--bg-primary);
+  max-height: 22rem; overflow-y: auto; display: flex; flex-direction: column;
+}
+.pp-list-open { max-height: 26rem; }
+.pp-list-note { margin: 0; padding: 0.8rem; font-size: 0.86rem; color: var(--text-secondary); }
+.pp-row { display: flex; align-items: center; gap: 12px; padding: 8px 12px; min-height: 3rem; box-sizing: border-box; }
+.pp-row + .pp-row { border-top: 1px solid var(--border); }
+label.pp-row, .pp-row-pick { cursor: pointer; }
+.pp-new { flex-direction: column; align-items: stretch; gap: 4px; }
+.pp-row-pick { display: flex; align-items: center; gap: 12px; }
+.pp-row input[type="checkbox"] { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--accent-native); }
+.pp-av {
+  width: 34px; height: 34px; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--accent-bg); color: var(--accent-fg); font-size: 0.72rem; font-weight: 600;
+}
+.pp-av-studio { border-radius: 8px; background: var(--bg-tertiary); color: var(--text-secondary); }
+.pp-row-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.pp-name { overflow-wrap: anywhere; color: var(--text-primary); }
+.pp-row-text small { font-size: 0.76rem; color: var(--text-secondary); overflow-wrap: anywhere; }
+.pp-tag {
+  display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 9px; font-size: 0.7rem;
+  background: var(--bg-tertiary); color: var(--text-secondary); vertical-align: 1px;
+}
+.pp-sel { flex: none; }
+.pp-sel .share-sel { max-width: 16rem; }
+.pp-more-btn { align-self: center; margin: 8px; }
+
+.pp-more { font-size: 0.78rem; color: var(--text-secondary); }
+.pp-new .pp-more { margin-left: 64px; }
+.pp-more summary { cursor: pointer; width: fit-content; }
+.pp-more summary:focus-visible, .pp-fold summary:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
+.pp-more dl { margin: 6px 0 2px; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; }
+.pp-more dt { color: var(--text-secondary); }
+.pp-more dd { margin: 0; color: var(--text-primary); overflow-wrap: anywhere; }
+.pp-link { display: block; font-family: ui-monospace, Consolas, monospace; font-size: 0.74rem; }
+.pp-desc { white-space: pre-wrap; max-height: 8rem; overflow-y: auto; }
+
+.pp-opts { display: flex; flex-direction: column; gap: 6px; }
+.pp-opts small, .pp-fs small { display: block; color: var(--text-secondary); font-size: 0.78rem; }
+.pp-fs { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.pp-fs legend { padding: 0; margin-bottom: 4px; font-size: 0.88rem; }
+.pp-fs .share-tick { margin-left: 28px; }
+
+.pp-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 10px; }
+.pp-tiles > div { border: 1px solid var(--border); border-radius: 8px; background: var(--bg-primary); padding: 0.5rem 0.75rem; }
+.pp-tiles b { display: block; font-size: 1.15rem; color: var(--text-primary); }
+.pp-tiles span { font-size: 0.76rem; color: var(--text-secondary); }
+.pp-fold > summary { cursor: pointer; font-size: 0.84rem; color: var(--accent-fg); width: fit-content; }
+.pp-fold[open] { display: flex; flex-direction: column; gap: 8px; }
+
+.pp-file { display: flex; align-items: center; gap: 16px; }
+.pp-file-text { flex: 1 1 auto; min-width: 0; }
+.pp-file-name { overflow-wrap: anywhere; color: var(--text-primary); }
+.pp-field-err { font-size: 0.8rem; color: var(--m-danger-text); }
+.pp-field-err[hidden] { display: none; }
+.pp-summary { line-height: 1.5; }
+.pp-path { overflow-wrap: anywhere; font-size: 0.82rem; }
+.pp-result { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 0.88rem; }
+.pp-result b { color: var(--text-primary); }
+.pp-actions-split { align-items: center; }
+.pp-foot-note { margin: 0 auto 0 0; max-width: 24rem; }
+
+/* Face fingerprints */
+.pp-fprow { display: flex; align-items: center; gap: 16px; padding-top: 0.6rem; border-top: 1px solid var(--border); }
+.pp-fp-off { margin: 0 0 0 28px; }
+.pp-fp-models .share-tick { margin-left: 28px; }
+.pp-fp-models[hidden], [data-pp-stage2-choose][hidden], [data-pp-stage2-lock][hidden] { display: none; }
+.pp-fp-models legend { margin: 0 0 0 28px; font-size: 0.84rem; font-weight: 600; color: var(--text-primary); }
+.pp-fp-models > p { margin: 0 0 0 28px; }
+/* Step 2: getting fingerprints for the other face model (mockup ExportLock). */
+.pp-prep { display: flex; flex-direction: column; gap: 8px; }
+.pp-prep[hidden] { display: none; }
+.pp-prep p { margin: 0; line-height: 1.5; }
+.pp-prep-head { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 0.86rem; color: var(--text-primary); }
+.pp-bar { height: 6px; border-radius: 999px; background: var(--bg-tertiary); overflow: hidden; }
+.pp-bar > i { display: block; height: 100%; background: var(--accent); transition: width 0.3s; }
+.pp-prep-actions { display: flex; justify-content: flex-end; }
+@media (prefers-reduced-motion: reduce) { .pp-bar > i { transition: none; } }
+.pp-fp-note { display: flex; flex-direction: column; gap: 8px; border-color: var(--accent); }
+.pp-fp-note p { margin: 0; line-height: 1.5; font-size: 0.86rem; }
+.pp-fp-line { margin: 0; }
+/* Faces: a person known only from a people pack (player-lib/faces-tab.js) */
+.pp-from-pack { font-size: 0.72rem; color: var(--text-secondary); overflow-wrap: anywhere; }
+.ft-f2 .pp-from-pack, .ft-col .pp-from-pack { text-align: center; }
+
+@media (max-width: 560px) {
+  .pp-tiles { grid-template-columns: 1fr; }
+  .pp-row.pp-look { flex-wrap: wrap; }
+  .pp-sel { width: 100%; }
+  .pp-sel .share-sel { max-width: none; width: 100%; }
+  .pp-head-right .pp-steps { display: none; }
+}
