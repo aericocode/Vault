@@ -569,6 +569,8 @@
     return local ? `Vault on this computer, port ${port}` : `Vault at ${location.host}`;
   }
 
+  const LOCK_EXIT_HINT = 'Stops Vault on this computer without unlocking it. Start it again from its folder.';
+
   function showLockOverlay() {
     if (document.getElementById('vaultLockScreen')) return;
     document.getElementById('vaultPassModal')?.remove();
@@ -611,6 +613,8 @@
         </form>
         <p class="vault-lock-err" id="vaultLockErr" role="alert"></p>
         <p class="vault-lock-addr">${esc(whereLine())}</p>
+        <button type="button" class="vault-lock-exit" id="vaultLockExit"
+                title="${esc(LOCK_EXIT_HINT)}">Exit Vault</button>
       </div>`;
     document.body.appendChild(ov);
     // Keep Tab and screen readers on the lock screen: nothing behind it is
@@ -622,8 +626,27 @@
     applyInstanceName(_instanceName);
     wireEyeToggles(ov);
     bindUnlock(ov, secs);
+    bindLockExit(ov);
     if (secs === 0) ov.querySelector('#vaultUnlockPass').focus();
     else ov.querySelector('#vaultHoldTarget').focus();
+  }
+
+  /* Exit Vault on the lock screen: stopping a locked Vault without unlocking
+     it (a Vault double-clicked on Linux has no terminal to close). The same
+     confirm and "Vault has stopped" page as the Settings button
+     (exit-vault.js), told it is locked, so the confirm carries no line about
+     shares or scans: the lock screen shows nothing about the library. The
+     server lets exactly this one request through its lock gate. Quiet, under
+     everything else, after Unlock in the Tab order. Not disabled while the
+     confirm is open (exit-vault.js ignores a second press), so focus can come
+     back to it on Cancel. */
+  function bindLockExit(ov) {
+    const btn = ov.querySelector('#vaultLockExit');
+    if (!btn) return;
+    btn.addEventListener('click', () => {
+      if (typeof window.vaultExitVault !== 'function') return;
+      window.vaultExitVault({ locked: true }).catch(() => {});
+    });
   }
 
   function bindUnlock(ov, secs) {

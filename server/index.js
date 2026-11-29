@@ -228,9 +228,33 @@ function isLockGatedPath(rawPath) {
     return LOCK_GATED_PREFIXES.some(pre => p === pre || p.startsWith(pre + '/'));
   });
 }
+
+/* The ONE request the gate lets through while locked: Exit Vault on the lock
+   screen. Someone at the computer can already stop a locked Vault (close its
+   terminal, end the process); a Vault double-clicked on Linux has neither, so
+   without this the only way to stop it was to unlock it first.
+   The match is exact on purpose, stricter than routing: POST, and the request
+   target byte for byte "/api/exit". No query string, no trailing or doubled
+   slash, no other case, no percent-encoding: anything else stays a data path
+   and answers 423. It does not call next(): the request goes straight to the
+   exit handler, so no other route or middleware past this gate runs while
+   locked. The handler keeps every guard it has when unlocked (Origin naming
+   this server, Sec-Fetch-Site same-origin when sent, JSON {"exit": true}),
+   after the Host, Fetch Metadata and Origin gates above. It never calls
+   vault.touch() and never unlocks: the library stays closed until the
+   process ends. GET /api/exit (what a stop would cut short) stays behind the
+   gate, so a locked Vault's confirm says nothing about shares or scans. */
+const EXIT_ROUTE = '/api/exit';
+function _isLockedExitRequest(req) {
+  return req.method === 'POST' && req.originalUrl === EXIT_ROUTE && req.url === EXIT_ROUTE;
+}
+
 app.use((req, res, next) => {
   if (!isLockGatedPath(req.path)) return next();
-  if (vault.isLocked()) return res.status(423).json({ error: 'Vault is locked. Unlock it first.', code: 'VAULT_LOCKED' });
+  if (vault.isLocked()) {
+    if (_isLockedExitRequest(req)) return _handleExitPost(req, res);
+    return res.status(423).json({ error: 'Vault is locked. Unlock it first.', code: 'VAULT_LOCKED' });
+  }
   // Timed background polls (the unscanned-row watcher, for one) mark
   // themselves so they do not count as the user being present; otherwise a
   // library with a single unscanned file could never auto-lock.
@@ -897,16 +921,17 @@ app.get('/api/about', (req, res) => {
   res.json({ name: 'Vault', version: pkg.version, platform: process.platform });
 });
 
-/* ── Exit Vault (Settings > General) ────────────────────────────────────────
+/* ── Exit Vault (Settings, and the lock screen) ─────────────────────────────
    A Vault double-clicked on Linux runs with no terminal window, so there was
    no visible way to stop it. POST /api/exit runs the same graceful shutdown
    as Ctrl+C (_gracefulExit): it answers first, then shuts down.
 
    Guards. Every route already has the Host allowlist (DNS rebinding), Fetch
    Metadata (another site's request) and the Origin check for writes. Being
-   under /api it also sits behind the lock gate: 423 while the library is
-   locked, like Settings itself, which needs an unlocked library. On top of
-   those, this route alone:
+   under /api it also sits behind the lock gate, which lets exactly one
+   request through while locked: POST to the exact target "/api/exit", handed
+   straight to _handleExitPost (see _isLockedExitRequest by the gate). GET
+   /api/exit stays 423 while locked. On top of those, this route alone:
     - needs an Origin naming this server. The general check lets a write with
       no Origin through (curl, native tools); browsers send Origin on every
       POST, so a missing one is never Vault's own page;
@@ -964,9 +989,12 @@ function _exitActivity() {
   return { share, aiScan };
 }
 
+// Behind the lock gate in every state: while locked it answers 423, so the
+// lock screen's confirm cannot learn whether a share or a scan is running.
 app.get('/api/exit', (req, res) => res.json(_exitActivity()));
 
-app.post('/api/exit', (req, res) => {
+/** POST /api/exit. Also called by the lock gate for the exact locked request. */
+function _handleExitPost(req, res) {
   const refused = _exitRefusal(req);
   if (refused) {
     console.warn(`[exit] refused (${refused.code})`);
@@ -975,7 +1003,7 @@ app.post('/api/exit', (req, res) => {
   if (_exitStarted) return res.json({ ok: true, stopping: true });
   _exitStarted = true;
   console.log('');
-  console.log('  Exit Vault was pressed in Settings. Vault is stopping.');
+  console.log(`  Exit Vault was pressed ${vault.isLocked() ? 'on the lock screen' : 'in Settings'}. Vault is stopping.`);
   console.log('');
   // The answer goes out before anything stops. Connection: close, so the
   // browser does not send its next request down this socket as it closes.
@@ -993,7 +1021,9 @@ app.post('/api/exit', (req, res) => {
   res.on('close', go);
   res.set('Connection', 'close');
   res.json({ ok: true });
-});
+}
+
+app.post(EXIT_ROUTE, _handleExitPost);
 
 // Settings › About › Copy diagnostics: a plain-text report (version, OS,
 // distro, desktop session, GPU, tool versions) for bug reports. Read only,

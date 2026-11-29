@@ -1,10 +1,13 @@
 /* =========================================================================
-   Exit Vault: the button at the bottom of Settings > General (both looks).
+   Exit Vault: the button under the Settings menu, and the small Exit Vault
+   on the lock screen (vault-ui.js).
 
    A Vault double-clicked on Linux runs with no terminal window, so this is
    the visible way to stop it. The press asks first, in the app's own confirm
    (vault-dialogs.js), with one line for each kind of work it would cut short
-   (a share packing or uploading, an AI scan). Only a yes sends
+   (a share packing or uploading, an AI scan). From the lock screen it asks
+   the same, without those lines: a locked Vault says nothing about what is
+   running (the server keeps GET /api/exit behind the lock). Only a yes sends
    POST /api/exit (server/index.js), which answers and then runs the same
    shutdown as Ctrl+C.
 
@@ -17,7 +20,9 @@
 
    If Vault does not answer yes, the press says so and everything carries on.
 
-   Hook: settings.js calls window.vaultExitVault() from the button.
+   Hooks: settings.js calls window.vaultExitVault() from its button;
+   vault-ui.js calls window.vaultExitVault({ locked: true }) from the lock
+   screen.
    ========================================================================= */
 
 (function () {
@@ -38,7 +43,10 @@
   }
 
   /** What would stop, or nothing when Vault does not say (the confirm still shows). */
-  async function activityNow() {
+  async function activityNow({ locked = false } = {}) {
+    // Locked: not asked at all. The lock screen shows nothing about the
+    // library, so its confirm does not either (the server would answer 423).
+    if (locked) return null;
     try {
       const r = await fetch('/api/exit');
       if (!r.ok) return null;
@@ -52,18 +60,30 @@
     return s && /^[#(),./%\w\s'"-]+$/.test(s) ? s : fallback;
   };
 
-  /** The colors and font on screen now, for the stopped page. */
+  const seeThrough = (bg) => {
+    const s = String(bg || '').replace(/\s+/g, '');
+    return !s || s === 'transparent' || /^rgba\(\d+,\d+,\d+,0\)$/.test(s);
+  };
+
+  /** The colors and font on screen now, for the stopped page. From the lock
+   *  screen, the lock screen's own colors, so the page does not flash. */
   function exitVaultColors() {
     const out = { bg: '#0f0f0f', fg: '#e0e0e0', muted: '#a0a0a0', font: 'system-ui, sans-serif' };
     try {
       const root = getComputedStyle(document.documentElement);
       const body = getComputedStyle(document.body);
       const token = (name) => String(root.getPropertyValue(name) || '').trim();
-      const bodyBg = String(body.backgroundColor || '').replace(/\s+/g, '');
-      const seeThrough = !bodyBg || bodyBg === 'transparent' || /^rgba\(\d+,\d+,\d+,0\)$/.test(bodyBg);
-      out.bg = cssSafe(seeThrough ? token('--bg-primary') : body.backgroundColor, out.bg);
-      out.fg = cssSafe(token('--text-primary') || body.color, out.fg);
-      out.muted = cssSafe(token('--text-secondary'), out.muted);
+      const lockEl = typeof document.getElementById === 'function' ? document.getElementById('vaultLockScreen') : null;
+      const lock = lockEl ? getComputedStyle(lockEl) : null;
+      if (lock && !seeThrough(lock.backgroundColor)) {
+        out.bg = cssSafe(lock.backgroundColor, out.bg);
+        out.fg = cssSafe(token('--m-text') || lock.color, out.fg);
+        out.muted = cssSafe(token('--m-text-2') || token('--text-secondary'), out.muted);
+      } else {
+        out.bg = cssSafe(seeThrough(body.backgroundColor) ? token('--bg-primary') : body.backgroundColor, out.bg);
+        out.fg = cssSafe(token('--text-primary') || body.color, out.fg);
+        out.muted = cssSafe(token('--text-secondary'), out.muted);
+      }
       out.font = cssSafe(body.fontFamily, out.font);
     } catch { /* defaults above */ }
     return out;
@@ -100,12 +120,15 @@
   /**
    * The button's press. Resolves to what happened: 'cancelled', 'stopped' or
    * 'failed' (and 'busy' for a press while one is already in hand).
+   * { locked: true } from the lock screen: the same confirm with no line about
+   * shares or scans, and the same stopped page.
    */
-  async function vaultExitVault() {
+  async function vaultExitVault(opts) {
+    const locked = !!(opts && opts.locked === true);
     if (busy) return 'busy';
     busy = true;
     try {
-      const lines = exitVaultBusyLines(await activityNow());
+      const lines = exitVaultBusyLines(await activityNow({ locked }));
       const message = ['Vault will stop on this computer. To use it again, start it from its folder.', ...lines].join('\n\n');
       const yes = await window.vaultConfirm(message, {
         title: 'Exit Vault?', okLabel: 'Exit Vault', cancelLabel: 'Cancel',

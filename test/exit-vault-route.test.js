@@ -3,7 +3,8 @@
  *
  * The route stops the whole server, so it is guarded more tightly than an
  * ordinary write: the general guards (Host allowlist, Fetch Metadata, the
- * Origin check, the lock gate) plus its own (an Origin naming this server is
+ * Origin check, the lock gate, which lets only the exact POST through while
+ * locked: test/exit-vault-locked.test.js) plus its own (an Origin naming this server is
  * required, Sec-Fetch-Site must be same-origin when sent, and the body must be
  * JSON {"exit": true}). These tests stub the shutdown (_setExitForTest) and
  * check it is reached exactly once, only by a request that passes all of them,
@@ -142,15 +143,16 @@ test('refused cross-origin, cross-site and under another Host name', async () =>
   assert.strictEqual(calls, 0);
 });
 
-test('refused while the library is locked', async () => {
+test('while locked: what would stop stays hidden (423); the press itself is the lock screen\'s Exit (test/exit-vault-locked.test.js)', async () => {
   stubExit();
   vault.bootLocked();
   try {
-    const r = await press();
-    assert.strictEqual(r.status, 423);
-    assert.strictEqual(r.json.code, 'VAULT_LOCKED');
     const g = await raw('GET', '/api/exit', { headers: { 'Sec-Fetch-Site': 'same-origin' } });
     assert.strictEqual(g.status, 423);
+    assert.strictEqual(g.json.code, 'VAULT_LOCKED');
+    // Another spelling of the path is a data path like any other.
+    const r = await raw('POST', '/api/exit/', { headers: pageHeaders(), body: JSON_YES });
+    assert.strictEqual(r.status, 423);
   } finally { vault._locked = false; }
   await settle();
   assert.strictEqual(calls, 0);
