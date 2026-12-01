@@ -31,6 +31,80 @@ test('getString trims, caps and falls back', () => {
     'a wrong type in the file falls back rather than throwing');
 });
 
+/*
+ * Saving. The disk is not really filled: fs.writeFileSync and fs.renameSync
+ * are swapped for stand-ins that fail the way a full disk or a locked file
+ * would, and put back afterwards.
+ */
+function _tmpLeft() {
+  return fs.readdirSync(tmp).filter((f) => f.endsWith('.tmp'));
+}
+
+function _withFs(stubs, fn) {
+  const saved = {};
+  for (const k of Object.keys(stubs)) { saved[k] = fs[k]; fs[k] = stubs[k](saved[k]); }
+  const warn = console.warn;
+  console.warn = () => {};
+  try { return fn(); } finally {
+    for (const k of Object.keys(saved)) fs[k] = saved[k];
+    console.warn = warn;
+  }
+}
+
+test('a normal save replaces the file and leaves no temporary file', () => {
+  const before = fs.readFileSync(appSettings.SETTINGS_PATH, 'utf8');
+  const next = appSettings.trySet({ autolockMinutes: 5 });
+  assert.ok(next, 'the save reports success');
+  assert.notStrictEqual(fs.readFileSync(appSettings.SETTINGS_PATH, 'utf8'), before);
+  assert.strictEqual(appSettings.getInt('autolockMinutes', 30), 5);
+  assert.deepStrictEqual(_tmpLeft(), []);
+});
+
+test('a temporary file that cannot be written leaves the real file untouched', () => {
+  appSettings.set({ autolockMinutes: 5 });
+  const before = fs.readFileSync(appSettings.SETTINGS_PATH);
+  let inPlace = false;
+  const out = _withFs({
+    writeFileSync: (real) => (file, data, opts) => {
+      if (String(file).endsWith('.tmp')) {
+        real(file, String(data).slice(0, 10), opts);     // half written, then the disk is full
+        const err = new Error('ENOSPC: no space left on device');
+        err.code = 'ENOSPC';
+        throw err;
+      }
+      inPlace = true;
+      return real(file, data, opts);
+    },
+  }, () => appSettings.trySet({ autolockMinutes: 60 }));
+  assert.strictEqual(out, null, 'the save reports failure');
+  assert.strictEqual(inPlace, false, 'the real file is not written in place');
+  assert.ok(fs.readFileSync(appSettings.SETTINGS_PATH).equals(before), 'the real file is byte for byte the same');
+  assert.strictEqual(appSettings.getInt('autolockMinutes', 30), 5);
+  assert.deepStrictEqual(_tmpLeft(), []);
+});
+
+test('a refused rename still saves, in place, and leaves no temporary file', () => {
+  appSettings.set({ autolockMinutes: 5 });
+  const out = _withFs({
+    renameSync: () => () => {
+      const err = new Error('EPERM: operation not permitted, rename');
+      err.code = 'EPERM';
+      throw err;
+    },
+  }, () => appSettings.trySet({ autolockMinutes: 15 }));
+  assert.ok(out, 'the save reports success');
+  assert.strictEqual(appSettings.getInt('autolockMinutes', 30), 15);
+  assert.deepStrictEqual(_tmpLeft(), []);
+});
+
+test('a leftover temporary file from a crashed run is replaced, not written through', () => {
+  const stale = `${appSettings.SETTINGS_PATH}.${process.pid}.tmp`;
+  fs.writeFileSync(stale, 'left over');
+  assert.ok(appSettings.trySet({ autolockMinutes: 10 }));
+  assert.strictEqual(appSettings.getInt('autolockMinutes', 30), 10);
+  assert.deepStrictEqual(_tmpLeft(), []);
+});
+
 test('getString on a corrupt file falls back', () => {
   const broken = path.join(tmp, 'broken.json');
   fs.writeFileSync(broken, '{ not json');
