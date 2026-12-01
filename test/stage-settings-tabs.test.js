@@ -26,7 +26,7 @@ function load({ store = {}, throwing = false, fetch = undefined } = {}) {
   };
   ctx.window = ctx;
   vm.createContext(ctx);
-  vm.runInContext(`${read('player-lib/settings-kit.js')}\n${read('player-lib/stage-countdown.js')}\n${read('player-lib/stage-settings-ui.js')}
+  vm.runInContext(`${read('player-lib/settings-kit.js')}\n${read('player-lib/stage-countdown.js')}\n${read('player-lib/track-progress.js')}\n${read('player-lib/stage-settings-ui.js')}
 ${read('player-lib/stream-tags-settings.js')}
     ;globalThis.__t = {
       html: () => stageSettingsHtml(),
@@ -42,6 +42,10 @@ ${read('player-lib/stream-tags-settings.js')}
         item: (s, id) => _stPicItemPatch({ ...STAGE_SETTINGS_DEFAULTS, ...s }, id),
         nothing: (s) => _stPicNothingPatch({ ...STAGE_SETTINGS_DEFAULTS, ...s }),
         hint: (s) => _stPicHint(_stPicState({ ...STAGE_SETTINGS_DEFAULTS, ...s })),
+        when: (s, k) => _stPicWhenPatch({ ...STAGE_SETTINGS_DEFAULTS, ...s }, k),
+        moment: (m) => { _stagePreviewMoment = m; },
+        rows: (s) => _stagePictureRows({ ...STAGE_SETTINGS_DEFAULTS, ...s }),
+        num: (raw, min, max) => _stNumValue(raw, min, max),
       },
     };`, ctx);
   return ctx.__t;
@@ -109,16 +113,23 @@ test(`the Countdown pill has Set up beside it, which opens the countdown's three
   assert.match(panels(t.html()).screen.html, /data-stage-cd-toggle aria-controls="stageCdMore" aria-expanded="false" hidden>Set up</);
 });
 
-test(`"On the Stage picture" draws the mockup's two rows of pills, the format choice beside Time, and the note`, () => {
+test(`"On the Stage picture" draws three rows of pills (Show, Appear, Stay on after), the format choice beside Time, the preview and the note`, () => {
   const t = load();
   const html = panels(t.html()).screen.html;
+  // The three rows, each with its short label to the left.
+  assert.deepStrictEqual([...html.matchAll(/<span class="stage-pic-label" id="\w+">([^<]+)<\/span><span class="stage-pic-chips" role="group" aria-label="([^"]+)">/g)].map(m => [m[1], m[2]]),
+    [['Show', 'What Stage draws on the picture'], ['Appear', 'When the name, time and line appear'], ['Stay on after', 'What stays on after the moment ends']]);
   const pills = [...html.matchAll(/data-stage-pic="(\w+)" aria-pressed="(true|false)">([^<]+)</g)].map(m => [m[1], m[2], m[3]]);
   assert.deepStrictEqual(pills, [['name', 'true', 'Name'], ['time', 'true', 'Time'], ['line', 'true', 'Line'], ['countdown', 'false', 'Countdown'], ['nothing', 'false', 'Nothing']]);
   assert.match(html, /<span class="stage-pic-fmt" role="group" aria-label="How the time shows" data-stage-pic-fmts><button type="button" data-stage-pic-fmt="both" title="Time played and length" aria-pressed="false">6:22 \/ 15:12<\/button><button type="button" data-stage-pic-fmt="left" title="Time left in the file" aria-pressed="true">8:50 left<\/button><\/span>/);
-  const when = [...html.matchAll(/data-stage-pic-when="(\w+)" aria-pressed="(true|false)">([^<]+)</g)].map(m => [m[1], m[2], m[3]]);
-  assert.deepStrictEqual(when, [['pictureStart', 'true', 'As a file starts'], ['pictureAlways', 'false', 'Always'], ['pictureMouse', 'true', 'When the mouse moves']]);
+  const when = [...html.matchAll(/data-stage-pic-when="(\w+)" aria-pressed="(true|false)"[^>]*>([^<]+)</g)].map(m => [m[1], m[2], m[3]]);
+  assert.deepStrictEqual(when, [['pictureStart', 'true', 'As a file starts'], ['pictureMouse', 'true', 'When the mouse moves'], ['pictureStayTime', 'false', 'Time'], ['pictureStayLine', 'false', 'Line']]);
+  assert.ok(!/Always|pictureAlways/.test(t.pic.rows({})), 'no Always pill, no Always hint');
   assert.match(html, /data-stage-pic-wrap="pictureStart">[\s\S]*?data-stage-num="pictureSeconds" value="3" aria-label="Seconds they show"/, 'the seconds box sits in the pill');
-  assert.match(html, /data-stage-pic-hint>Always keeps the time and line on; the name still fades, so it follows the other two\. The countdown keeps its own timing\.</);
+  assert.match(html, /data-stage-pic-hint hidden><\/span>/, 'nothing to say: no hint');
+  // The preview: three moments to pick, the picture drawn under the pills.
+  assert.match(html, /<div class="stage-pv"><span class="stage-pv-moments" role="group" aria-label="Moment to preview"><button type="button" data-stage-pv-moment="start" aria-pressed="true">File starts<\/button><button type="button" data-stage-pv-moment="rest" aria-pressed="false">Playing, at rest<\/button><button type="button" data-stage-pv-moment="mouse" aria-pressed="false">Mouse moves<\/button><\/span><div class="stage-pv-box" data-stage-pv><div class="stage-pv-pic" role="img"/);
+  assert.ok(html.indexOf('data-stage-pv>') > html.indexOf('data-stage-pic-when="pictureStayLine"'), 'below the rows');
   assert.ok(html.includes('These apply to Stage only. The main player and the Wall keep their own behavior. Full Stage only: Basic Stage is the browser’s picture-in-picture window and shows the video alone.'));
   assert.ok(html.includes('In the player and on the Wall'));
   assert.ok(!/<select[^>]*data-stage-(pic|sel="picture)/.test(html), 'no dropdowns');
@@ -212,12 +223,13 @@ test('pills: Countdown off then on brings back exactly the ones that were on; ne
 test('pills: two quick clicks both count (the page changes at once); the server answer settles it; a failed save is taken back', async () => {
   const answers = [];
   let server = null;
-  const fetch = (url, opts) => new Promise((resolve) => {
+  // TrackProgress reads the settings once as the page loads (a GET): not a save.
+  const fetch = (url, opts) => (!opts ? Promise.resolve({ ok: false, json: async () => null }) : new Promise((resolve) => {
     answers.push(() => {
       server = { ...server, ...JSON.parse(opts.body) };
       resolve({ ok: true, json: async () => ({ ...server }) });
     });
-  });
+  }));
   const t = load({ fetch });
   t.set({});
   server = { ...t.now() };
@@ -265,19 +277,126 @@ test('pills: countdown rows opened with the pill off (Settings search) show Done
   html = panels(t.html()).screen.html;
   assert.match(html, /data-stage-cd-nothing>Nothing is on, so the countdown and warnings do not show on Stage\. Click Nothing again to bring back what was on\.</);
   t.cdOpen(false);
+  assert.match(panels(t.html()).screen.html, /aria-expanded="false">Set up</, 'closed under Nothing with the warnings stored: Set up stays where it was');
+  t.set({});
   assert.match(panels(t.html()).screen.html, /aria-expanded="false" hidden>Set up</, 'closed, with the pill off: no Set up');
   // A switch turned on in those rows lights the pill (it is on when either is).
   assert.strictEqual(t.pic.state({ countdownOn: true }).items.countdown, true);
 });
 
-test('pills: the hint under When, as the mockup words it', () => {
+test('pills: turning Nothing on or off moves no pill, so a second click lands on Nothing again', () => {
   const t = load();
-  assert.strictEqual(t.pic.hint({ pictureNothing: true }), 'Nothing is on, so When does not matter. Click a pill above to bring something back.');
-  assert.strictEqual(t.pic.hint({ pictureStart: false, pictureMouse: false }), 'None picked: the name, time and line never show. The countdown keeps its own timing.');
-  assert.strictEqual(t.pic.hint({ pictureAlways: true, pictureName: false }), 'Always: the time and line stay on, so the other two pills do not matter. The countdown keeps its own timing.');
-  assert.strictEqual(t.pic.hint({}), 'Always keeps the time and line on; the name still fades, so it follows the other two. The countdown keeps its own timing.');
-  assert.strictEqual(t.pic.state({ pictureAlways: true, pictureName: false }).moot, true);
-  assert.strictEqual(t.pic.state({ pictureAlways: true }).moot, false);
+  // What sits before Nothing in the Show row, and whether each is hidden.
+  const before = (s) => {
+    const h = t.pic.rows(s);
+    const row = h.slice(h.indexOf('id="stagePicShow"'), h.indexOf('data-stage-pic="nothing"'));
+    return [...row.matchAll(/<(button|span) [^>]*?(data-stage-pic(?:-fmts)?(?:="\w+")?|data-stage-cd-toggle)[^>]*>/g)].map(m => `${m[2]}${/ hidden>$/.test(m[0]) ? ' hidden' : ''}`);
+  };
+  for (const s of [{}, { countdownOn: true }, { warnOn: true, pictureTime: false }, { pictureName: false }]) {
+    assert.deepStrictEqual(before({ ...s, pictureNothing: true }), before(s), JSON.stringify(s));
+  }
+  // Under Nothing the format pills show dimmed.
+  assert.match(t.pic.rows({ pictureNothing: true }), /class="stage-pic-fmt dim"[^>]*data-stage-pic-fmts>/);
+});
+
+test('pills: no check marks, so a pill is as wide pressed as not; Appear and Stay on after share one line', () => {
+  const css = read('css/stage-remote.css');
+  // Nothing drawn before or after a pill's words by its pressed state.
+  for (const sel of ['.stage-pic-chip', '.stage-pic-with', '.stage-pic-in', '.stage-pic-fmt', '.stage-pv-moments', '.stage-pic-nothing']) {
+    const re = new RegExp(`${sel.replace(/[.-]/g, (c) => `\\${c}`)}[^{,]*::(before|after)`);
+    assert.ok(!re.test(css), `${sel}: no ::before or ::after`);
+  }
+  // Pressed changes only colors: no padding, border width, font size or weight per pressed state.
+  for (const m of css.matchAll(/([^{}]*(?:aria-pressed="true"|\.on)[^{}]*)\{([^}]*)\}/g)) {
+    if (!/stage-pic|stage-pv/.test(m[1])) continue;
+    assert.ok(!/(^|[;\s])(padding|border-width|font-size|font-weight|letter-spacing|content)\s*:/.test(m[2]), `${m[1].trim()}: ${m[2].trim()}`);
+  }
+  const t = load();
+  assert.ok(!t.pic.rows({}).includes('✓'));
+  assert.match(t.pic.rows({}), /<div class="stage-pic-when"><div class="stage-pic-line"><span class="stage-pic-label" id="stagePicAppear">Appear<\/span>[\s\S]*?<\/div><div class="stage-pic-line"><span class="stage-pic-label" id="stagePicStay">Stay on after<\/span>/);
+});
+
+test('the seconds box: cleared or not a number keeps the value it had; a number is kept in range', () => {
+  const t = load();
+  for (const bad of ['', '   ', 'abc', null, undefined, 'NaN']) assert.strictEqual(t.pic.num(bad, 1, 30), null, String(bad));
+  assert.strictEqual(t.pic.num('7', 1, 30), 7);
+  assert.strictEqual(t.pic.num('0', 1, 30), 1);
+  assert.strictEqual(t.pic.num('99', 1, 30), 30);
+  assert.strictEqual(t.pic.num('4.6', 1, 30), 5);
+  const src = read('player-lib/stage-settings-ui.js');
+  assert.match(src, /if \(v === null\) \{ el\.value = String\(_stageSettings\[el\.dataset\.stageNum\]\); return; \}/, 'the old value comes back, nothing saved');
+});
+
+test('pills: the hint shows only when both Appear pills are off and nothing stays on', () => {
+  const t = load();
+  const never = 'Neither moment is picked and nothing stays on, so the name, time and line never show.';
+  assert.strictEqual(t.pic.hint({ pictureStart: false, pictureMouse: false }), never);
+  assert.strictEqual(t.pic.hint({}), '');
+  assert.strictEqual(t.pic.hint({ pictureStart: false }), '');
+  assert.strictEqual(t.pic.hint({ pictureMouse: false }), '');
+  // A Stay pill that applies: that item shows at rest, so no hint.
+  assert.strictEqual(t.pic.hint({ pictureStart: false, pictureMouse: false, pictureStayLine: true }), '');
+  assert.strictEqual(t.pic.hint({ pictureStart: false, pictureMouse: false, pictureStayTime: true }), '');
+  // A Stay pill whose item is off in Show does not apply: the hint is back.
+  assert.strictEqual(t.pic.hint({ pictureStart: false, pictureMouse: false, pictureStayLine: true, pictureLine: false }), never);
+  // Nothing on, or Show empty: nothing to say here (the Nothing pill says it).
+  assert.strictEqual(t.pic.hint({ pictureStart: false, pictureMouse: false, pictureNothing: true }), '');
+  assert.strictEqual(t.pic.hint({ pictureStart: false, pictureMouse: false, pictureName: false, pictureTime: false, pictureLine: false }), '');
+  const html = t.pic.rows({ pictureStart: false, pictureMouse: false });
+  assert.ok(html.includes(`data-stage-pic-hint>${never}</span>`));
+});
+
+test('pills: Appear pills each switch on their own; a Stay pill is dimmed and does nothing while its item is off in Show, and keeps its value', () => {
+  const t = load();
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(t.pic.when({}, 'pictureStart'))), { pictureStart: false });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(t.pic.when({ pictureStart: false }, 'pictureStart'))), { pictureStart: true });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(t.pic.when({}, 'pictureMouse'))), { pictureMouse: false });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(t.pic.when({ pictureStart: false }, 'pictureMouse'))), { pictureMouse: false }, 'both may be off');
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(t.pic.when({}, 'pictureStayTime'))), { pictureStayTime: true });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(t.pic.when({ pictureStayLine: true }, 'pictureStayLine'))), { pictureStayLine: false });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(t.pic.when({ pictureStayLine: true }, 'pictureStayTime'))), { pictureStayTime: true }, 'the two are independent');
+  // Item off: inert, nothing saved.
+  assert.strictEqual(t.pic.when({ pictureTime: false }, 'pictureStayTime'), null);
+  assert.strictEqual(t.pic.when({ pictureLine: false, pictureStayLine: true }, 'pictureStayLine'), null);
+  assert.strictEqual(t.pic.when({ pictureNothing: true }, 'pictureStayTime'), null);
+  assert.strictEqual(t.pic.when({}, 'pictureAlways'), null, 'no such pill');
+  // Drawn dimmed, marked disabled, saying why; its stored value still shows.
+  const html = t.pic.rows({ pictureLine: false, pictureStayLine: true, pictureStayTime: true });
+  assert.match(html, /class="stage-pic-chip dim" data-stage-pic-when="pictureStayLine" aria-pressed="true" aria-disabled="true" aria-describedby="pictureStayLineWhy" title="Turn on Line in Show first">Line<\/button><span class="stage-pic-why" id="pictureStayLineWhy" hidden>Turn on Line in Show first<\/span>/,
+    'the reason reaches a screen reader as its description, not only as a tooltip');
+  assert.match(html, /class="stage-pic-chip" data-stage-pic-when="pictureStayTime" aria-pressed="true" title="Keep the time on while the file plays">Time</);
+  // Name never stays: no Name pill in Stay on after.
+  assert.ok(!/data-stage-pic-when="pictureStayName"/.test(html));
+  const st = t.pic.state({ pictureLine: false, pictureStayLine: true });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(st.stayLive)), { pictureStayTime: true, pictureStayLine: false });
+  assert.strictEqual(st.stay.pictureStayLine, true);
+});
+
+test('preview: the picture for each moment, the time in the chosen words, and the quiet note when nothing is drawn', () => {
+  const t = load();
+  const pv = (s, m) => { t.pic.moment(m); const h = t.pic.rows(s); return h.slice(h.indexOf('data-stage-pv>'), h.indexOf('stage-pic-note')); };
+  // Defaults: the name, time and line as a file starts and on a mouse move; nothing at rest.
+  for (const m of ['start', 'mouse']) {
+    const h = pv({}, m);
+    assert.match(h, /<div class="stage-pv-line"><i style="width:41\.9%"><\/i><\/div><div class="stage-pv-name"><span class="stage-pv-n">File name<\/span><span class="stage-pv-t">8:50<\/span><\/div>/, m);
+    assert.match(h, /<span class="stage-pv-note" hidden>Nothing on the picture<\/span>/);
+    assert.match(t.pic.rows({}), new RegExp(`data-stage-pv-moment="${m}" aria-pressed="true"`), 'the picked moment pressed');
+  }
+  assert.match(pv({}, 'rest'), /<div class="stage-pv-pic" role="img" aria-label="Nothing on the picture"><\/div><span class="stage-pv-note">Nothing on the picture<\/span>/);
+  // Played and length; Stay Line at rest: the line alone.
+  assert.match(pv({ pictureTimeFormat: 'both' }, 'start'), /<span class="stage-pv-t">6:22 \/ 15:12<\/span>/);
+  const rest = pv({ pictureStayLine: true }, 'rest');
+  assert.ok(rest.includes('stage-pv-line') && !rest.includes('stage-pv-name'));
+  // Stay Time at rest: the time without the name.
+  assert.match(pv({ pictureStayTime: true }, 'rest'), /<div class="stage-pv-name"><span class="stage-pv-t">8:50<\/span><\/div>/);
+  // The countdown at any moment while on.
+  assert.match(pv({ countdownOn: true, warnOn: true, countdownCorner: 'top-left' }, 'rest'), /<div class="stage-pv-cd stage-pv-top-left stage-pv-cd-medium"><span class="stage-pv-c">4:59<\/span><\/div>/);
+  assert.match(pv({ warnOn: true, countdownSize: 'large' }, 'rest'), /<div class="stage-pv-cd stage-pv-top-right stage-pv-cd-large"><span class="stage-pv-c">10 minutes left<\/span><\/div>/);
+  // Stay Time: the time first, then the name, as Stage draws it.
+  assert.match(pv({ pictureStayTime: true }, 'start'), /<div class="stage-pv-name"><span class="stage-pv-t">8:50<\/span><span class="stage-pv-n">File name<\/span><\/div>/);
+  // Nothing: empty, with the note, whatever is stored.
+  assert.match(pv({ pictureNothing: true, countdownOn: true, pictureStayLine: true }, 'start'), /aria-label="Nothing on the picture"><\/div><span class="stage-pv-note">/);
+  t.pic.moment('start');
 });
 
 test('the remembered tab opens; a stored value that is no tab, or storage that throws, opens Window', () => {

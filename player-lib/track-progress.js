@@ -14,9 +14,10 @@
    on the server with the other Stage settings) for the player and the Wall:
    the line stays on at rest; the name and the time left still fade.
    - mpv Stage has its own switches since 3.12.1 ("On the Stage picture":
-     stagePicture, stageShows): the name, the time (time left, or played and
-     length), the line and the countdown, or Nothing; as a file starts, always,
-     when the mouse moves.
+     stagePicture, stageShows, stageMoment): Show the name, the time (time
+     left, or played and length), the line and the countdown, or Nothing;
+     Appear as a file starts and when the mouse moves; Stay on after: the
+     time, the line.
 
    The pure parts (time left in words, how far along) run in Node for the
    tests. The browser part keeps that one setting (and the name seconds) for
@@ -109,6 +110,8 @@ const TrackProgress = (() => {
     const bool = (k, dflt) => (typeof src[k] === 'boolean' ? src[k] : dflt);
     const showName = src.showName !== false;
     const n = Math.round(Number(src.pictureSeconds != null ? src.pictureSeconds : src.nameSeconds));
+    // pictureAlways: one test build only, never released (both stay keys).
+    const always = typeof src.pictureAlways === 'boolean' ? src.pictureAlways : null;
     return {
       nothing: bool('pictureNothing', false),
       name: bool('pictureName', showName),
@@ -117,27 +120,40 @@ const TrackProgress = (() => {
       countdown: src.warnOn === true || src.countdownOn === true,
       format: src.pictureTimeFormat === 'both' ? 'both' : 'left',
       start: bool('pictureStart', showName),
-      always: bool('pictureAlways', src.progressAlways === true),
       mouse: bool('pictureMouse', true),
+      // Stay on after: as 3.12.0 had it, the line stayed with "Always show the progress line", the time never did.
+      stayTime: bool('pictureStayTime', always === null ? false : always),
+      stayLine: bool('pictureStayLine', always === null ? src.progressAlways === true : always),
       seconds: Number.isFinite(n) ? Math.max(1, Math.min(30, n)) : DEFAULTS.nameSeconds,
     };
   }
 
   /**
    * What shows on the picture at a moment. brief: within the seconds after a
-   * file started or the mouse moved (only when that "When" is on, which the
-   * engine decides). The name shows only then; Always keeps the time and the
-   * line on at rest too. The countdown keeps its own timing
+   * file started or the mouse moved (only when that Appear pill is on, which
+   * the engine decides). The name shows only then; a Stay pill keeps the
+   * time or the line on at rest too. The countdown keeps its own timing
    * (stage-countdown.js). Nothing: nothing at all, at every moment.
    */
   function stageShows(p, { brief = false } = {}) {
     if (!p || p.nothing) return { name: false, time: false, line: false, countdown: false };
     return {
       name: p.name && brief,
-      time: p.time && (brief || p.always),
-      line: p.line && (brief || p.always),
+      time: p.time && (brief || p.stayTime),
+      line: p.line && (brief || p.stayLine),
       countdown: p.countdown,
     };
+  }
+
+  /**
+   * What shows at one of the three moments the Settings preview offers:
+   * 'start' (a file starts), 'rest' (playing, after the seconds), 'mouse'
+   * (the mouse moved). The engine reaches the same answer through
+   * stageShows; the tests compare the two for every setting.
+   */
+  function stageMoment(p, moment) {
+    const brief = moment === 'start' ? !!(p && p.start) : moment === 'mouse' ? !!(p && p.mouse) : false;
+    return stageShows(p, { brief });
   }
 
   /* ── The setting, in the browser ──────────────────────────────────── */
@@ -186,7 +202,7 @@ const TrackProgress = (() => {
   /** Load once (a locked library refuses the first try: asked again when a page needs it). */
   function ensure() { return loaded ? Promise.resolve(cur) : load(); }
 
-  return { clock, leftText, playedText, timeText, fileProgress, clipProgress, wallProgress, stagePicture, stageShows, fromStage, settings, update, load, ensure, DEFAULTS };
+  return { clock, leftText, playedText, timeText, fileProgress, clipProgress, wallProgress, stagePicture, stageShows, stageMoment, fromStage, settings, update, load, ensure, DEFAULTS };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = TrackProgress;

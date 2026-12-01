@@ -953,12 +953,24 @@ test('track: as a file starts the name shows with the time left beside it and th
   assert.deepStrictEqual(e.mpv.log.filter(l => l[0] === 'named' && l[2] === Overlay.PROGRESS_ID).pop(), ['named', 'osd-overlay', Overlay.PROGRESS_ID, 'none']);
 });
 
-test('track: with Always the time and the line stay at rest and keep moving; the name still fades', async () => {
-  // A settings file from before 3.12.1 with "Always show the progress line" on: Stage's Always.
+test('track: a settings file from before 3.12.1 with "Always show the progress line": the line stays, the name and time fade as in 3.12.0', async () => {
   const e = await trackEngine({ progressAlways: true });
   await e.clock.tick(4000);
   let s = track(e);
-  assert.match(s.label, /^\{\\an1[^}]*\\1a&H00&[^}]*\}\{\\b0\\1a&H1A&\}1:30$/, 'the time alone, at full');
+  assert.strictEqual(s.label, '', 'the name and the time have faded');
+  assert.match(s.line, /l 128 0 128 3 0 3/);
+  await e.prop('time-pos', 75);
+  e.engine.sendStatus(true);
+  assert.match(track(e).line, /l 960 0 960 3 0 3/, 'and keeps moving');
+  assert.strictEqual(track(e).label, '');
+});
+
+test('track: Stay on after, Time and Line: both stay at rest and keep moving; the name still fades', async () => {
+  const stay = { showName: true, nameSeconds: 3, pictureStayTime: true, pictureStayLine: true };
+  const e = await trackEngine(stay);
+  await e.clock.tick(4000);
+  let s = track(e);
+  assert.match(s.label, /^\{\\an1\\pos\(41,688\)[^}]*\\b0\\1a&H1A&\\3a&H50&\\4a&H60&\}1:30$/, 'the time alone, at full');
   assert.ok(!s.label.includes('city-night'), 'the name has faded');
   assert.match(s.line, /l 128 0 128 3 0 3/);
   await e.prop('time-pos', 75);
@@ -966,10 +978,14 @@ test('track: with Always the time and the line stay at rest and keep moving; the
   assert.match(track(e).line, /l 960 0 960 3 0 3/);
   assert.match(track(e).label, /0:25$/);
   // Turned off from Settings: gone at once.
-  e.engine.settingsChanged({ showName: true, nameSeconds: 3, pictureAlways: false });
+  e.engine.settingsChanged({ ...stay, pictureStayTime: false, pictureStayLine: false });
   assert.deepStrictEqual([track(e).label, track(e).line], ['', '']);
+  // Only the time: the time, no line.
+  e.engine.settingsChanged({ ...stay, pictureStayLine: false });
+  assert.match(track(e).label, /\}0:25$/);
+  assert.strictEqual(track(e).line, '');
   // Hold (black) hides it; Hold off brings it back.
-  e.engine.settingsChanged({ showName: true, nameSeconds: 3, pictureAlways: true });
+  e.engine.settingsChanged(stay);
   e.engine.command({ type: 'hold', on: true });
   assert.strictEqual(track(e).line, '');
   e.engine.command({ type: 'hold', on: false });
@@ -1020,85 +1036,226 @@ test('track: names off, no start moment; the mouse then shows only the time left
   assert.match(track(p).label, /1:30$/);
 });
 
-/* ── "On the Stage picture": every what x when, both time formats, Nothing ── */
+/* ── "On the Stage picture": Show x Appear x Stay x moments, both time formats, Nothing ── */
 
 const PIC_WHATS = [];
 for (const name of [false, true]) for (const time of [false, true]) for (const line of [false, true]) PIC_WHATS.push({ name, time, line });
 const PIC_WHENS = [];
-for (const start of [false, true]) for (const always of [false, true]) for (const mouse of [false, true]) PIC_WHENS.push({ start, always, mouse });
+for (const start of [false, true]) for (const mouse of [false, true]) for (const stayTime of [false, true]) for (const stayLine of [false, true]) PIC_WHENS.push({ start, mouse, stayTime, stayLine });
 
-/** What should show at a moment, worked out on its own (the mockup's rules). */
+/** What should show at a moment, worked out on its own (the redesign's rules). */
 function picWant(what, when, moment) {
   const brief = moment === 'start' ? when.start : moment === 'mouse' ? when.mouse : false;
-  return { name: what.name && brief, time: what.time && (brief || when.always), line: what.line && (brief || when.always) };
+  return { name: what.name && brief, time: what.time && (brief || when.stayTime), line: what.line && (brief || when.stayLine) };
 }
 
 /** What the engine drew: the name, the time and the line, as true or false (after a status tick, 4 a second on Stage). */
-function picDrawn(e, timeRe) {
+function picDrawn(e, timeText) {
   e.engine.sendStatus(true);
   const s = track(e);
-  return { name: s.label.includes('city-night-drive'), time: timeRe.test(s.label), line: s.line !== '' };
+  // The time comes after the name, or first (Stay Time) with the name after it.
+  return { name: s.label.includes('city-night-drive'), time: s.label.endsWith(`}${timeText}`) || s.label.includes(`}${timeText}\\h\\h\\h{`), line: s.line !== '' };
 }
 
 const picSettings = (what, when, extra = {}) => ({
   pictureName: what.name, pictureTime: what.time, pictureLine: what.line,
-  pictureStart: when.start, pictureAlways: when.always, pictureMouse: when.mouse, pictureSeconds: 3, ...extra,
+  pictureStart: when.start, pictureMouse: when.mouse, pictureStayTime: when.stayTime, pictureStayLine: when.stayLine,
+  pictureSeconds: 3, ...extra,
 });
 
-test('Stage picture: every what (name, time, line) with every when (as a file starts, always, mouse), at the start, at rest and after a mouse move', async () => {
-  for (const what of PIC_WHATS) {
-    for (const when of PIC_WHENS) {
-      const tag = `${JSON.stringify(what)} ${JSON.stringify(when)}`;
-      const e = await trackEngine(picSettings(what, when));
-      await e.clock.tick(400);
-      assert.deepStrictEqual(picDrawn(e, /1:30$/), picWant(what, when, 'start'), `start ${tag}`);
-      await e.clock.tick(4000);
-      assert.deepStrictEqual(picDrawn(e, /1:30$/), picWant(what, when, 'rest'), `rest ${tag}`);
-      await e.prop('mouse-pos', { x: 1, y: 1, hover: true });
-      await e.prop('mouse-pos', { x: 9, y: 1, hover: true });
-      await e.clock.tick(400);
-      assert.deepStrictEqual(picDrawn(e, /1:30$/), picWant(what, when, 'mouse'), `mouse ${tag}`);
-      await e.clock.tick(4000);
-      assert.deepStrictEqual(picDrawn(e, /1:30$/), picWant(what, when, 'rest'), `rest again ${tag}`);
+/** The Settings page's preview (player-lib/stage-settings-ui.js), run in a VM: what it draws for these settings at a moment. */
+const stagePreview = (() => {
+  let api = null;
+  const body = { cls: new Set(), classList: { contains: (c) => body.cls.has(c) } };
+  return (settings, moment, { namesHidden = false } = {}) => {
+    body.cls = new Set(namesHidden ? ['pm-names'] : []);
+    if (!api) {
+      const vm = require('node:vm');
+      const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+      const ctx = { console, Math, JSON, Array, Object, String, Number, Boolean, Map, Set, RegExp, Promise, Error, document: { activeElement: null, body },
+        localStorage: { getItem: () => null, setItem: () => {} } };
+      ctx.window = ctx;
+      vm.createContext(ctx);
+      vm.runInContext(`${read('player-lib/settings-kit.js')}\n${read('player-lib/stage-countdown.js')}\n${read('player-lib/track-progress.js')}\n${read('player-lib/stage-settings-ui.js')}
+        ;globalThis.__pv = (s, m) => { _stagePreviewMoment = m; return _stagePreviewHtml({ ...STAGE_SETTINGS_DEFAULTS, ...s }); };`, ctx);
+      api = ctx.__pv;
+    }
+    const html = api(settings, moment);
+    const t = /<span class="stage-pv-t">([^<]*)<\/span>/.exec(html);
+    return {
+      html,
+      shows: { name: html.includes('class="stage-pv-n"'), time: !!t, line: html.includes('class="stage-pv-line"') },
+      time: t ? t[1] : '',
+      order: [...html.matchAll(/class="stage-pv-(n|t)"/g)].map(m => (m[1] === 'n' ? 'name' : 'time')).join(','),
+      countdown: html.includes('class="stage-pv-cd'),
+      empty: /<span class="stage-pv-note">Nothing on the picture<\/span>/.test(html),
+    };
+  };
+})();
+
+const PIC_MOMENTS = ['start', 'rest', 'mouse'];
+
+/** Which of the name and the time an engine label draws, in order: 'name,time', 'time,name', 'time', 'name' or ''. */
+function labelOrder(label) {
+  const at = { name: label.indexOf('city-night-drive'), time: label.search(/\}(\d+:\d\d( \/ \d+:\d\d)?)(\\h|$)/) };
+  return Object.keys(at).filter(k => at[k] >= 0).sort((a, b) => at[a] - at[b]).join(',');
+}
+
+test('Stage picture: every Show (name, time, line) with every Appear (file starts, mouse) and Stay (time, line), in both time formats, at the start, at rest and after a mouse move; the Settings preview draws the same', async () => {
+  let checked = 0;
+  for (const format of ['left', 'both']) {
+    const engineTime = TrackProgress.timeText(10, 100, format);
+    for (const what of PIC_WHATS) {
+      for (const when of PIC_WHENS) {
+        const settings = picSettings(what, when, { pictureTimeFormat: format });
+        const tag = `${format} ${JSON.stringify(what)} ${JSON.stringify(when)}`;
+        const p = TrackProgress.stagePicture(settings);
+        const drawn = {};
+        const order = {};
+        const e = await trackEngine(settings);
+        await e.clock.tick(400);
+        drawn.start = picDrawn(e, engineTime);
+        order.start = labelOrder(track(e).label);
+        await e.clock.tick(4000);
+        drawn.rest = picDrawn(e, engineTime);
+        order.rest = labelOrder(track(e).label);
+        await e.prop('mouse-pos', { x: 1, y: 1, hover: true });
+        await e.prop('mouse-pos', { x: 9, y: 1, hover: true });
+        await e.clock.tick(400);
+        drawn.mouse = picDrawn(e, engineTime);
+        order.mouse = labelOrder(track(e).label);
+        await e.clock.tick(4000);
+        assert.deepStrictEqual(picDrawn(e, engineTime), picWant(what, when, 'rest'), `rest again ${tag}`);
+        for (const m of PIC_MOMENTS) {
+          assert.deepStrictEqual(drawn[m], picWant(what, when, m), `engine, ${m}: ${tag}`);
+          // The one decision function the engine and the preview both use.
+          const { countdown, ...shared } = TrackProgress.stageMoment(p, m);
+          assert.deepStrictEqual(shared, drawn[m], `stageMoment, ${m}: ${tag}`);
+          assert.strictEqual(countdown, false);
+          // The preview on the Settings page: the same three, in the same order, the time in the same words.
+          const pv = stagePreview(settings, m);
+          assert.deepStrictEqual(pv.shows, drawn[m], `preview, ${m}: ${tag}`);
+          assert.strictEqual(pv.order, order[m], `order, ${m}: ${tag}`);
+          if (drawn[m].name && drawn[m].time) assert.strictEqual(order[m], when.stayTime ? 'time,name' : 'name,time', `${m}: ${tag}`);
+          if (pv.shows.time) assert.strictEqual(pv.time, TrackProgress.timeText(382, 912, format));
+          assert.strictEqual(pv.empty, !drawn[m].name && !drawn[m].time && !drawn[m].line, `the empty note, ${m}: ${tag}`);
+          checked++;
+        }
+      }
     }
   }
+  assert.strictEqual(checked, 2 * 8 * 16 * 3);
 });
 
-test('Stage picture: the time as time left ("1:30") or as played and length ("0:10 / 1:40"), as a file starts and with Always', async () => {
-  for (const always of [false, true]) {
-    const left = await trackEngine({ pictureTimeFormat: 'left', pictureAlways: always });
+test('Stage picture: the preview countdown is one state Stage can show (the clock when on, else the shortest warning), at the size picked; Nothing draws nothing at all', () => {
+  for (const m of PIC_MOMENTS) {
+    assert.strictEqual(stagePreview({ countdownOn: true }, m).countdown, true, m);
+    assert.match(stagePreview({ countdownOn: true, countdownMinutes: 10 }, m).html, /<span class="stage-pv-c">9:59<\/span><\/div>/);
+    assert.match(stagePreview({ warnOn: true, warnMinutes: [30, 15] }, m).html, /<span class="stage-pv-c">15 minutes left<\/span><\/div>/);
+    // Both on: the clock alone (a warning at its minutes and the clock in its last minutes never meet).
+    const both = stagePreview({ countdownOn: true, warnOn: true, warnMinutes: [30, 15, 10] }, m).html;
+    assert.match(both, /<span class="stage-pv-c">4:59<\/span><\/div>/);
+    assert.ok(!both.includes('minutes left'));
+    assert.strictEqual(stagePreview({}, m).countdown, false);
+    const none = stagePreview({ pictureNothing: true, warnOn: true, countdownOn: true, pictureStayTime: true, pictureStayLine: true }, m);
+    assert.deepStrictEqual([none.shows, none.countdown, none.empty], [{ name: false, time: false, line: false }, false, true], m);
+    assert.deepStrictEqual(TrackProgress.stageMoment(TrackProgress.stagePicture({ pictureNothing: true, warnOn: true }), m), { name: false, time: false, line: false, countdown: false });
+  }
+  // The corner and the size as set; the sample name is generic.
+  assert.match(stagePreview({ countdownOn: true, countdownCorner: 'bottom-left' }, 'rest').html, /class="stage-pv-cd stage-pv-bottom-left stage-pv-cd-medium"/);
+  for (const size of ['small', 'medium', 'large']) assert.match(stagePreview({ countdownOn: true, countdownSize: size }, 'rest').html, new RegExp(`stage-pv-cd-${size}"`));
+  assert.match(stagePreview({ countdownOn: true, countdownSize: 'huge' }, 'rest').html, /stage-pv-cd-medium"/);
+  assert.match(stagePreview({}, 'start').html, /<span class="stage-pv-n">File name<\/span>/);
+});
+
+test('Stage picture: with privacy mode hiding file names the preview draws no name, as Stage does', async () => {
+  const pv = stagePreview({}, 'start', { namesHidden: true });
+  assert.deepStrictEqual(pv.shows, { name: false, time: true, line: true });
+  assert.ok(!pv.html.includes('File name'));
+  // Stage: no name either, only the time.
+  const e = await trackEngine();
+  e.engine.command({ type: 'privacy', hideNames: true });
+  await e.prop('mouse-pos', { x: 1, y: 1, hover: true });
+  await e.prop('mouse-pos', { x: 5, y: 1, hover: true });
+  await e.clock.tick(400);
+  assert.ok(!track(e).label.includes('city-night'));
+  assert.ok(stagePreview({}, 'start').shows.name, 'and back with names shown');
+});
+
+test('Stage picture: the time as time left ("1:30") or as played and length ("0:10 / 1:40"), as a file starts and with Stay Time', async () => {
+  for (const stayTime of [false, true]) {
+    // Stay Time: the time first, the name after it; otherwise the name then the time (3.12.0).
+    const shape = (time) => (stayTime ? new RegExp(`\\}${time}\\\\h\\\\h\\\\h\\{\\\\b1[^}]*\\}city-night-drive$`) : new RegExp(`\\}city-night-drive\\\\h\\\\h\\\\h\\{\\\\b0[^}]*\\}${time}$`));
+    const left = await trackEngine({ pictureTimeFormat: 'left', pictureStayTime: stayTime });
     await left.clock.tick(400);
-    assert.match(track(left).label, /\}city-night-drive\\h\\h\\h\{\\b0[^}]*\}1:30$/);
-    const both = await trackEngine({ pictureTimeFormat: 'both', pictureAlways: always });
+    assert.match(track(left).label, shape('1:30'));
+    const both = await trackEngine({ pictureTimeFormat: 'both', pictureStayTime: stayTime });
     await both.clock.tick(400);
-    assert.match(track(both).label, /\}city-night-drive\\h\\h\\h\{\\b0[^}]*\}0:10 \/ 1:40$/);
+    assert.match(track(both).label, shape('0:10 \\/ 1:40'));
     await both.prop('time-pos', 62.7);
     both.engine.sendStatus(true);
-    assert.match(track(both).label, /1:02 \/ 1:40$/, 'the time played rounds down');
+    assert.match(track(both).label, /\}1:02 \/ 1:40(\\h|$)/, 'the time played rounds down');
     await both.clock.tick(4000);
-    assert.strictEqual(/1:02 \/ 1:40$/.test(track(both).label), always, `at rest only with Always (${always})`);
+    assert.strictEqual(/\}1:02 \/ 1:40$/.test(track(both).label), stayTime, `at rest only with Stay Time (${stayTime})`);
   }
   // Changed while Stage is open: the next draw has it.
-  const e = await trackEngine({ pictureAlways: true });
+  const e = await trackEngine({ pictureStayTime: true });
   await e.clock.tick(4000);
   assert.match(track(e).label, /\}1:30$/);
-  e.engine.settingsChanged({ pictureAlways: true, pictureTimeFormat: 'both' });
+  e.engine.settingsChanged({ pictureStayTime: true, pictureTimeFormat: 'both' });
   assert.match(track(e).label, /\}0:10 \/ 1:40$/);
 });
 
-test('Stage picture: Always keeps the time at full while the name fades on its own', async () => {
-  const e = await trackEngine({ pictureAlways: true });
+test('Stage picture: Stay Time keeps the time at full while the name fades on its own; without it the time fades with the name', async () => {
+  const e = await trackEngine({ pictureStayTime: true });
   await e.clock.tick(400);
-  assert.match(track(e).label, /city-night-drive\\h\\h\\h\{\\b0\\1a&H1A&\}1:30$/, 'both shown, one fade');
+  assert.match(track(e).label, /\\b0\\1a&H1A&\\3a&H50&\\4a&H60&\}1:30\\h\\h\\h\{\\b1\\1a&H00&\\3a&H50&\\4a&H60&\}city-night-drive$/, 'both shown at full');
   // Into the fade out: the name dims, the time keeps its full edge.
   await e.clock.tick(3000 + 120);
-  const mid = track(e).label;
   assert.ok(track(e).fade > 0 && track(e).fade < 1, 'fading');
-  assert.match(mid, /city-night-drive\\h\\h\\h\{\\b0\\1a&H1A&\\3a&H50&\\4a&H60&\}1:30$/);
+  assert.match(track(e).label, /\\b0\\1a&H1A&\\3a&H50&\\4a&H60&\}1:30\\h\\h\\h\{\\b1\\1a&H(?!00)[0-9A-F]{2}&[^}]*\}city-night-drive$/);
+  // Without Stay Time: one fade for both, nothing added for the time.
+  const f = await trackEngine({ pictureStayTime: false });
+  await f.clock.tick(400 + 3000 + 120);
+  assert.ok(track(f).fade > 0 && track(f).fade < 1);
+  assert.match(track(f).label, /city-night-drive\\h\\h\\h\{\\b0\\1a&H[0-9A-F]{2}&\}1:30$/);
+  assert.ok(!/\\b0\\1a&H1A&/.test(track(f).label), 'the time fades too');
+});
+
+test('Stage picture: with Stay Time the time never moves: the same place and look as a file starts, mid-fade, at rest and after a mouse move', async () => {
+  for (const format of ['left', 'both']) {
+    const e = await trackEngine({ pictureStayTime: true, pictureTimeFormat: format });
+    const time = TrackProgress.timeText(10, 100, format);
+    // The time's part of the label: where it is drawn and how, up to its text.
+    const timePart = () => {
+      e.engine.sendStatus(true);
+      const m = /^(\{\\an1\\pos\(\d+,\d+\)[^}]*\})([^\\{]+)/.exec(track(e).label);
+      assert.ok(m, track(e).label);
+      return [m[1], m[2]];
+    };
+    await e.clock.tick(400);
+    const start = timePart();
+    assert.deepStrictEqual(start[1], time);
+    assert.match(start[0], /^\{\\an1\\pos\(41,688\)/);
+    assert.ok(track(e).label.includes('city-night-drive'), 'the name beside it');
+    await e.clock.tick(3000 + 120);
+    assert.ok(track(e).fade > 0 && track(e).fade < 1);
+    assert.deepStrictEqual(timePart(), start, `mid-fade (${format})`);
+    await e.clock.tick(2000);
+    assert.ok(!track(e).label.includes('city-night-drive'), 'the name gone');
+    assert.deepStrictEqual(timePart(), start, `at rest (${format})`);
+    await e.prop('mouse-pos', { x: 1, y: 1, hover: true });
+    await e.prop('mouse-pos', { x: 9, y: 1, hover: true });
+    await e.clock.tick(120);
+    assert.deepStrictEqual(timePart(), start, `fading in after a mouse move (${format})`);
+    await e.clock.tick(400);
+    assert.ok(track(e).label.includes('city-night-drive'));
+    assert.deepStrictEqual(timePart(), start, `after a mouse move (${format})`);
+  }
 });
 
 test('Stage picture: Nothing draws nothing at every moment, a mouse move brings nothing back, and turning it off brings back what was on', async () => {
-  const all = { pictureName: true, pictureTime: true, pictureLine: true, pictureStart: true, pictureAlways: true, pictureMouse: true };
+  const all = { pictureName: true, pictureTime: true, pictureLine: true, pictureStart: true, pictureMouse: true, pictureStayTime: true, pictureStayLine: true };
   const e = await trackEngine({ ...all, pictureNothing: true });
   const none = () => assert.deepStrictEqual([track(e).fade, track(e).label, track(e).line], [0, '', '']);
   await e.clock.tick(400);
@@ -1113,7 +1270,7 @@ test('Stage picture: Nothing draws nothing at every moment, a mouse move brings 
   none();
   const drawn = e.mpv.log.filter(l => l[0] === 'named' && (l[2] === Overlay.NAME_ID || l[2] === Overlay.PROGRESS_ID) && l[3] === 'data');
   assert.deepStrictEqual(drawn, [], 'nothing ever sent to mpv to draw');
-  // Turned off while it plays: Always brings the time and line back at once.
+  // Turned off while it plays: Stay brings the time and line back at once.
   e.engine.settingsChanged({ ...all, pictureNothing: false });
   assert.match(track(e).label, /1:30$/);
   assert.notStrictEqual(track(e).line, '');
@@ -1122,15 +1279,19 @@ test('Stage picture: Nothing draws nothing at every moment, a mouse move brings 
   none();
 });
 
-test('Stage picture: settings from before 3.12.1 draw as they did (name and its seconds, mouse brings the time and line)', async () => {
+test('Stage picture: settings from before 3.12.1 start from the old keys (the line stays with "Always show the progress line", the time never); a test build\'s pictureAlways is both', async () => {
   // showName off: no start moment; the mouse shows the time and the line (the test above, "names off").
   const off = TrackProgress.stagePicture({ showName: false, nameSeconds: 7, progressAlways: false });
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(off)), { nothing: false, name: false, time: true, line: true, countdown: false, format: 'left', start: false, always: false, mouse: true, seconds: 7 });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(off)), { nothing: false, name: false, time: true, line: true, countdown: false, format: 'left', start: false, mouse: true, stayTime: false, stayLine: false, seconds: 7 });
   const on = TrackProgress.stagePicture({ showName: true, nameSeconds: 3, progressAlways: true, warnOn: true });
-  assert.deepStrictEqual([on.name, on.start, on.always, on.countdown, on.seconds], [true, true, true, true, 3]);
+  assert.deepStrictEqual([on.name, on.start, on.stayTime, on.stayLine, on.countdown, on.seconds], [true, true, false, true, true, 3]);
+  for (const always of [true, false]) {
+    const t = TrackProgress.stagePicture({ pictureAlways: always, progressAlways: !always });
+    assert.deepStrictEqual([t.stayTime, t.stayLine], [always, always], `pictureAlways ${always}`);
+  }
   // The Stage keys win over the old ones once they are there.
-  const set = TrackProgress.stagePicture({ showName: false, nameSeconds: 7, pictureName: true, pictureStart: true, pictureSeconds: 12, pictureMouse: false });
-  assert.deepStrictEqual([set.name, set.start, set.seconds, set.mouse], [true, true, 12, false]);
+  const set = TrackProgress.stagePicture({ showName: false, nameSeconds: 7, progressAlways: true, pictureName: true, pictureStart: true, pictureSeconds: 12, pictureMouse: false, pictureStayLine: false, pictureStayTime: true });
+  assert.deepStrictEqual([set.name, set.start, set.seconds, set.mouse, set.stayLine, set.stayTime], [true, true, 12, false, false, true]);
   const e = await trackEngine({ showName: true, nameSeconds: 5 });
   await e.clock.tick(400 + 4500);
   assert.strictEqual(track(e).fade, 1, 'the name seconds still count for Stage');

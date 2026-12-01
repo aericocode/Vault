@@ -160,40 +160,74 @@ test('settings: defaults, and a stored object normalised', () => {
 test('settings: "On the Stage picture" keys, their defaults, and a file from before 3.12.1 starting from the old keys', () => {
   const D = stageSettings.DEFAULTS;
   assert.deepStrictEqual(
-    ['pictureNothing', 'pictureName', 'pictureTime', 'pictureLine', 'pictureTimeFormat', 'pictureStart', 'pictureSeconds', 'pictureAlways', 'pictureMouse'].map(k => D[k]),
-    [false, true, true, true, 'left', true, 3, false, true]);
+    ['pictureNothing', 'pictureName', 'pictureTime', 'pictureLine', 'pictureTimeFormat', 'pictureStart', 'pictureSeconds', 'pictureMouse', 'pictureStayTime', 'pictureStayLine'].map(k => D[k]),
+    [false, true, true, true, 'left', true, 3, true, false, false]);
+  assert.ok(!('pictureAlways' in D), 'the test build key is gone');
   // An old file: the name and its moment follow "Show the name", the seconds follow
-  // its seconds, Always follows "Always show the progress line"; time, line and mouse on.
+  // its seconds, Stay Line follows "Always show the progress line", Stay Time is off
+  // (the time faded with the name in 3.12.0); time, line and mouse on.
+  for (const progressAlways of [true, false, undefined]) {
+    const src = { showName: false, nameSeconds: 9, windowName: 'Mine' };
+    if (progressAlways !== undefined) src.progressAlways = progressAlways;
+    const old = stageSettings.normalize(src);
+    assert.deepStrictEqual(
+      [old.pictureName, old.pictureStart, old.pictureSeconds, old.pictureStayLine, old.pictureStayTime, old.pictureTime, old.pictureLine, old.pictureMouse, old.pictureNothing, old.pictureTimeFormat],
+      [false, false, 9, progressAlways === true, false, true, true, true, false, 'left'], `progressAlways ${progressAlways}`);
+  }
   const old = stageSettings.normalize({ showName: false, nameSeconds: 9, progressAlways: true, windowName: 'Mine' });
-  assert.deepStrictEqual(
-    [old.pictureName, old.pictureStart, old.pictureSeconds, old.pictureAlways, old.pictureTime, old.pictureLine, old.pictureMouse, old.pictureNothing, old.pictureTimeFormat],
-    [false, false, 9, true, true, true, true, false, 'left']);
   // The old keys are kept as they were, for the player and the Wall.
   assert.deepStrictEqual([old.showName, old.nameSeconds, old.progressAlways], [false, 9, true]);
   // Once stored, the Stage keys win, and a change to the old ones (the player's rows) leaves Stage alone.
   const stored = stageSettings.normalize(old);
   const v = stageSettings.validatePatch({ showName: true, nameSeconds: 4, progressAlways: false }, stored);
   assert.strictEqual(v.ok, true);
-  assert.deepStrictEqual([v.settings.pictureName, v.settings.pictureStart, v.settings.pictureSeconds, v.settings.pictureAlways], [false, false, 9, true]);
+  assert.deepStrictEqual([v.settings.pictureName, v.settings.pictureStart, v.settings.pictureSeconds, v.settings.pictureStayLine, v.settings.pictureStayTime], [false, false, 9, true, false]);
   assert.deepStrictEqual([v.settings.showName, v.settings.nameSeconds, v.settings.progressAlways], [true, 4, false]);
   // And the Stage keys change Stage only.
-  const w = stageSettings.validatePatch({ pictureName: true, pictureSeconds: 12, pictureNothing: true, pictureTimeFormat: 'both' }, stored);
-  assert.deepStrictEqual([w.settings.pictureName, w.settings.pictureSeconds, w.settings.pictureNothing, w.settings.pictureTimeFormat], [true, 12, true, 'both']);
+  const w = stageSettings.validatePatch({ pictureName: true, pictureSeconds: 12, pictureNothing: true, pictureTimeFormat: 'both', pictureStayTime: true }, stored);
+  assert.deepStrictEqual([w.settings.pictureName, w.settings.pictureSeconds, w.settings.pictureNothing, w.settings.pictureTimeFormat, w.settings.pictureStayTime], [true, 12, true, 'both', true]);
   assert.deepStrictEqual([w.settings.showName, w.settings.nameSeconds, w.settings.progressAlways], [false, 9, true]);
   // A stored bad value falls back to what the old keys say, not to a made-up default.
   assert.strictEqual(stageSettings.normalize({ showName: false, pictureName: 'yes' }).pictureName, false);
+  assert.strictEqual(stageSettings.normalize({ progressAlways: true, pictureStayLine: 'yes' }).pictureStayLine, true);
   assert.strictEqual(stageSettings.normalize({ pictureSeconds: 99 }).pictureSeconds, 30);
   assert.strictEqual(stageSettings.normalize({ pictureTimeFormat: 'elapsed' }).pictureTimeFormat, 'left');
 });
 
+test('settings: a file from a test build with pictureAlways: both Stay keys take its value, and pictureAlways is dropped', () => {
+  for (const always of [true, false]) {
+    // progressAlways the other way: pictureAlways wins over it for Stage.
+    const s = stageSettings.normalize({ showName: true, nameSeconds: 3, progressAlways: !always, pictureAlways: always, pictureName: true });
+    assert.deepStrictEqual([s.pictureStayTime, s.pictureStayLine], [always, always], `pictureAlways ${always}`);
+    assert.ok(!('pictureAlways' in s), 'not kept');
+    assert.strictEqual(s.progressAlways, !always, 'the player and Wall key as it was');
+    // Stored again (the route saves what normalize gave): the same, without pictureAlways.
+    assert.deepStrictEqual(stageSettings.normalize(s), s);
+  }
+  // A Stay key stored beside it wins (it is the newer one).
+  const both = stageSettings.normalize({ pictureAlways: true, pictureStayLine: false });
+  assert.deepStrictEqual([both.pictureStayTime, both.pictureStayLine], [true, false]);
+  // A bad pictureAlways counts for nothing: the old keys decide.
+  const bad = stageSettings.normalize({ pictureAlways: 'yes', progressAlways: true });
+  assert.deepStrictEqual([bad.pictureStayTime, bad.pictureStayLine], [false, true]);
+  // The page never sends it: a POST with it is refused.
+  const post = stageSettings.validatePatch({ pictureAlways: true }, stageSettings.normalize({}));
+  assert.strictEqual(post.ok, false);
+  assert.match(post.error, /Unknown Stage setting: pictureAlways/);
+});
+
 test('settings: the Stage picture keys are checked like the rest (true or false, whole seconds 1 to 30, left or both)', () => {
   const base = stageSettings.normalize({});
-  for (const k of ['pictureNothing', 'pictureName', 'pictureTime', 'pictureLine', 'pictureStart', 'pictureAlways', 'pictureMouse']) {
-    assert.strictEqual(stageSettings.validatePatch({ [k]: false }, base).ok, true, k);
-    assert.strictEqual(stageSettings.validatePatch({ [k]: false }, base).settings[k], false, k);
-    const bad = stageSettings.validatePatch({ [k]: 'no' }, base);
-    assert.strictEqual(bad.ok, false, k);
-    assert.match(bad.error, new RegExp(`${k} must be true or false`));
+  for (const k of ['pictureNothing', 'pictureName', 'pictureTime', 'pictureLine', 'pictureStart', 'pictureMouse', 'pictureStayTime', 'pictureStayLine']) {
+    for (const v of [false, true]) {
+      assert.strictEqual(stageSettings.validatePatch({ [k]: v }, base).ok, true, k);
+      assert.strictEqual(stageSettings.validatePatch({ [k]: v }, base).settings[k], v, k);
+    }
+    for (const badValue of ['no', 1, null, 'true']) {
+      const bad = stageSettings.validatePatch({ [k]: badValue }, base);
+      assert.strictEqual(bad.ok, false, `${k} ${badValue}`);
+      assert.match(bad.error, new RegExp(`${k} must be true or false`));
+    }
   }
   assert.strictEqual(stageSettings.validatePatch({ pictureSeconds: 30 }, base).settings.pictureSeconds, 30);
   for (const n of [0, 31, 2.5, 'lots']) assert.strictEqual(stageSettings.validatePatch({ pictureSeconds: n }, base).ok, false, String(n));
