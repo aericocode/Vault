@@ -71,6 +71,21 @@ playMedia = function (mediaData, ...rest) {
 const RESUME_MIN_S = 10;         // don't bother resuming under 10s in
 const RESUME_MAX_FRACTION = 0.9; // ≥90% through → treat as finished
 const POSITION_SAVE_EVERY_S = 5; // throttle for position writes
+const START_END_BACKOFF_S = 3;   // a start time past the end lands this far before it
+
+/**
+ * Where a start time asked for (a time in a note) lands in a file `duration`
+ * long: never below 0, and a time at or past the end goes a few seconds
+ * before the end, where the callers hold it paused, so the file shows where
+ * it landed instead of ending and moving on. An unknown duration leaves the
+ * time as asked.
+ */
+function playStartTarget(secs, duration) {
+  const s = Math.max(0, Number(secs) || 0);
+  const d = Number(duration);
+  if (!(d > 0) || !Number.isFinite(d) || s < d) return s;
+  return Math.max(0, d - START_END_BACKOFF_S);
+}
 
 let _watch = { src: null, item: null, accumulated: 0, lastTime: null, counted: false, lastSaved: 0, heat: {} };
 
@@ -120,6 +135,11 @@ document.addEventListener('loadedmetadata', (e) => {
   if (!['VIDEO', 'AUDIO'].includes(el.tagName)) return;
   if (!el.closest('#mediaPlayerContent') && !el.closest('#miniPlayerMedia')) return;
 
+  // From here on a note's time clicked on this element seeks it in place;
+  // before, it waits as data-start-at (notes.js _noteElementLoading). Cleared
+  // by anything that loads a new source into it (playMedia, retryThroughRemux).
+  el.dataset.startDone = '1';
+
   // Expanded from the mini player (maximizePlayer): carry on from the exact
   // spot, paused if it was paused. Not a resume, so the setting and the toast
   // do not apply. A converted file gets its source after maximizePlayer
@@ -131,6 +151,27 @@ document.addEventListener('loadedmetadata', (e) => {
     delete el.dataset.maximizePaused;
     if (at > 0) el.currentTime = at;
     if (paused) el.pause();
+    return;
+  }
+
+  // Opened at a time (playMedia's startAt: a time in a note, a subtitle
+  // line, a song), or a time clicked while it was still loading (notes.js,
+  // the newest click): start there, whatever the resume setting says, with
+  // no "Resumed at". Past the end it waits paused a few seconds before it.
+  if (el.dataset.startAt != null) {
+    const at = Number(el.dataset.startAt);
+    let hold = el.dataset.startPaused === '1';
+    delete el.dataset.startAt;
+    delete el.dataset.startPaused;
+    if (Number.isFinite(at) && at > 0) {
+      const target = playStartTarget(at, el.duration);
+      el.currentTime = target;
+      if (target < at) {
+        hold = true;
+        showToast(`This file is only ${formatDuration(el.duration) || '0:00'} long, so it is paused near the end`);
+      }
+    }
+    if (hold) el.pause();
     return;
   }
 

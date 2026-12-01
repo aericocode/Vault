@@ -847,7 +847,23 @@ function playMedia(mediaData, opts = {}) {
     `;
     controls.innerHTML = generateUnifiedControlBar('', '', hasPrev, hasNext);
   }
-  
+
+  // Opened at a time (a time in a note, a subtitle line, a song): the element
+  // starts there in place of the resume point, once its metadata is in
+  // (viewtracker.js). Stage takes the same startAt (StageControl.intercept).
+  const startEl = currentMediaState.element;
+  // opts.paused: start there paused (a time past the end of the file). A
+  // kept element (Basic Stage) drops whatever the file before was waiting for.
+  if (startEl && startEl.dataset && (startEl.tagName === 'VIDEO' || startEl.tagName === 'AUDIO')) {
+    const at = opts && Number.isFinite(opts.startAt) ? Math.max(0, opts.startAt) : null;
+    if (at != null) startEl.dataset.startAt = String(at);
+    else delete startEl.dataset.startAt;
+    if (at != null && opts.paused === true) startEl.dataset.startPaused = '1';
+    else delete startEl.dataset.startPaused;
+    startEl._noteLoop = null;
+    delete startEl.dataset.startDone;     // a new load (viewtracker.js marks it started)
+  }
+
   overlay.classList.add('active');
   applyFillMode();
   document.body.style.overflow = 'hidden';
@@ -1874,6 +1890,15 @@ function maximizePlayer() {
   // Store the current playback position and playing state
   const wasPlaying = !element.paused;
   const currentTime = element.currentTime;
+  // Still loading (viewtracker.js has not started it): there is no spot to
+  // carry yet, only what it was going to start with: a note's time waiting
+  // (with its pause and range), else the resume point, which the new element
+  // works out for itself.
+  const loading = !!element.dataset && element.dataset.startDone !== '1'
+    && (element.tagName === 'VIDEO' || element.tagName === 'AUDIO');
+  const waiting = loading && element.dataset.startAt != null
+    ? { at: Number(element.dataset.startAt), paused: element.dataset.startPaused === '1', loop: element._noteLoop || null }
+    : null;
 
   // Clean up the moved element
   miniMedia.innerHTML = '';
@@ -1892,7 +1917,11 @@ function maximizePlayer() {
   // so the time and paused state are applied on loadedmetadata, ahead of the
   // stored resume point (player-lib/viewtracker.js).
   const newElement = currentMediaState.element;
-  if (newElement) {
+  if (newElement && waiting) {
+    newElement.dataset.startAt = String(waiting.at);
+    if (waiting.paused) newElement.dataset.startPaused = '1';
+    if (waiting.loop && typeof _noteLoopWhenLoaded === 'function') _noteLoopWhenLoaded(newElement, waiting.loop.a, waiting.loop.b);
+  } else if (newElement && !loading) {
     newElement.dataset.maximizeAt = String(currentTime);
     if (!wasPlaying) newElement.dataset.maximizePaused = '1';
   }

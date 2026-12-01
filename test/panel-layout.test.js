@@ -151,9 +151,14 @@ test('note links: a time seeks, a range loops, both keep their hundredths', () =
 
 test('clock button: whole seconds, with a space after so typing stands apart', () => {
   const input = { value: '', selectionStart: 0, selectionEnd: 0, focus() {}, setSelectionRange() {} };
-  N.ctx.document.querySelector = () => ({ currentTime: 76.93 });
+  // The player's element, playing the file the notes are for (notes.js notePlayingSource).
+  N.ctx.currentMediaState = {
+    element: { tagName: 'VIDEO', isConnected: true, currentTime: 76.93, closest: () => ({}) },
+    playbackMediaId: 7,
+  };
+  N.ctx.Library = { rowByPath: (p) => (p === 'p' ? { id: 7, filepath: 'p' } : null) };
   N.ctx.formatDuration = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-  N.insertCurrentTimestamp({ closest: () => ({ querySelector: () => input }) });
+  N.insertCurrentTimestamp({ closest: () => ({ dataset: { notesFor: 'p' }, querySelector: () => input }) });
   assert.strictEqual(input.value, '1:16 ');
 });
 

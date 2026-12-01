@@ -273,16 +273,24 @@ async function onSnippetDragEnd(e) {
  * "0:11-1:23" and it becomes a clickable A-B loop.
  */
 function insertCurrentTimestamp(btnEl) {
-  const el = document.querySelector('#mediaPlayerContent video, #mediaPlayerContent audio');
+  // The player's Info panel (.notes-section) or the preview pane's Notes
+  // (dock-edit.js, .dock-field-notes): the note box and the file it is for.
+  const section = btnEl?.closest('.notes-section, .dock-field-notes');
+  const input = section?.querySelector('.note-input-field, .dock-note-input');
+  if (!input) return;
+  const item = section.dataset.notesFor
+    ? Library.rowByPath(section.dataset.notesFor)
+    : (typeof getMediaById === 'function' ? getMediaById(Number(section.dataset.id)) : null);
+  const el = notePlayingSource(item);
   if (!el || !isFinite(el.currentTime)) {
-    showToast('Play the file first to grab its timestamp');
+    showToast('Play this file first, then the clock button puts in its current time');
     return;
   }
-  const ts = formatDuration(el.currentTime) || '0:00';
-  const section = btnEl.closest('.notes-section');
-  const input = section?.querySelector('.note-input-field');
-  if (!input) return;
+  insertNoteTime(input, formatDuration(el.currentTime) || '0:00');
+}
 
+/** Put a time into a note box at the caret, spaced from the words around it. */
+function insertNoteTime(input, ts) {
   const start = input.selectionStart ?? input.value.length;
   const end = input.selectionEnd ?? input.value.length;
   const before = input.value.slice(0, start);
@@ -410,58 +418,126 @@ function loopNoteRange(filepath, aTs, bTs) {
   const item = Library.rowByPath(filepath);
   if (!item || typeof setAbLoop !== 'function') return;
 
-  const current = (typeof currentMediaState !== 'undefined') && currentMediaState.currentMediaData;
-  const playerOpen = document.getElementById('mediaPlayerOverlay')?.classList.contains('active');
-  const el = document.querySelector('#mediaPlayerContent video, #mediaPlayerContent audio');
-
-  if (playerOpen && current && current.filepath === filepath && el) {
-    setAbLoop(a, b);
+  // Same "is it playing" answer as a single time (player, mini player, Stage).
+  const el = notePlayingSource(item);
+  // Stage has no A-B loop: it plays from the start of the range.
+  if (el && el.tagName === 'STAGE') { playMediaAt(item, a); return; }
+  if (el) {
+    if (_noteElementLoading(el)) {
+      _notePendStart(el, Math.min(a, b), false);
+      _noteLoopWhenLoaded(el, a, b);
+    } else {
+      setAbLoop(a, b);
+    }
     return;
   }
 
-  // Not playing yet — open it, then set the loop once metadata arrives
-  closeModal?.();
-  playMedia({ filepath: item.filepath, filename: item.filename, media_type: item.media_type });
-  const onLoaded = (e) => {
-    const t = e.target;
-    if (!['VIDEO', 'AUDIO'].includes(t.tagName)) return;
-    if (!t.closest('#mediaPlayerContent')) return;
-    document.removeEventListener('loadedmetadata', onLoaded, true);
-    setAbLoop(a, b);
-  };
-  document.addEventListener('loadedmetadata', onLoaded, true);
-  setTimeout(() => document.removeEventListener('loadedmetadata', onLoaded, true), 10000);
+  // Not playing yet: open it at the loop's start (in place of the resume
+  // point), then set the loop once metadata arrives
+  if (typeof closeModal === 'function') closeModal();
+  playMedia({ id: item.id, filepath: item.filepath, filename: item.filename, media_type: item.media_type }, { startAt: Math.min(a, b) });
+  const opened = (typeof currentMediaState !== 'undefined' && currentMediaState) ? currentMediaState.element : null;
+  if (opened && (opened.tagName === 'VIDEO' || opened.tagName === 'AUDIO')) _noteLoopWhenLoaded(opened, a, b);
 }
 
+/* ── A click while the file is still loading ─────────────────────────────────
+   Until viewtracker.js has run its start step for the element's load, a time
+   set on the element is lost: the resume step or a source arriving later puts
+   it somewhere else. So the time waits on the element (data-start-at, which
+   viewtracker.js applies in place of the resume point) and the newest click
+   replaces it. "Started" is viewtracker's own mark (data-start-done), not
+   readyState, so a click between the metadata arriving and that step running
+   waits too. */
+
+function _noteElementLoading(el) {
+  return !!(el && el.dataset && el.dataset.startDone !== '1');
+}
+
+/** The element starts at `secs` once loaded (paused when asked); replaces any
+ *  earlier waiting time or range. */
+function _notePendStart(el, secs, paused) {
+  el.dataset.startAt = String(secs);
+  if (paused) el.dataset.startPaused = '1';
+  else delete el.dataset.startPaused;
+  el._noteLoop = null;
+}
+
+/** Set the A-B loop on `el` once its metadata is in, unless a later click
+ *  replaced it meanwhile. One listener per element; the newest range wins. */
+function _noteLoopWhenLoaded(el, a, b) {
+  el._noteLoop = { a, b };
+  if (el._noteLoopWired) return;
+  el._noteLoopWired = true;
+  el.addEventListener('loadedmetadata', () => {
+    el._noteLoopWired = false;
+    const loop = el._noteLoop;
+    el._noteLoop = null;
+    if (!loop || typeof setAbLoop !== 'function') return;
+    if (typeof currentMediaState === 'undefined' || !currentMediaState || currentMediaState.element !== el) return;
+    setAbLoop(loop.a, loop.b);
+  }, { once: true });
+}
+
+/** A note time clicked anywhere (the player's Info panel, the library's Info
+ *  panel, the preview pane): play this file from there. */
 function seekToNoteTimestamp(filepath, ts) {
   const secs = _parseTs(ts);
   if (secs == null) return;
-  const item = Library.rowByPath(filepath);
-  if (!item) return;
+  playMediaAt(Library.rowByPath(filepath), secs);
+}
 
-  const current = (typeof currentMediaState !== 'undefined') && currentMediaState.currentMediaData;
-  const playerOpen = document.getElementById('mediaPlayerOverlay')?.classList.contains('active');
-  const el = document.querySelector('#mediaPlayerContent video, #mediaPlayerContent audio');
-
-  if (playerOpen && current && current.filepath === filepath && el) {
-    el.currentTime = secs;
-    el.play?.();
-    return;
+/**
+ * The clock of `item` when it is the file playing now, or null: Stage's
+ * (mpv) proxy when Stage shows it, else the page's own element in the player
+ * or the mini player (Basic Stage plays there too). Same sources the Flow
+ * chart's playhead reads (flow.js playSource).
+ */
+function notePlayingSource(item) {
+  if (!item) return null;
+  const id = Number(item.id);
+  const stage = typeof StageControl !== 'undefined' ? StageControl : null;
+  if (stage && stage.isOpen && stage.isOpen() && !(stage.basicOn && stage.basicOn())
+      && typeof stage.currentId === 'function') {
+    return stage.currentId() === id && stage.proxy ? stage.proxy : null;
   }
+  if (typeof currentMediaState === 'undefined' || !currentMediaState) return null;
+  const el = currentMediaState.element;
+  if (!el || !el.isConnected || !(el.tagName === 'VIDEO' || el.tagName === 'AUDIO')) return null;
+  if (!el.closest('#mediaPlayerContent, #miniPlayerMedia')) return null;
+  const cur = currentMediaState.playbackMediaId || (currentMediaState.currentMediaData && currentMediaState.currentMediaData.id);
+  return Number(cur) === id ? el : null;
+}
 
-  // Not playing yet — open it, then seek once metadata arrives
-  closeModal?.();
-  playMedia({ filepath: item.filepath, filename: item.filename, media_type: item.media_type });
-  const onLoaded = (e) => {
-    const t = e.target;
-    if (!['VIDEO', 'AUDIO'].includes(t.tagName)) return;
-    if (!t.closest('#mediaPlayerContent')) return;
-    document.removeEventListener('loadedmetadata', onLoaded, true);
-    t.currentTime = secs;
-    t.play?.();
-  };
-  document.addEventListener('loadedmetadata', onLoaded, true);
-  setTimeout(() => document.removeEventListener('loadedmetadata', onLoaded, true), 10000);
+/**
+ * Play `item` from `secs`: a seek when it is already playing (player, mini
+ * player, Stage), else it opens with that start (playMedia's startAt, which
+ * the player and Stage both take in place of the resume point).
+ * @returns {boolean} false when there is no such file to play
+ */
+function playMediaAt(item, secs) {
+  if (!item || !Number.isFinite(secs)) return false;
+  secs = Math.max(0, secs);
+  const el = notePlayingSource(item);
+  // Past the end: a few seconds before it (viewtracker.js playStartTarget),
+  // paused there, so it shows where it landed instead of ending and moving on.
+  const dur = el && Number(el.duration) > 0 ? Number(el.duration) : Number(item.duration_seconds);
+  const target = playStartTarget(secs, dur);
+  const clamped = target < secs;
+  if (clamped) showToast(`This file is only ${formatDuration(dur) || '0:00'} long, so it is paused near the end`);
+  secs = target;
+  if (el) {
+    // Still loading: the time waits on the element, the newest click wins.
+    if (_noteElementLoading(el)) { _notePendStart(el, secs, clamped); return true; }
+    if (el.dataset) { delete el.dataset.startAt; delete el.dataset.startPaused; }
+    el._noteLoop = null;
+    el.currentTime = secs;
+    if (clamped) el.pause?.();
+    else el.play?.();
+    return true;
+  }
+  if (typeof closeModal === 'function') closeModal();
+  playMedia({ id: item.id, filepath: item.filepath, filename: item.filename, media_type: item.media_type }, { startAt: secs, paused: clamped });
+  return true;
 }
 
 /**

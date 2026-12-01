@@ -68,6 +68,7 @@ const StageControl = (() => {
   // What is on Stage
   let cur = null;                     // { key, row, item }
   let t = 0, d = 0, paused = false, hold = false, state = null, finished = false, locked = false;
+  let seekWaiting = null;   // { key, t }: a proxy seek made before the file's length was known
   let volume = 1, muted = false;
   let statusKey = null;
   let stageLeft = null;               // { left, about }: mpv Stage's seconds to the end (its status), or null
@@ -96,7 +97,11 @@ const StageControl = (() => {
     get duration() { return d > 0 ? d : NaN; }
     get currentTime() { return t; }
     set currentTime(v) {
-      if (!cur || !(d > 0) || isPicture(cur.row)) return;
+      if (!cur || isPicture(cur.row)) return;
+      // Length not known yet (the file is still starting): the seek waits
+      // for the first report that has it (onStatus). The newest one wins.
+      if (!(d > 0)) { seekWaiting = { key: cur.key, t: Number(v) || 0 }; return; }
+      seekWaiting = null;
       t = Math.max(0, Math.min(d, Number(v) || 0));
       barClock.report(t, perfNow(), { running: mpvRunning(), d, jump: true });
       cmd({ type: 'seek', t });
@@ -962,6 +967,12 @@ const StageControl = (() => {
       if (pos !== null) row.last_position = pos;
     }
     if (oldD !== d) fire('durationchange');
+    // A seek asked for before the length was known (a time in a note).
+    if (seekWaiting && d > 0) {
+      const w = seekWaiting;
+      seekWaiting = null;
+      if (w.key === cur.key) proxy.currentTime = w.t;
+    }
     fire('timeupdate');                 // draws the bar (the proxy listener below), once per report
     if (wasPaused !== proxy.paused) fire(proxy.paused ? 'pause' : 'play');
   }

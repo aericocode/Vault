@@ -369,7 +369,18 @@ function retryThroughRemux(el, filepath) {
   if (!mediaId) return false;
   el.dataset.playbackFallback = '';                 // one attempt only
   const wasAt = el.currentTime || 0;
-  _attachRemux(el, mediaId, filepath, { url: `/stream/${mediaId}/index.m3u8` }, { autoplay: true });
+  // The converted stream's metadata carries on from here (viewtracker.js
+  // applies it in place of the resume point), paused if it was paused (by
+  // hand, or held near the end by a note's time). A time still waiting from
+  // before the first source loaded (a note's time) is kept as it is.
+  const started = el.dataset.startDone === '1';
+  const hold = el.dataset.startAt != null ? el.dataset.startPaused === '1' : (started && el.paused);
+  if (el.dataset.startAt == null && wasAt > 0) {
+    el.dataset.startAt = String(wasAt);
+    if (hold) el.dataset.startPaused = '1';
+  }
+  delete el.dataset.startDone;                       // a new load: clicks wait for it again
+  _attachRemux(el, mediaId, filepath, { url: `/stream/${mediaId}/index.m3u8` }, { autoplay: !hold });
   if (wasAt > 0 && _hls) {
     _hls.on(Hls.Events.MANIFEST_PARSED, () => { try { el.currentTime = wasAt; } catch {} });
   }

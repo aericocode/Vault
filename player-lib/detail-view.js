@@ -16,41 +16,16 @@
  * the file already playing. The Subtitles/Music controls used to live only in
  * the player sidebar and could assume a live <video>; now that they also
  * render in the library modal there may be nothing to seek, so they take the
- * same open-then-seek route as seekToNoteTimestamp (player-lib/notes.js).
+ * same route as a note's times (playMediaAt, player-lib/notes.js).
  * @returns {boolean} false when the media isn't in the loaded library at all
  */
 function detailSeekTo(mediaId, seconds) {
   if (!Number.isFinite(seconds)) return false;
-  seconds = Math.max(0, seconds);
-
-  // #miniPlayerMedia counts too: while minimised the element lives there, and
-  // missing it meant "seek in the thing you're already playing" tore the mini
-  // player down and reloaded the file in the full player to reach the same spot.
-  const el = document.querySelector(
-    '#mediaPlayerContent video, #mediaPlayerContent audio, #miniPlayerMedia video, #miniPlayerMedia audio');
-  const current = (typeof currentMediaState !== 'undefined') && currentMediaState.currentMediaData;
-  if (el && current && current.id === mediaId) {
-    el.currentTime = seconds;
-    el.play?.();
-    return true;
-  }
-
   const item = typeof getMediaById === 'function' ? getMediaById(mediaId) : null;
-  if (!item) return false;
-
-  closeModal?.();
-  playMedia({ filepath: item.filepath, filename: item.filename, media_type: item.media_type });
-  const onLoaded = (e) => {
-    const t = e.target;
-    if (!['VIDEO', 'AUDIO'].includes(t.tagName)) return;
-    if (!t.closest('#mediaPlayerContent')) return;
-    document.removeEventListener('loadedmetadata', onLoaded, true);
-    t.currentTime = seconds;
-    t.play?.();
-  };
-  document.addEventListener('loadedmetadata', onLoaded, true);
-  setTimeout(() => document.removeEventListener('loadedmetadata', onLoaded, true), 10000);
-  return true;
+  // One route for every "play this file from here" (notes.js playMediaAt):
+  // a seek when it is already playing in the player, the mini player or on
+  // Stage, else it opens there with that start.
+  return playMediaAt(item, seconds);
 }
 
 /* =========================================================================

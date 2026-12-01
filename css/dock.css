@@ -426,6 +426,11 @@ body:has(#mediaPlayerOverlay.active) .dock-stage-play { display: none; }
 .dock-note-text { font-size: 0.82rem; color: var(--text-primary); white-space: pre-wrap; word-break: break-word; }
 .dock-note-time { margin-top: 0.15rem; font-size: 0.7rem; color: var(--text-muted); }
 .dock-note-input { resize: none; }
+/* The note box with its clock button on the left (videos and sound only). */
+.dock-note-add { display: flex; align-items: flex-start; gap: 0.35rem; }
+.dock-note-add .dock-note-input { flex: 1; min-width: 0; }
+.dock-note-add .dock-note-clock { align-self: stretch; }
+.dock-note-text .note-ts:focus-visible { text-decoration: underline; }
 
 .dock-path {
   font-size: 0.75rem;

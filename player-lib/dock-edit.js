@@ -176,8 +176,15 @@ function dockCollChipsHtml(m) {
 function dockNotesListHtml(m) {
   const notes = safeParseJSON(m.user_notes || '', []);
   if (!Array.isArray(notes) || !notes.length) return '';
+  // Times in a note are links, made by the same code as the player's Info
+  // panel (notes.js linkifyTimestamps): a click plays the file from there.
+  const escapedPath = escapeHtml(m.filepath).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  const textHtml = (n) => {
+    const esc = escapeHtml(String(n && n.text != null ? n.text : ''));
+    return typeof linkifyTimestamps === 'function' ? linkifyTimestamps(esc, escapedPath) : esc;
+  };
   return notes.map(n => `<div class="dock-note">
-      <div class="dock-note-text">${escapeHtml(String(n && n.text != null ? n.text : ''))}</div>
+      <div class="dock-note-text">${textHtml(n)}</div>
       <div class="dock-note-time">${escapeHtml(String(n && n.timestamp != null ? n.timestamp : ''))}</div>
     </div>`).join('');
 }
@@ -223,10 +230,22 @@ function dockEditPartHtml(m, key) {
     </section>`;
   }
   if (key === 'notes') {
+    // Videos and sound have a time to put in (the player's, the mini
+    // player's or Stage's, while this file plays there: notes.js).
+    const timed = m.media_type === 'video' || m.media_type === 'audio';
+    // Left of the box, as in the player's Info panel.
+    const clock = timed
+      ? `<button type="button" class="dock-btn dock-btn-icon dock-note-clock" data-dock-act="note-time"
+                 title="Put the current time in the note" aria-label="Put the current time in the note"
+         >${vaultIconSwap('🕐', 'clock')}</button>`
+      : '';
     return `${open('dock-field-notes')}
       ${dockLabelHtml(id, key, 'Notes')}
       <div class="dock-notes-list">${dockNotesListHtml(m)}</div>
-      <textarea class="dock-note-input" rows="1" placeholder="Add a note" aria-label="Add a note"></textarea>
+      <div class="dock-note-add">
+        ${clock}
+        <textarea class="dock-note-input" rows="1" placeholder="Add a note" aria-label="Add a note"></textarea>
+      </div>
     </section>`;
   }
   return '';
@@ -644,7 +663,8 @@ function dockEditInit(body) {
   // Keep the focus in the box while a suggestion, a picker row or a chip's
   // ✕ is clicked: leaving the box would commit the typed text first.
   body.addEventListener('mousedown', (e) => {
-    if (e.target.closest('.dock-suggest-item, .dock-coll-item, .dock-chip-x')) e.preventDefault();
+    // The note clock too: the time goes in where the caret is.
+    if (e.target.closest('.dock-suggest-item, .dock-coll-item, .dock-chip-x, .dock-note-clock')) e.preventDefault();
   });
 
   body.addEventListener('click', (e) => {
@@ -674,6 +694,7 @@ function dockEditInit(body) {
       if (a === 'desc-edit') dockDescOpen(section);
       else if (a === 'chip-remove') dockChipRemove(section, act.dataset.value);
       else if (a === 'coll-remove') dockCollChange(section, Number(act.dataset.coll), false);
+      else if (a === 'note-time' && typeof insertCurrentTimestamp === 'function') insertCurrentTimestamp(act);
       else if (a === 'coll-open') {
         if (section._dockColl) dockCollClose(section); else dockCollOpen(section);
       }
@@ -731,8 +752,13 @@ function dockEditInit(body) {
     if (!section) return;
     if (t.matches('.dock-desc-input')) dockDescCommit(section);
     else if (t.matches('.dock-chip-input')) dockChipCommitText(section, t);
-    else if (t.matches('.dock-note-input')) dockNoteCommit(section, t);
-    else if (t.matches('.dock-coll-filter') && section._dockColl) {
+    else if (t.matches('.dock-note-input, .dock-note-clock')) {
+      // Moving between the box and its clock button is not leaving the note.
+      const to = e.relatedTarget;
+      if (to && section.contains(to) && to.matches && to.matches('.dock-note-input, .dock-note-clock')) return;
+      const ta = section.querySelector('.dock-note-input');
+      if (ta) dockNoteCommit(section, ta);
+    } else if (t.matches('.dock-coll-filter') && section._dockColl) {
       const to = e.relatedTarget;
       if (!(to && section.contains(to) && to.closest('.dock-coll-picker, .dock-add-btn'))) dockCollClose(section);
     }

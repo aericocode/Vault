@@ -291,6 +291,89 @@ test('maximize: a paused file stays paused, even with resume off', () => {
   assert.strictEqual(el.dataset.maximizePaused, undefined);
 });
 
+/* ── Opened at a time (playMedia's startAt: a time in a note) ──────────────
+   The bug: a note's time opened the file and then waited for a loadedmetadata
+   in #mediaPlayerContent only, so a file that played in the mini player
+   (Basic Stage) or on Stage started from the start. The time now rides on the
+   element and this listener applies it, wherever the element is. */
+
+test('start at: the time asked for wins over the resume point, with resume on or off', () => {
+  for (const resume of [true, false]) {
+    const { listeners, calls, ctx } = loadViewtracker([remuxRow()]);   // last_position 120
+    ctx.vaultSetting = (k) => (k === 'resumePlayback' ? resume : undefined);
+    const el = new FakeHTMLElement('VIDEO', { src: 'blob:x', id: 13, duration: 7200 });
+    el.dataset.startAt = '3723';
+    listeners.loadedmetadata({ target: el });
+    assert.strictEqual(el.currentTime, 3723, `resume ${resume}`);
+    assert.strictEqual(calls.toast.length, 0, 'not announced as a resume');
+    assert.strictEqual(el.dataset.startAt, undefined, 'used once');
+  }
+});
+
+test('start at: works in the mini player too (Basic Stage plays there)', () => {
+  const { listeners } = loadViewtracker([nativeRow()]);
+  const el = new FakeHTMLElement('VIDEO', { src: '/media/5', where: '#miniPlayerMedia' });
+  el.dataset.startAt = '15';
+  listeners.loadedmetadata({ target: el });
+  assert.strictEqual(el.currentTime, 15);
+});
+
+test('start at: 0:00 starts at the start, not at the resume point', () => {
+  const { listeners } = loadViewtracker([nativeRow()]);   // last_position 90
+  const el = new FakeHTMLElement('VIDEO', { src: '/media/5' });
+  el.dataset.startAt = '0';
+  listeners.loadedmetadata({ target: el });
+  assert.strictEqual(el.currentTime, 0);
+});
+
+test('start at: past the end lands a few seconds before it, paused, and says so', () => {
+  const { listeners, calls } = loadViewtracker([nativeRow()]);
+  const el = new FakeHTMLElement('VIDEO', { src: '/media/5', duration: 30 });
+  el.dataset.startAt = '3723';
+  listeners.loadedmetadata({ target: el });
+  assert.strictEqual(el.currentTime, 27);
+  assert.strictEqual(el.paused, true, 'held there, so it does not end and move on');
+  assert.strictEqual(calls.toast.length, 1);
+  assert.match(calls.toast[0], /paused near the end/);
+});
+
+test('start at: a time clicked while a normally opened file loads beats the resume point, with no "Resumed at"', () => {
+  // The older bug (v3.12.0 too): the click's early seek was overwritten by the resume step.
+  const row = { id: 5, filepath: 'K:/m/clip.mp4', last_position: 200 };
+  const { listeners, calls } = loadViewtracker([row]);
+  const el = new FakeHTMLElement('VIDEO', { src: '/media/5', duration: 600 });
+  el.dataset.startAt = '450';          // a first click
+  el.dataset.startAt = '40';           // the second click, still loading (notes.js replaces it)
+  listeners.loadedmetadata({ target: el });
+  assert.strictEqual(el.currentTime, 40);
+  assert.strictEqual(el.paused, false);
+  assert.strictEqual(calls.toast.length, 0);
+});
+
+test('start at: a time already clamped by the caller keeps its pause', () => {
+  const { listeners } = loadViewtracker([nativeRow()]);
+  const el = new FakeHTMLElement('VIDEO', { src: '/media/5', duration: 30 });
+  el.dataset.startAt = '27';
+  el.dataset.startPaused = '1';
+  listeners.loadedmetadata({ target: el });
+  assert.strictEqual(el.currentTime, 27);
+  assert.strictEqual(el.paused, true);
+  assert.strictEqual(el.dataset.startPaused, undefined, 'used once');
+});
+
+test('playStartTarget: clamps below 0 and past the end, leaves an unknown length alone', () => {
+  const { ctx } = loadViewtracker([]);
+  const f = ctx.playStartTarget;
+  assert.strictEqual(f(15, 30), 15);
+  assert.strictEqual(f(-4, 30), 0);
+  assert.strictEqual(f(30, 30), 27);
+  assert.strictEqual(f(3723, 30), 27);
+  assert.strictEqual(f(5, 2), 0, 'a file shorter than the backoff starts at 0');
+  assert.strictEqual(f(3723, NaN), 3723);
+  assert.strictEqual(f(3723, Infinity), 3723);
+  assert.strictEqual(f(3723, 0), 3723);
+});
+
 /* ── player-stream.js ──────────────────────────────────────────────────── */
 
 function loadStream({ playback } = {}) {
@@ -335,6 +418,65 @@ test('attachPlaybackSource: server unreachable still stamps the id', async () =>
   const el = new FakeHTMLElement('VIDEO');
   await ctx.attachPlaybackSource(el, 5, 'K:/m/clip.mp4', '/media/by-path?p=x');
   assert.strictEqual(el.dataset.playbackMediaId, '5');
+});
+
+test('retryThroughRemux: a time still waiting survives the source swap; a playing spot carries on', () => {
+  const ctx = loadStream();
+  const waiting = new FakeHTMLElement('VIDEO', { id: 13 });
+  waiting.canPlayType = () => 'maybe';           // native HLS path (no hls.js in the VM)
+  waiting.dataset.playbackFallback = 'remux';
+  waiting.dataset.startAt = '40';                // a note's time, the native load failed first
+  assert.strictEqual(ctx.retryThroughRemux(waiting, 'K:/m/long.mkv'), true);
+  assert.strictEqual(waiting.dataset.startAt, '40');
+
+  const playing = new FakeHTMLElement('VIDEO', { id: 13 });
+  playing.canPlayType = () => 'maybe';
+  playing.dataset.playbackFallback = 'remux';
+  playing.dataset.startDone = '1';
+  playing.currentTime = 312.5;                   // failed mid-play
+  let started = 0;
+  playing.play = () => { started++; return Promise.resolve(); };
+  ctx.retryThroughRemux(playing, 'K:/m/long.mkv');
+  assert.strictEqual(playing.dataset.startAt, '312.5', 'the converted stream starts there, not at the resume point');
+  assert.strictEqual(playing.dataset.startPaused, undefined);
+  assert.strictEqual(playing.dataset.startDone, undefined, 'a new load: note clicks wait for it again');
+  assert.strictEqual(started, 1, 'was playing: plays on');
+});
+
+test('retryThroughRemux: a file paused when the error hit (held near the end, or by hand) stays paused', () => {
+  const ctx = loadStream();
+  const el = new FakeHTMLElement('VIDEO', { id: 13, duration: 30 });
+  el.canPlayType = () => 'maybe';
+  el.dataset.playbackFallback = 'remux';
+  el.dataset.startDone = '1';
+  el.currentTime = 27;
+  el.paused = true;
+  let started = 0;
+  el.play = () => { started++; return Promise.resolve(); };
+  ctx.retryThroughRemux(el, 'K:/m/long.mkv');
+  assert.deepStrictEqual([el.dataset.startAt, el.dataset.startPaused], ['27', '1']);
+  assert.strictEqual(started, 0, 'not started');
+
+  // A paused-near-the-end time still waiting from before the first load keeps its pause.
+  const waiting = new FakeHTMLElement('VIDEO', { id: 13 });
+  waiting.canPlayType = () => 'maybe';
+  waiting.dataset.playbackFallback = 'remux';
+  waiting.dataset.startAt = '27';
+  waiting.dataset.startPaused = '1';
+  let s2 = 0;
+  waiting.play = () => { s2++; return Promise.resolve(); };
+  ctx.retryThroughRemux(waiting, 'K:/m/long.mkv');
+  assert.deepStrictEqual([waiting.dataset.startAt, waiting.dataset.startPaused, s2], ['27', '1', 0]);
+});
+
+test('loadedmetadata: marks the element started (note clicks seek in place from then on)', () => {
+  const { listeners } = loadViewtracker([nativeRow()]);
+  const el = new FakeHTMLElement('VIDEO', { src: '/media/5' });
+  listeners.loadedmetadata({ target: el });
+  assert.strictEqual(el.dataset.startDone, '1');
+  const outside = new FakeHTMLElement('VIDEO', { src: '/media/5', inPlayer: false });
+  listeners.loadedmetadata({ target: outside });
+  assert.strictEqual(outside.dataset.startDone, undefined);
 });
 
 test('attachPlaybackSource: a remux decision stamps the id', async () => {
