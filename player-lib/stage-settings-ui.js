@@ -14,7 +14,8 @@
    Four tabs (Window, On screen, Sound, Flow order) over the rows; Lanes
    and stream tags stay below them. On screen opens with "On
    the Stage picture": three rows of pills for what mpv Stage draws (Show:
-   Name, Time, Line, Countdown, Nothing), when it appears (as a file starts,
+   Name, Time, Line, Countdown, Subtitles, Nothing; the subtitle options
+   show under Show while Subtitles is on), when it appears (as a file starts,
    when the mouse moves) and what stays on after (Time, Line), then a small
    drawn preview of the picture at a moment picked; Set up beside Countdown
    opens the countdown's three rows in place. The player's and the Wall's
@@ -33,6 +34,7 @@ const STAGE_SETTINGS_DEFAULTS = {
   pictureNothing: false, pictureName: true, pictureTime: true, pictureLine: true, pictureTimeFormat: 'left',
   pictureStart: true, pictureSeconds: 3, pictureMouse: true, pictureStayTime: false, pictureStayLine: false,
   pictureCountdownWas: 'both',
+  subsOn: false, subsFor: 'all', subsVault: true, subsFile: true, subsSize: 'medium', subsPlace: 'bottom', subsLook: 'box', subsSpeakers: true,
 };
 
 // The countdown on mpv Stage's picture (player-lib/stage-countdown.js).
@@ -111,7 +113,10 @@ function _stPicState(s) {
   };
   const hidden = s.pictureNothing === true;
   const items = hidden ? { name: false, time: false, line: false, countdown: false } : raw;
-  const nothing = !items.name && !items.time && !items.line && !items.countdown;
+  // quiet: none of the four drawn. Nothing also needs Subtitles off (they are drawn too).
+  const quiet = !items.name && !items.time && !items.line && !items.countdown;
+  const subs = s.subsOn === true;
+  const nothing = quiet && !subs;
   const appear = { pictureStart: s.pictureStart !== false, pictureMouse: s.pictureMouse !== false };
   const stay = { pictureStayTime: s.pictureStayTime === true, pictureStayLine: s.pictureStayLine === true };
   // A Stay pill means something only while its item shows; the Appear pills only while the name, time or line does.
@@ -121,7 +126,7 @@ function _stPicState(s) {
   return {
     // stored: what is on under Nothing. The format pills and Set up follow it, so
     // turning Nothing on or off moves no pill (Nothing stays under the mouse).
-    items, stored: raw, nothing, appear, stay, stayLive, appearLive,
+    items, stored: raw, quiet, subs, nothing, appear, stay, stayLive, appearLive,
     format: s.pictureTimeFormat === 'both' ? 'both' : 'left',
     // Neither moment picked and nothing stays: the name, time and line never show.
     never: appearLive && !appear.pictureStart && !appear.pictureMouse && !stays,
@@ -164,10 +169,15 @@ function _stPicItemPatch(s, id) {
   return patch;
 }
 
-/** The patch for a click on Nothing: on, or back to what was on before. */
+/** The patch for a click on Subtitles: subsOn, nothing else (Show for and the look are kept while off). */
+function _stPicSubsPatch(s) {
+  return { subsOn: s.subsOn !== true };
+}
+
+/** The patch for a click on Nothing: on (Subtitles off too), or back to what was on before (Subtitles stay off). */
 function _stPicNothingPatch(s) {
   const st = _stPicState(s);
-  if (!st.nothing) return { pictureNothing: true };
+  if (!st.nothing) return st.subs ? { pictureNothing: true, subsOn: false } : { pictureNothing: true };
   const hidden = s.pictureNothing === true;
   const kept = hidden && (s.pictureName !== false || s.pictureTime !== false || s.pictureLine !== false || s.warnOn === true || s.countdownOn === true);
   if (kept) return { pictureNothing: false };
@@ -225,14 +235,22 @@ function _stagePreviewHtml(s) {
   const corner = ['top-left', 'top-right', 'bottom-left', 'bottom-right'].includes(s.countdownCorner) ? s.countdownCorner : 'top-right';
   const size = ['small', 'medium', 'large'].includes(s.countdownSize) ? s.countdownSize : 'medium';
   const named = show.name && !_stNamesHidden();
-  const any = named || time || show.line || clock || warn;
+  const o = s.subsOn === true ? _stSubs(s) : null;
+  const any = named || time || show.line || clock || warn || !!o;
   const name = named ? '<span class="stage-pv-n">File name</span>' : '';
   const t = time ? `<span class="stage-pv-t">${_stEsc(time)}</span>` : '';
   const timeFirst = !!(t && p.time && p.stayTime);
   const label = name || t ? `<div class="stage-pv-name">${timeFirst ? t + name : name + t}</div>` : '';
   const line = show.line ? `<div class="stage-pv-line"><i style="width:${(frac * 100).toFixed(1)}%"></i></div>` : '';
   const cd = clock || warn ? `<div class="stage-pv-cd stage-pv-${corner} stage-pv-cd-${size}"><span class="stage-pv-c">${_stEsc(clock || warn)}</span></div>` : '';
-  return `<div class="stage-pv-pic" role="img" aria-label="${_stEsc(any ? 'What Stage draws at this moment' : 'Nothing on the picture')}">${line}${label}${cd}</div>`
+  // Subtitles: two lines in the size, place and look picked (the second in the
+  // second speaker's color), lifted above the name and time at the bottom, as Stage does.
+  const sv = o ? `<span class="stage-sv stage-sv-${o.subsPlace} stage-sv-${o.subsSize} stage-sv-${o.subsLook}${o.subsPlace === 'bottom' && label ? ' stage-sv-lift' : ''}">`
+    + '<span class="stage-sv-l">The train leaves at nine.</span>'
+    + `<span class="stage-sv-l${o.subsSpeakers ? ' stage-sv-2' : ''}">Then we have time for coffee.</span></span>` : '';
+  const words = !any ? 'Nothing on the picture'
+    : `What Stage draws at this moment${o ? `, with two subtitle lines at the ${o.subsPlace}, ${o.subsSpeakers ? 'one white and one yellow' : 'both white'}` : ''}`;
+  return `<div class="stage-pv-pic" role="img" aria-label="${_stEsc(words)}">${line}${label}${sv}${cd}</div>`
     + `<span class="stage-pv-note"${any ? ' hidden' : ''}>Nothing on the picture</span>`;
 }
 
@@ -242,7 +260,7 @@ function _stagePictureRows(s) {
   const press = (on) => `aria-pressed="${on ? 'true' : 'false'}"`;
   const dim = (on) => (on ? ' dim' : '');
   const item = (i) => `<button type="button" class="stage-pic-chip" data-stage-pic="${i.id}" ${press(st.items[i.id])}>${i.label}</button>`;
-  const fmt = `<span class="stage-pic-fmt${dim(st.nothing)}" role="group" aria-label="How the time shows" data-stage-pic-fmts${st.stored.time ? '' : ' hidden'}>${STAGE_PIC_FORMATS.map(f => `<button type="button" data-stage-pic-fmt="${f.value}" title="${_stEsc(f.title)}" ${press(st.format === f.value)}>${_stEsc(f.label)}</button>`).join('')}</span>`;
+  const fmt = `<span class="stage-pic-fmt${dim(st.quiet)}" role="group" aria-label="How the time shows" data-stage-pic-fmts${st.stored.time ? '' : ' hidden'}>${STAGE_PIC_FORMATS.map(f => `<button type="button" data-stage-pic-fmt="${f.value}" title="${_stEsc(f.title)}" ${press(st.format === f.value)}>${_stEsc(f.label)}</button>`).join('')}</span>`;
   // The rows may be open with the pill off (Settings search opens them): Done shows whenever they do.
   const open = _stageCdOpen;
   const setup = `<button type="button" class="stage-pic-link" data-stage-cd-toggle aria-controls="stageCdMore" aria-expanded="${open}"${st.stored.countdown || open ? '' : ' hidden'}>${open ? 'Done' : 'Set up'}</button>`;
@@ -251,6 +269,8 @@ function _stagePictureRows(s) {
   const showRow = row('Show', 'stagePicShow', 'What Stage draws on the picture',
     item(STAGE_PIC_ITEMS[0]) + item(STAGE_PIC_ITEMS[1]) + fmt + item(STAGE_PIC_ITEMS[2])
     + `<span class="stage-pic-pair">${item(STAGE_PIC_ITEMS[3])}${setup}</span>`
+    // Subtitles: its options show under this line only while it is on. Settings search lands here.
+    + `<button type="button" class="stage-pic-chip" data-stage-pic="subs" data-sfind="stageSubtitles" aria-controls="stageSubsOpts" ${press(st.subs)}>Subtitles</button>`
     + '<span class="stage-pic-sep" aria-hidden="true"></span>'
     + `<button type="button" class="stage-pic-chip stage-pic-nothing" data-stage-pic="nothing" ${press(st.nothing)}>Nothing</button>`);
   const appearDim = !st.appearLive;
@@ -271,9 +291,10 @@ function _stagePictureRows(s) {
     }).join(''));
   const hint = _stPicHint(st);
   const moments = `<span class="stage-pv-moments" role="group" aria-label="Moment to preview">${STAGE_PIC_MOMENTS.map(m => `<button type="button" data-stage-pv-moment="${m.id}" ${press(_stagePreviewMoment === m.id)}>${m.label}</button>`).join('')}</span>`;
-  return settingsRowHtml({ cls: 'stage-pic-row', sfind: 'stagePicture', title: 'On the Stage picture', extra: showRow })
+  return settingsRowHtml({ cls: 'stage-pic-row', sfind: 'stagePicture', title: 'On the Stage picture', extra: showRow + _stageSubsOptsHtml(s) })
     + `<div class="stage-cd-more" id="stageCdMore" data-stage-cd-more${open ? '' : ' hidden'}>`
-    + `<p class="settings-note stage-cd-nothing" data-stage-cd-nothing${s.pictureNothing === true ? '' : ' hidden'}>${_stEsc(STAGE_CD_NOTHING)}</p>`
+    // Only while the Nothing pill is pressed (with Subtitles on it is not, and a click on it turns them off).
+    + `<p class="settings-note stage-cd-nothing" data-stage-cd-nothing${st.nothing ? '' : ' hidden'}>${_stEsc(STAGE_CD_NOTHING)}</p>`
     + `${_stageCountdownRows(s)}</div>`
     + settingsRowHtml({
       cls: 'stage-pic-row stage-pic-row-when', sfind: 'stagePictureWhen', title: '',
@@ -292,9 +313,9 @@ function _stagePicPaint(root, s) {
   const press = (el, on) => el.setAttribute('aria-pressed', on ? 'true' : 'false');
   root.querySelectorAll('[data-stage-pic]').forEach((b) => {
     const id = b.dataset.stagePic;
-    press(b, id === 'nothing' ? st.nothing : st.items[id]);
+    press(b, id === 'nothing' ? st.nothing : id === 'subs' ? st.subs : st.items[id]);
   });
-  root.querySelectorAll('[data-stage-pic-fmts]').forEach((el) => { el.hidden = !st.stored.time; el.classList.toggle('dim', st.nothing); });
+  root.querySelectorAll('[data-stage-pic-fmts]').forEach((el) => { el.hidden = !st.stored.time; el.classList.toggle('dim', st.quiet); });
   root.querySelectorAll('[data-stage-pic-fmt]').forEach((b) => press(b, b.dataset.stagePicFmt === st.format));
   root.querySelectorAll('[data-stage-pic-when]').forEach((b) => {
     const k = b.dataset.stagePicWhen;
@@ -318,12 +339,123 @@ function _stagePicPaint(root, s) {
   root.querySelectorAll('[data-stage-pv-moment]').forEach((b) => press(b, b.dataset.stagePvMoment === _stagePreviewMoment));
   root.querySelectorAll('[data-stage-pv]').forEach((el) => { el.innerHTML = _stagePreviewHtml(s); });
   root.querySelectorAll('[data-stage-cd-toggle]').forEach((b) => { b.hidden = !st.stored.countdown && !_stageCdOpen; });
-  root.querySelectorAll('[data-stage-cd-nothing]').forEach((el) => { el.hidden = s.pictureNothing !== true; });
+  root.querySelectorAll('[data-stage-cd-nothing]').forEach((el) => { el.hidden = !st.nothing; });
+}
+
+/* ── Subtitles, in "On the Stage picture": mpv Stage draws a file's subtitles ──
+   The Subtitles pill on the Show line is subsOn. While it is on, its options
+   show in a block under the Show line; while it is off the block is empty and
+   hidden. One click per pill, one save (lib/stage/settings.js subs* keys; the
+   engine picks the track with player-lib/stage-subs.js). Take them from
+   never ends with both off: the last one on stays on. */
+
+const STAGE_SUBS_LINES = [
+  { label: 'Show for', key: 'subsFor', group: 'Which files show subtitles', options: [['all', 'Every file'], ['other', 'Other languages only']] },
+  { label: 'Take them from', group: 'Where the subtitles come from', toggles: [['subsVault', 'Vault\'s subtitles'], ['subsFile', 'The file\'s own']] },
+  { label: 'Size', key: 'subsSize', group: 'Subtitle size', options: [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']] },
+  { label: 'Place', key: 'subsPlace', group: 'Where the subtitles sit', options: [['bottom', 'Bottom'], ['top', 'Top']] },
+  { label: 'Look', key: 'subsLook', group: 'How the subtitles look', options: [['box', 'Dark box'], ['outline', 'Outline']], after: [['subsSpeakers', 'Speaker colors']] },
+];
+const STAGE_SUBS_NOTE = 'Other languages only: English subtitles, for files in another language. The file\'s own are subtitles built into the video, such as in an MKV.';
+const STAGE_SUBS_LAST = 'Subtitles come from at least one of these';
+
+/** The settings as the block shows them: a value it does not know reads as the default. */
+function _stSubs(s) {
+  const d = STAGE_SETTINGS_DEFAULTS;
+  const pick = (k, ok) => (ok.includes(s[k]) ? s[k] : d[k]);
+  const o = {
+    subsOn: s.subsOn === true,
+    subsFor: pick('subsFor', ['all', 'other']),
+    subsSize: pick('subsSize', ['small', 'medium', 'large']),
+    subsPlace: pick('subsPlace', ['bottom', 'top']),
+    subsLook: pick('subsLook', ['box', 'outline']),
+    subsVault: s.subsVault !== false,
+    subsFile: s.subsFile !== false,
+    subsSpeakers: s.subsSpeakers !== false,
+  };
+  if (!o.subsVault && !o.subsFile) o.subsVault = true;
+  return o;
+}
+
+/** Is k the last source of subtitles still on (it cannot be turned off)? */
+function _stSubsLast(o, k) {
+  return (k === 'subsVault' || k === 'subsFile') && o[k] && !o[k === 'subsVault' ? 'subsFile' : 'subsVault'];
+}
+
+/** The block's lines of pills and its note: '' while Subtitles is off. */
+function _stageSubsLinesHtml(s) {
+  const o = _stSubs(s);
+  if (!o.subsOn) return '';
+  const press = (on) => `aria-pressed="${on ? 'true' : 'false'}"`;
+  // The last source on says why it cannot be turned off to a screen reader
+  // too (aria-describedby), as the Stay pills do; its name stays its label.
+  const toggle = ([k, label]) => {
+    const last = _stSubsLast(o, k);
+    return `<button type="button" class="stage-pic-chip" data-stage-subs-toggle="${k}" ${press(o[k])}`
+      + `${last ? ` aria-disabled="true" aria-describedby="${k}Why" title="${_stEsc(STAGE_SUBS_LAST)}"` : ''}>${_stEsc(label)}</button>`
+      + (k === 'subsVault' || k === 'subsFile' ? `<span class="stage-pic-why" id="${k}Why" hidden>${_stEsc(STAGE_SUBS_LAST)}</span>` : '');
+  };
+  const lines = STAGE_SUBS_LINES.map((l) => {
+    const body = l.options
+      ? l.options.map(([v, label]) => `<button type="button" class="stage-pic-chip" data-stage-subs="${l.key}" data-value="${v}" ${press(o[l.key] === v)}>${_stEsc(label)}</button>`).join('')
+      : l.toggles.map(toggle).join('');
+    const after = l.after ? '<span class="stage-pic-sep" aria-hidden="true"></span>' + l.after.map(toggle).join('') : '';
+    return `<div class="stage-pic-line"><span class="stage-pic-label">${_stEsc(l.label)}</span>`
+      + `<span class="stage-pic-chips" role="group" aria-label="${_stEsc(l.group)}">${body}${after}</span></div>`;
+  }).join('');
+  return '<span class="stage-subs-h" id="stageSubsH">Subtitles</span>'
+    + lines + `<p class="settings-note stage-subs-note">${_stEsc(STAGE_SUBS_NOTE)}</p>`;
+}
+
+/** The block under the Show line: always there to point at (the pill's aria-controls), empty and hidden while off. */
+function _stageSubsOptsHtml(s) {
+  const inner = _stageSubsLinesHtml(s);
+  return `<div class="stage-subs-opts" id="stageSubsOpts" role="group" aria-labelledby="stageSubsH" data-stage-subs-opts${inner ? '' : ' hidden'}>${inner}</div>`;
+}
+
+/** Put the block and its pills back as the settings say (the preview is _stagePicPaint's). */
+function _stageSubsPaint(root, s) {
+  const o = _stSubs(s);
+  root.querySelectorAll('[data-stage-subs-opts]').forEach((el) => {
+    // Turned on or off: drawn anew or emptied. Otherwise the pills change in place, so focus stays put.
+    if (!o.subsOn) { if (el.innerHTML) el.innerHTML = ''; el.hidden = true; return; }
+    if (!el.innerHTML) el.innerHTML = _stageSubsLinesHtml(s);
+    el.hidden = false;
+  });
+  const press = (el, on) => el.setAttribute('aria-pressed', on ? 'true' : 'false');
+  root.querySelectorAll('[data-stage-subs]').forEach((b) => press(b, o[b.dataset.stageSubs] === b.dataset.value));
+  root.querySelectorAll('[data-stage-subs-toggle]').forEach((b) => {
+    const k = b.dataset.stageSubsToggle;
+    press(b, o[k]);
+    // The last source on cannot be turned off: say so rather than do nothing silently.
+    if (_stSubsLast(o, k)) {
+      b.setAttribute('aria-disabled', 'true');
+      b.setAttribute('aria-describedby', `${k}Why`);
+      b.title = STAGE_SUBS_LAST;
+    } else {
+      b.removeAttribute('aria-disabled');
+      b.removeAttribute('aria-describedby');
+      b.removeAttribute('title');
+    }
+  });
+}
+
+/** The save for a click on a subtitle pill in the block, or null when it changes nothing. */
+function _stSubsPatch(s, el) {
+  const o = _stSubs(s);
+  if (el.dataset.stageSubs) {
+    const k = el.dataset.stageSubs;
+    if (!(k in o) || k === 'subsOn') return null;
+    return o[k] === el.dataset.value ? null : { [k]: el.dataset.value };
+  }
+  const k = el.dataset.stageSubsToggle;
+  if (!(k in o) || k === 'subsOn') return null;
+  if ((k === 'subsVault' || k === 'subsFile') && o[k] && !o[k === 'subsVault' ? 'subsFile' : 'subsVault']) return null;
+  return { [k]: !o[k] };
 }
 
 const STAGE_BASIC_WORDS = 'Basic (picture-in-picture): no extra program. It shows the address and controls when your mouse is over it, plays videos only, and stays on top.';
 let _stageSettings = { ...STAGE_SETTINGS_DEFAULTS };
-let _stageSettingsLoaded = false;
 let _stageMpv = null;          // { found, path, version, source, chosen, chosenProblem, canChoose, choice, sandboxed, platform, display }
 
 /** How to get mpv, in this system's words (the server says which system). */
@@ -651,7 +783,7 @@ function stageSettingsHtml() {
       + settingsRowHtml({ tag: 'label', sfind: 'stageHwDecoding', title: 'Hardware decoding', desc: hwDesc, attrs: _stTip(hwFull), control: _stSwitch('hwDecoding', s.hwDecoding) })
       + xwRow
       + setLogRow
-      + settingsRowHtml({ tag: 'label', sfind: 'stageTips', title: 'Tips when Stage opens', desc: 'How to share it in Discord.', control: _stSwitch('tips', s.tips) }),
+      + settingsRowHtml({ tag: 'label', sfind: 'stageTips', title: 'Show the Stage tips again', desc: 'How to share it in Discord. They show once, the next time Stage opens.', control: _stSwitch('tips', s.tips) }),
     screen: _stagePictureRows(s)
       + settingsRowHtml({ sfind: 'stageImageSeconds', title: 'Show pictures for', desc: 'GIFs play at least one full loop.', control: _stNum('imageSeconds', s.imageSeconds, 1, 600, 'Seconds a picture shows') })
       + settingsRowHtml({ sfind: 'stageCursor', title: 'Hide the cursor', desc: 'After it stops moving over Stage.', control: _stNum('cursorSeconds', s.cursorSeconds, 1, 60, 'Seconds before the cursor hides') })
@@ -683,6 +815,7 @@ let _stageConfirmed = null;    // the server's settings as last answered (null: 
 const _stagePending = [];      // patches sent and not yet answered, oldest first
 let _stageSaveSeq = 0;
 let _stageAnsweredSeq = 0;
+let _stageHeardSeq = 0;         // changes heard from elsewhere on this page (stageSettingsHeard)
 
 function _stageSettle() {
   _stageSettings = _stagePending.reduce((s, e) => ({ ...s, ...e.patch }), { ..._stageConfirmed });
@@ -718,6 +851,18 @@ async function _stageSettingsSave(patch, root) {
   _stageSettingsPaint(root);
 }
 
+/**
+ * A change saved elsewhere on this page (the Stage tips turning themselves
+ * off as they show): the Stage settings follow, on screen too if open.
+ */
+function stageSettingsHeard(patch) {
+  _stageHeardSeq++;             // newer than any read of the settings still on its way
+  _stageConfirmed = { ...(_stageConfirmed || _stageSettings), ...patch };
+  _stageSettle();
+  const root = typeof document !== 'undefined' ? document.getElementById('settingsBody') : null;
+  if (root && root.querySelector('[data-stage-setting]')) _stageSettingsPaint(root);
+}
+
 /** Put the stored values back into the controls (after a save, or the first load). */
 function _stageSettingsPaint(root) {
   const s = _stageSettings;
@@ -729,6 +874,7 @@ function _stageSettingsPaint(root) {
   root.querySelectorAll('[data-stage-xw]').forEach((el) => { el.checked = s.xwayland !== false; });
   root.querySelectorAll('[data-stage-warn]').forEach((el) => { if (document.activeElement !== el) el.value = _stWarnText(s.warnMinutes); });
   _stagePicPaint(root, s);
+  _stageSubsPaint(root, s);
 }
 
 /**
@@ -779,7 +925,9 @@ function stageSettingsWire(root) {
         // The Countdown pill (or Nothing) turned off: its rows close with it.
         const st = _stPicState(_stageSettings);
         if (_stageCdOpen && st.items.countdown && (id === 'countdown' || id === 'nothing')) _stageCdSet(root, false);
-        _stageSettingsSave(id === 'nothing' ? _stPicNothingPatch(_stageSettings) : _stPicItemPatch(_stageSettings, id), root);
+        const patch = id === 'nothing' ? _stPicNothingPatch(_stageSettings)
+          : id === 'subs' ? _stPicSubsPatch(_stageSettings) : _stPicItemPatch(_stageSettings, id);
+        _stageSettingsSave(patch, root);
         return;
       }
       const fmt = e.target.closest('[data-stage-pic-fmt]');
@@ -790,6 +938,13 @@ function stageSettingsWire(root) {
       const when = e.target.closest('[data-stage-pic-when]');
       if (when) {
         const patch = _stPicWhenPatch(_stageSettings, when.dataset.stagePicWhen);
+        if (patch) _stageSettingsSave(patch, root);
+        return;
+      }
+      // "Subtitles on Stage": one click, one save.
+      const subs = e.target.closest('[data-stage-subs], [data-stage-subs-toggle]');
+      if (subs) {
+        const patch = _stSubsPatch(_stageSettings, subs);
         if (patch) _stageSettingsSave(patch, root);
         return;
       }
@@ -830,13 +985,16 @@ function stageSettingsWire(root) {
       _stageMpvLoad(root);
     });
   }
-  if (!_stageSettingsLoaded) {
+  // Drawn from what this page last had, then read again each time the page
+  // shows: a setting can change elsewhere (the Stage tips turn themselves off).
+  {
+    const at = _stageAnsweredSeq;
+    const heard = _stageHeardSeq;
     fetch('/api/stage/settings').then(r => (r.ok ? r.json() : null)).then((s) => {
       if (!s) return;
-      // A save answered meanwhile is newer than this read.
-      if (!_stageAnsweredSeq) _stageConfirmed = { ...STAGE_SETTINGS_DEFAULTS, ...s };
+      // A save answered meanwhile, or a change heard meanwhile, is newer than this read.
+      if (_stageAnsweredSeq === at && _stageHeardSeq === heard) _stageConfirmed = { ...STAGE_SETTINGS_DEFAULTS, ...s };
       _stageSettle();
-      _stageSettingsLoaded = true;
       if (typeof TrackProgress !== 'undefined') TrackProgress.update(_stageSettings);
       _stageSettingsPaint(root);
     }).catch(() => {});

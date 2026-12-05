@@ -247,7 +247,24 @@ const StageBarRules = (() => {
    *                  goes with the time
    *   s.pipClosed    Basic Stage's picture-in-picture window went away while
    *                  Stage is still open (a click on the bar opens it again)
+   *   s.subsOn       mpv Stage shows a subtitle track on the file now
+   *   s.subsSetting  Subtitles on Stage is on in Settings (the button is dim
+   *                  with a dashed edge while it is not)
+   *   s.subsSound    the file on Stage has more than one sound track (the
+   *                  button still opens a menu while subtitles are off)
    */
+  /** The subtitles button: shown on mpv Stage, dim while off in Settings, a menu behind it unless off with one sound track. */
+  function subsView(s) {
+    const show = !s.basic;
+    const off = show && s.subsSetting !== true;
+    return {
+      show, off,
+      on: show && !off && !!s.subsOn && !s.locked,
+      menu: show && (!off || !!s.subsSound),
+      label: off ? 'Subtitles on Stage are off in Settings' : 'Subtitles on Stage',
+    };
+  }
+
   function view(s) {
     const fmt = typeof s.fmt === 'function' ? (x) => s.fmt(x) || '0:00' : clock;
     const picture = s.mediaType === 'image' || s.mediaType === 'gif';
@@ -301,6 +318,9 @@ const StageBarRules = (() => {
           : (s.hold ? 'Holding: Stage is black and silent. Press to come back (H)' : 'Hold: Stage goes black and silent (H)'),
       },
       repeat: { mode, title: REPEAT[mode].title, label: REPEAT[mode].label },
+      // Subtitles on Stage: mpv Stage only; lit while a track shows on the picture,
+      // dim while off in Settings (a click then says where to turn them on).
+      subs: subsView(s),
       volume: {
         silent, value: silent ? 0 : vol, max,
         title: silent ? `Unmute${where}` : (s.basic ? 'Mute' : 'Mute Stage'),
@@ -481,6 +501,8 @@ const StageBar = (typeof document === 'undefined') ? null : (() => {
         if (SC) SC.paintVolume();       // Basic: a gain change fires no volumechange
         break;
       case 'menu': if (SC) SC.menu(e); break;
+      // Subtitles on Stage: which files, this file's tracks and its sound (stage-control.js subsMenu).
+      case 'subs': if (SC && SC.subsMenu) SC.subsMenu(e); break;
       // The X closes Stage and stops (the Stage menu's Close Stage plays on here).
       case 'close': if (SC) SC.closeStageAndStop(); break;
       // + Tag: the file on Stage's stream tags (player-lib/stream-tags.js).
@@ -498,7 +520,7 @@ const StageBar = (typeof document === 'undefined') ? null : (() => {
       act(b.dataset.sbAct, e);
       // A mouse press leaves no focus on the button, so Space, N and P
       // (app.js) go to Stage, not to the last button pressed.
-      if (e.detail > 0 && b.dataset.sbAct !== 'menu' && b.dataset.sbAct !== 'upnext' && b.dataset.sbAct !== 'tag' && b.dataset.sbAct !== 'log') b.blur();
+      if (e.detail > 0 && b.dataset.sbAct !== 'menu' && b.dataset.sbAct !== 'subs' && b.dataset.sbAct !== 'upnext' && b.dataset.sbAct !== 'tag' && b.dataset.sbAct !== 'log') b.blur();
     });
     $('stageBarMenu')?.addEventListener('contextmenu', (e) => act('menu', e));
     const slider = $('stageBarVol');
@@ -712,6 +734,17 @@ const StageBar = (typeof document === 'undefined') ? null : (() => {
       rep.classList.toggle('on', v.repeat.mode !== 'off');
       rep.dataset.mode = v.repeat.mode;
     }
+    const subs = $('stageBarSubs');
+    if (subs && v.subs) {
+      setGlyph(subs, 'CC', 'cc');
+      subs.classList.toggle('on', v.subs.on);
+      subs.classList.toggle('off', v.subs.off);
+      if (subs.getAttribute('aria-label') !== v.subs.label) { subs.setAttribute('aria-label', v.subs.label); subs.title = v.subs.label; }
+      // Off with nothing but a toast behind it: no menu to announce.
+      if (v.subs.menu) subs.setAttribute('aria-haspopup', 'menu'); else subs.removeAttribute('aria-haspopup');
+      // Shown or hidden changes the right side's width: lay out again.
+      if (subs.hidden !== !v.subs.show) { subs.hidden = !v.subs.show; if (on) relayout(); }
+    }
     const hold = $('stageBarHold');
     if (hold) {
       hold.title = v.hold.title;
@@ -757,7 +790,7 @@ const StageBar = (typeof document === 'undefined') ? null : (() => {
     const bar = $('stageBar');
     if (!on || !bar) return null;
     const b = bar.getBoundingClientRect();
-    const btn = kind === 'upnext' ? $('stageBarUpNext') : kind === 'menu' ? $('stageBarMenu') : kind === 'log' ? $('stageBarLog') : null;
+    const btn = kind === 'upnext' ? $('stageBarUpNext') : kind === 'menu' ? $('stageBarMenu') : kind === 'log' ? $('stageBarLog') : kind === 'subs' ? $('stageBarSubs') : null;
     const r = btn ? btn.getBoundingClientRect() : { left: b.right - 380, right: b.right - 12 };
     return { left: r.left, right: r.right, top: b.top, bottom: b.bottom, width: r.right - r.left, height: b.height };
   }

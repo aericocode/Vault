@@ -298,6 +298,9 @@ body.layout-modern .sb-btn.on { background: var(--accent-bg, rgba(99, 102, 241, 
 .sb-btn.sb-close:hover { background: var(--danger, #e5484d); border-color: transparent; color: var(--on-danger); }
 
 .sb-btn.sb-wide { display: inline-flex; align-items: center; gap: 6px; width: auto; padding: 0 10px; font-size: 12.5px; font-weight: 600; }
+/* A bar button the bar hides (the subtitles button on Basic Stage): the
+   display above would show it anyway. After .sb-wide, which it must beat too */
+.sb-btn[hidden] { display: none; }
 .sb-badge {
   min-width: 18px;
   height: 18px;
@@ -466,7 +469,6 @@ body.layout-modern .stage-tips .st-list { color: var(--m-text-2, #b4b4bf); }
   cursor: pointer;
 }
 .stage-tips .st-btn.st-pri { background: var(--accent, #6366f1); border-color: var(--accent, #6366f1); color: var(--on-accent); }
-body.layout-modern .stage-tips .st-btn:not(.st-pri) { background: var(--m-btn, rgba(255, 255, 255, 0.06)); border-color: var(--m-border-strong, rgba(255, 255, 255, 0.14)); }
 
 /* ── Play on Stage in the collection bar, the full player's Stage button ── */
 
@@ -632,6 +634,54 @@ body .settings-card .stage-cd-more[hidden] + .stage-pic-row-when { border-top: 0
 .stage-pv-note[hidden] { display: none; }
 .stage-pic-hint { display: block; margin-top: 0.45rem; font-size: 0.78rem; color: var(--text-secondary); max-width: 70ch; }
 .settings-card .stage-pv .settings-note.stage-pic-note { flex: 1 1 14rem; margin: 0; max-width: 46ch; align-self: flex-end; }
+/* Subtitles: while the pill is on, its five lines of pills sit in a box
+   under the Show line, lined up with the pills; the one preview draws them. */
+.stage-subs-opts {
+  display: flex; flex-direction: column; gap: 0.1rem;
+  margin: 0.6rem 0 0 7.2rem; padding: 0.55rem 0.75rem 0.65rem;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--tint-03, rgba(255, 255, 255, 0.03));
+}
+.stage-subs-opts[hidden] { display: none; }
+.stage-subs-opts > .stage-pic-line:first-of-type { margin-top: 0.35rem; }
+.stage-subs-h { font-size: 0.7rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); }
+body .settings-card .stage-subs-opts .settings-note.stage-subs-note { margin: 0.55rem 0 0; padding: 0; max-width: 70ch; }
+@media (max-width: 560px) { .stage-subs-opts { margin-left: 0; } }
+/* The preview's lines, in the steps Stage uses (27, 33, 42 on its 720-high
+   canvas), drawn a little larger here so they can be read at this size. */
+.stage-sv { position: absolute; left: 4%; right: 4%; display: flex; flex-direction: column; align-items: center; gap: 1px; text-align: center; }
+.stage-sv-bottom { bottom: 6%; }
+.stage-sv-top { top: 6%; }
+/* At the bottom while the name and time show: above them, as Stage lifts them */
+.stage-sv-bottom.stage-sv-lift { bottom: 17%; }
+.stage-sv-l { color: #ffffff; line-height: 1.35; font-size: clamp(6px, 3.3cqw, 9px); padding: 0 0.3em; }
+.stage-sv-small .stage-sv-l { font-size: clamp(5px, 2.7cqw, 7px); }
+.stage-sv-large .stage-sv-l { font-size: clamp(7px, 4.2cqw, 12px); }
+.stage-sv-l.stage-sv-2 { color: #fce21a; }
+.stage-sv-box .stage-sv-l { background: rgba(0, 0, 0, 0.65); }
+.stage-sv-outline .stage-sv-l { text-shadow: 0 0 2px #000, 0 0 1px #000, 1px 1px 2px rgba(0, 0, 0, 0.75); }
+.stage-subs-opts .stage-pic-chip[aria-disabled="true"] { cursor: default; }
+/* The Stage bar's subtitles menu (a .stage-menu): long track names are cut, a row with nothing to pick is quiet */
+.stage-subs-menu .sm-l { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage-subs-menu button[aria-disabled="true"] { cursor: default; color: var(--text-secondary, #a0a0a0); background: none; }
+/* Make subtitles now: a plus row; while Vault makes them a busy row with the percent and a thin progress line under it */
+.stage-subs-menu .sm-plus svg, .stage-subs-menu .sm-busy .sm-check svg { display: block; transform: translateY(1px); }
+.stage-subs-menu button.sm-busy { display: block; padding: 6px 10px 8px; color: inherit; }
+.stage-subs-menu button.sm-busy[aria-disabled="true"] { color: inherit; }
+.stage-subs-menu .sm-busy-line { display: grid; grid-template-columns: 18px auto 1fr; align-items: baseline; gap: 6px; }
+.stage-subs-menu .sm-pct { font-variant-numeric: tabular-nums; }
+.stage-subs-menu .sm-bar { display: block; position: relative; height: 3px; margin: 7px 0 0 24px; border-radius: 2px; background: var(--border, #333); overflow: hidden; }
+.stage-subs-menu .sm-bar-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--brand, var(--accent, #ff4fa3)); transition: width 0.4s ease; }
+.stage-subs-menu .sm-make-note { padding: 6px 10px 6px 34px; line-height: 1.45; }
+.stage-subs-menu .sm-spin { animation: sm-spin 1s linear infinite; }
+@keyframes sm-spin { to { transform: translateY(1px) rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .stage-subs-menu .sm-spin { animation: none; }
+  .stage-subs-menu .sm-bar-fill { transition: none; }
+}
+/* Subtitles off in Settings: the bar's button is dim with a dashed edge (a click says where to turn them on) */
+.sb-btn.sb-subs.off { border-style: dashed; border-color: var(--text-muted, #6b6b75); background: transparent; color: var(--text-secondary, #a0a0a0); }
+body.layout-modern .sb-btn.sb-subs.off { border-color: var(--text-muted, #6b6b75); background: transparent; color: var(--text-secondary, #a0a0a0); box-shadow: none; }
+body.layout-modern .sb-btn.sb-subs.off:hover { background: var(--tint-06); color: var(--text-primary); }
 /* The player's and the Wall's own rows, under a small heading */
 .stage-sub-h {
   font-size: 0.7rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;

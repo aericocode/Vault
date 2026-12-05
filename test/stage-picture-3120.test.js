@@ -80,6 +80,9 @@ function fakeMpv() {
     async set(name, value) { m.log.push(JSON.stringify(['set', name, value])); m.props[name] = value; return null; },
     async get(name) { return m.props[name]; },
     async command(cmd) {
+      // Reading the file's track list (Subtitles on Stage) changes nothing on the picture: not compared.
+      // (track-list/count, track-list/N/<field>; this fake lists no tracks)
+      if (Array.isArray(cmd) && cmd[0] === 'get_property' && /^track-list(\/|$)/.test(cmd[1])) return null;
       m.log.push(JSON.stringify(cmd));
       if (Array.isArray(cmd) && cmd[0] === 'get_property' && cmd[1] === 'playlist') return m.playlist.map(e => ({ id: e.id, filename: e.file }));
       if (Array.isArray(cmd) && cmd[0] === 'playlist-remove') m.playlist.splice(cmd[1], 1);

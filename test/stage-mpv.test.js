@@ -435,6 +435,144 @@ test('IPC: no reconnect once mpv is gone; close() ends it for good', PIPE_TEST, 
   await srv.close();
 });
 
+/*
+ * A line too long to read (a file's own text, such as a track title of
+ * megabytes) is skipped up to its newline: the connection and every other
+ * request survive, and nothing of the line is kept beyond its last few
+ * hundred characters. A fake socket, fed by hand, so every chunk boundary is
+ * the test's choice.
+ */
+const { MAX_LINE } = require('../lib/stage/mpv-ipc');
+
+async function fedIpc(t, opts = {}) {
+  const sock = new EventEmitter();
+  sock.written = [];
+  sock.destroyed = false;
+  sock.setEncoding = () => {};
+  sock.write = (line) => { sock.written.push(JSON.parse(line)); return true; };
+  sock.destroy = () => { if (sock.destroyed) return; sock.destroyed = true; process.nextTick(() => sock.emit('close')); };
+  const ipc = new MpvIpc('fake', { connectTimeoutMs: 1000, ...opts, connect: () => { process.nextTick(() => sock.emit('connect')); return sock; } });
+  t.after(() => ipc.close());
+  await ipc.connect();
+  // The most ever held for a line, checked after every chunk.
+  let most = 0;
+  const feed = (s) => { sock.emit('data', s); most = Math.max(most, ipc.buf.length + (ipc.skipTail || '').length); };
+  const idOf = (n) => sock.written[n].request_id;
+  return { ipc, sock, feed, idOf, most: () => most };
+}
+
+const answer = (id, data) => `${JSON.stringify({ data, request_id: id, error: 'success' })}\n`;
+const tick = () => new Promise((r) => setImmediate(r));
+const settled = (p) => p.then((v) => ({ ok: v }), (e) => ({ err: e }));
+
+test('IPC: normal lines, a line split over chunks and several lines in one chunk all arrive', async (t) => {
+  const { ipc, sock, feed, idOf } = await fedIpc(t);
+  const a = ipc.get('a'); const b = ipc.get('b'); const c = ipc.get('c');
+  const events = [];
+  ipc.on('event', (e) => events.push(e.event));
+  const two = answer(idOf(1), 'B') + answer(idOf(2), 'C') + '{"event":"idle"}\n';
+  const one = answer(idOf(0), 'A');
+  feed(one.slice(0, 5)); feed(one.slice(5, 17)); feed(one.slice(17));
+  feed(two);
+  assert.deepStrictEqual(await Promise.all([a, b, c]), ['A', 'B', 'C']);
+  assert.deepStrictEqual(events, ['idle']);
+  assert.strictEqual(sock.destroyed, false);
+});
+
+test('IPC: an answer too long to read, in many chunks between two normal answers, is skipped; both others arrive and the pipe stays', async (t) => {
+  const { ipc, sock, feed, idOf, most } = await fedIpc(t, { requestTimeoutMs: 5000 });
+  const first = ipc.get('track-list/0/title');
+  const big = settled(ipc.get('track-list/1/title'));
+  const third = ipc.get('track-list/2/title');
+  feed(answer(idOf(0), 'English'));
+  // 3 MiB of escaped text: every quote in the title arrives as \"
+  const huge = answer(idOf(1), '"x'.repeat(1024 * 1024));
+  assert.ok(huge.length > 2 * MAX_LINE);
+  const CHUNK = 64 * 1024;
+  const t0 = Date.now();
+  for (let i = 0; i < huge.length; i += CHUNK) feed(huge.slice(i, i + CHUNK));
+  feed(answer(idOf(2), 'French'));
+  assert.strictEqual(await first, 'English');
+  assert.strictEqual(await third, 'French');
+  const r = await big;
+  assert.ok(r.err instanceof MpvError && r.err.code === 'MPV_TOO_LONG', 'the long answer fails at once, not by timeout');
+  assert.ok(Date.now() - t0 < 4000);
+  assert.strictEqual(sock.destroyed, false);
+  assert.strictEqual(ipc.connected, true);
+  assert.strictEqual(ipc.pending.size, 0);
+  assert.ok(most() <= MAX_LINE + CHUNK, `held ${most()}`);
+  assert.strictEqual(ipc.buf, '');
+  const after = ipc.get('track-list/3/title');
+  feed(answer(idOf(3), 'German'));
+  assert.strictEqual(await after, 'German');
+});
+
+test('IPC: a line too long to read followed by a normal line in the same chunk', async (t) => {
+  const { ipc, sock, feed, idOf } = await fedIpc(t);
+  const big = settled(ipc.get('track-list/0/title'));
+  const next = ipc.get('pause');
+  feed(answer(idOf(0), 'y'.repeat(MAX_LINE + 10)) + answer(idOf(1), true));
+  assert.strictEqual(await next, true);
+  assert.strictEqual((await big).err.code, 'MPV_TOO_LONG');
+  assert.strictEqual(sock.destroyed, false);
+  // And the line after it is cut across the chunk boundary.
+  const later = ipc.get('volume');
+  const tail = answer(idOf(2), 50);
+  feed('z'.repeat(MAX_LINE + 1) + '\n' + tail.slice(0, 9));
+  feed(tail.slice(9));
+  assert.strictEqual(await later, 50);
+});
+
+test('IPC: an event too long to read is skipped, fails no request, and the events after it come through', async (t) => {
+  const { ipc, sock, feed, idOf } = await fedIpc(t, { requestTimeoutMs: 300 });
+  const waiting = settled(ipc.get('pause'));
+  const events = [];
+  ipc.on('event', (e) => events.push(e.event));
+  // The file's own text ends as if it were an answer to the waiting request.
+  // Inside the string every quote comes escaped, so it cannot pass for one.
+  const forged = `","request_id":${idOf(0)},"error":"success"}`;
+  const ev = `${JSON.stringify({ event: 'client-message', args: ['a'.repeat(MAX_LINE) + forged] })}\n`;
+  for (let i = 0; i < ev.length; i += 100000) feed(ev.slice(i, i + 100000));
+  feed('{"event":"idle"}\n');
+  await tick();
+  assert.deepStrictEqual(events, ['idle']);
+  assert.strictEqual(ipc.pending.size, 1, 'the forged ending did not settle the waiting request');
+  feed(answer(idOf(0), false));
+  assert.deepStrictEqual(await waiting, { ok: false });
+  assert.strictEqual(sock.destroyed, false);
+});
+
+test('IPC: an answer too long whose request cannot be told from its end runs into its timeout', async (t) => {
+  const { ipc, sock, feed, idOf } = await fedIpc(t, { requestTimeoutMs: 150 });
+  const big = settled(ipc.get('x'));
+  feed(`{"request_id":${idOf(0)},"error":"success","data":"${'q'.repeat(MAX_LINE)}"}\n`);
+  const r = await big;
+  assert.ok(r.err instanceof MpvTimeout);
+  assert.strictEqual(sock.destroyed, false);
+  const later = ipc.get('y');
+  feed(answer(idOf(1), 2));
+  assert.strictEqual(await later, 2);
+});
+
+test('IPC: a line that never ends is skipped for as long as it goes on, holding nothing; timeouts still fire; the next line after it is read', async (t) => {
+  const { ipc, sock, feed, idOf, most } = await fedIpc(t, { requestTimeoutMs: 100 });
+  const waiting = settled(ipc.get('pause'));
+  const CHUNK = 256 * 1024;
+  const block = 'w'.repeat(CHUNK);
+  for (let i = 0; i < 80; i++) feed(block);       // 20 MiB, no newline
+  assert.ok(ipc.skipping);
+  assert.ok(most() <= MAX_LINE + CHUNK, `held ${most()}`);
+  assert.ok(ipc.skipTail.length <= 256);
+  assert.ok((await waiting).err instanceof MpvTimeout);
+  for (let i = 0; i < 8; i++) feed(block);
+  assert.ok(ipc.skipTail.length <= 256);
+  assert.strictEqual(sock.destroyed, false);
+  const after = ipc.get('volume');
+  feed(`www\n${answer(idOf(1), 70)}`);
+  assert.strictEqual(await after, 70);
+  assert.strictEqual(ipc.skipping, false);
+});
+
 /* ── What is drawn over the picture ─────────────────────────────────────── */
 
 test('overlay: the name is inert text (no override blocks, no line breaks), lower left, faded in steps', () => {

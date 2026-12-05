@@ -16,10 +16,10 @@ const vm = require('node:vm');
 const ROOT = path.join(__dirname, '..');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
-function load({ store = {}, throwing = false, fetch = undefined } = {}) {
+function load({ store = {}, throwing = false, fetch = undefined, doc = {} } = {}) {
   const ctx = {
     console, Math, JSON, Array, Object, String, Number, Boolean, Map, Set, RegExp, Promise, Error,
-    fetch, document: { activeElement: null },
+    fetch, document: { activeElement: null, ...doc },
     localStorage: throwing
       ? { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); } }
       : { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
@@ -37,6 +37,8 @@ ${read('player-lib/stream-tags-settings.js')}
       now: () => _stageSettings,
       save: (patch) => _stageSettingsSave(patch, { querySelectorAll: () => [], querySelector: () => null }),
       cdOpen: (v) => { _stageCdOpen = v; },
+      heard: (patch) => stageSettingsHeard(patch),
+      wire: (root) => stageSettingsWire(root),
       pic: {
         state: (s) => _stPicState({ ...STAGE_SETTINGS_DEFAULTS, ...s }),
         item: (s, id) => _stPicItemPatch({ ...STAGE_SETTINGS_DEFAULTS, ...s }, id),
@@ -67,7 +69,7 @@ const sfinds = (s) => [...s.matchAll(/data-sfind="([^"]+)"/g)].map(m => m[1]);
 
 const WANT = {
   window: ['stagePlayer', 'stageOpenSize', 'stageWindowName', 'stageHwDecoding', 'stageSetLog', 'stageTips'],
-  screen: ['stagePicture', 'stageWarnings', 'stageCountdown', 'stageCountdownLook', 'stagePictureWhen', 'stageImageSeconds', 'stageCursor', 'stageShowName', 'stageProgressAlways'],
+  screen: ['stagePicture', 'stageSubtitles', 'stageWarnings', 'stageCountdown', 'stageCountdownLook', 'stagePictureWhen', 'stageImageSeconds', 'stageCursor', 'stageShowName', 'stageProgressAlways'],
   sound: ['stageMuteVault', 'stageEvenLoudness'],
   flow: ['stageFlowMeasure', 'stageFlowEdges', 'stageFlowShuffle'],
 };
@@ -447,4 +449,59 @@ test('Settings search: a row on a tab that is not picked picks that tab, then un
   // The fold's opener is the Set up button: [aria-controls=id][aria-expanded=false].
   assert.match(ui, /data-stage-cd-toggle aria-controls="stageCdMore" aria-expanded=/);
   assert.match(ui, /if \(tab\) \{ _stageTabSelect\(root, tab\.dataset\.stageTab, false\); return; \}/);
+});
+
+test('Show the Stage tips again: the row and its search entry say they show once, the next time Stage opens', () => {
+  const t = load();
+  t.set({ tips: true });
+  const html = panels(t.html()).window.html;
+  assert.match(html, /Show the Stage tips again/);
+  assert.match(html, /How to share it in Discord\. They show once, the next time Stage opens\./);
+  assert.ok(!/Tips when Stage opens/.test(html), 'the old title is gone');
+  const entry = /\{ page: 'stage', id: 'stageTips', label: '([^']+)',\s*desc: '([^']+)',\s*keywords: \[([^\]]+)\] \}/.exec(read('player-lib/settings-search.js'));
+  assert.ok(entry, 'the search entry is there');
+  assert.strictEqual(entry[1], 'Show the Stage tips again');
+  assert.strictEqual(entry[2], 'How to share Stage in Discord. They show once, the next time Stage opens.');
+  for (const k of ['tips', 'discord', 'again', 'once']) assert.ok(entry[3].includes(`'${k}'`), k);
+  assert.ok(!/—/.test(entry[0]));
+});
+
+test('Show the Stage tips again: the switch goes off when the tips turn themselves off, on screen and when Settings opens again', async () => {
+  // Stage's tips saved tips off on this page: an open Stage page shows the switch off at once.
+  const sw = { dataset: { stageSetting: 'tips' }, checked: true };
+  const body = { querySelector: (sel) => (sel === '[data-stage-setting]' ? sw : null), querySelectorAll: (sel) => (sel === '[data-stage-setting]' ? [sw] : []) };
+  const t = load({ doc: { getElementById: (id) => (id === 'settingsBody' ? body : null) } });
+  t.set({ tips: true });
+  t.heard({ tips: false });
+  assert.strictEqual(t.now().tips, false);
+  assert.strictEqual(sw.checked, false, 'the switch on screen is off');
+  // Another page (or tab) turned them off: Settings › Stage reads them again each time it is drawn.
+  let server = { tips: true };
+  const fetch = async (url) => ({ ok: true, status: 200, json: async () => (url === '/api/stage/settings' ? { ...server } : {}) });
+  const u = load({ fetch, doc: { getElementById: () => null } });
+  const root = { addEventListener() {}, querySelector: () => null, querySelectorAll: () => [] };
+  u.wire(root);
+  await new Promise(r => setTimeout(r, 20));
+  assert.strictEqual(u.now().tips, true, 'first read');
+  server = { tips: false };
+  u.wire(root);
+  await new Promise(r => setTimeout(r, 20));
+  assert.strictEqual(u.now().tips, false, 'read again when the page shows again');
+});
+
+test('Show the Stage tips again: a read still on its way when the tips turn themselves off does not turn the switch back on', async () => {
+  // Settings › Stage starts reading (the server still says tips on), Stage opens and
+  // the tips save off, then the older read answers: the switch stays off.
+  let answer;
+  const fetch = (url) => (url === '/api/stage/settings'
+    ? new Promise((resolve) => { answer = () => resolve({ ok: true, status: 200, json: async () => ({ tips: true }) }); })
+    : Promise.resolve({ ok: true, status: 200, json: async () => ({}) }));
+  const t = load({ fetch, doc: { getElementById: () => null } });
+  t.set({ tips: true });
+  const root = { addEventListener() {}, querySelector: () => null, querySelectorAll: () => [] };
+  t.wire(root);
+  t.heard({ tips: false });
+  answer();
+  await new Promise(r => setTimeout(r, 20));
+  assert.strictEqual(t.now().tips, false, 'the older read does not win');
 });

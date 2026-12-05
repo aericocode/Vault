@@ -4188,6 +4188,17 @@ const stageRouter = require('./stage-routes').buildRouter({
     inLibrary: (id) => { const row = db.getById(id); return !!row && !row.user_trashed; },
     // Even out loudness: the gain for a file from its Flow measurement (lib/flow/loudness.js).
     loudnessGain: (id) => flowService.gainFor(id),
+    // Subtitles on Stage: Vault's own subtitles for a file. The text is read
+    // as the player's route reads it (from the encrypted store in vault mode,
+    // no copy left on disk) and goes to mpv in memory.
+    subtitles: {
+      info: (id) => {
+        const tracks = require('../lib/subtitles/repo').listTracks(id).map(t => ({ lang: t.lang, kind: t.kind }));
+        const original = tracks.find(t => t.kind === 'original');
+        return { sourceLang: original ? original.lang : null, tracks };
+      },
+      text: (id, lang) => require('../lib/subtitles/repo').readTrackText(id, lang),
+    },
   },
   // "Measure for Flow" may have changed: the measuring queue looks again.
   onSettingsSaved: () => flowService.kick(),
@@ -4202,6 +4213,10 @@ const stageRouter = require('./stage-routes').buildRouter({
   }, { native: NATIVE_SPECS.mpv }),
 });
 app.use(stageRouter);
+// Subtitles made, edited, fixed or removed for the file on mpv Stage show
+// there without the file playing again (in process; the engine reads them
+// only for the file on Stage, only unlocked).
+require('../lib/subtitles/repo').onTracksChanged((id, langs) => stageRouter.subsChanged(id, langs));
 
 // ── Flow (measure each file's music, Flow order for a collection, see
 //    lib/flow/). Measuring waits while locked and while the mpv Stage plays. ──

@@ -621,6 +621,8 @@ function buildRouter({ lib = {}, pickMpv = null, onSettingsSaved = null, env = p
     const s = hub._session();
     return !!(s.open && s.mode === 'mpv' && alive() && !s.paused && !s.hold && !s.locked);
   };
+  /** Vault's subtitles for a file changed: the file on mpv Stage picks them up (engine.js subsChanged). */
+  router.subsChanged = (id, langs) => { if (engine) engine.subsChanged(id, langs); };
   router._hub = hub;
   router._setlog = setlog;
   router._runner = runner;

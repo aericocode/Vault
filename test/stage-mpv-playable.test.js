@@ -262,7 +262,7 @@ function pageFor(rows, { open = true, basic = false, caps = [...MPV], failed = [
     itemFor: (row) => ({ id: row.id }),
     // handBack's surroundings
     played: [], toasts: [], currentMediaState: { element: null },
-    forgetSource() {}, hideTips() {}, closeMenu() {}, leaveRemote() {}, disconnect() {}, applyMute() {}, refreshState() {}, minimizePlayer() {},
+    forgetSource() {}, makeDrop() {}, hideTips() {}, closeMenu() {}, leaveRemote() {}, disconnect() {}, applyMute() {}, refreshState() {}, minimizePlayer() {},
     fmt: (x) => String(x),
     Set, Map, Math, Number, Array, Error, Promise, String, Object, JSON,
   };

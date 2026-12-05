@@ -677,6 +677,34 @@ test('locked: every Stage route answers 423', async () => {
   }
 });
 
+test('locked: making subtitles (the Stage bar\'s Make subtitles now) and reading their progress answer 423 and queue nothing', async () => {
+  const subsRepo = require('../lib/subtitles/repo');
+  const jobs = () => subsRepo.db().prepare('SELECT COUNT(*) AS n FROM subtitle_jobs').get().n;
+  const before = jobs();
+  vault._locked = true;
+  try {
+    for (const [m, p, body] of [
+      ['POST', '/api/media/1/subtitles/generate', {}], ['POST', '/api/media/1/subtitles/generate', { fresh: true, lang: 'ja' }],
+      ['GET', '/api/media/1/subtitles/info'], ['GET', '/api/media/1/subtitles?lang=en'], ['GET', '/api/subtitles/preflight'],
+      ['POST', '/API/media/1/subtitles/generate/', {}], ['POST', '/%61pi/media/1/subtitles/generate', {}],
+    ]) {
+      const r = m === 'GET' ? await fetch(base + p) : await post(p, body);
+      assert.strictEqual(r.status, 423, `${m} ${p}`);
+      assert.deepStrictEqual(await r.json(), { error: 'Vault is locked. Unlock it first.', code: 'VAULT_LOCKED' }, `${m} ${p}: the lock gate's answer, nothing about the file`);
+    }
+  } finally {
+    vault._locked = false;
+  }
+  assert.strictEqual(jobs(), before, 'no job queued');
+});
+
+test('the server tells the Stage engine when a file\'s subtitles change (repo.onTracksChanged to stageRouter.subsChanged)', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8');
+  assert.match(src, /require\('\.\.\/lib\/subtitles\/repo'\)\.onTracksChanged\(\(id, langs\) => stageRouter\.subsChanged\(id, langs\)\);/);
+  const routes = fs.readFileSync(path.join(ROOT, 'server', 'stage-routes.js'), 'utf8');
+  assert.match(routes, /router\.subsChanged = \(id, langs\) => \{ if \(engine\) engine\.subsChanged\(id, langs\); \};/);
+});
+
 /* ── Opening Stage with a fake mpv (the routes, the engine, the hub) ────── */
 
 const express = require('express');
@@ -767,6 +795,49 @@ test('opening Stage without mpv: a clear answer, nothing started', async () => {
     assert.strictEqual(j.code, 'MPV_MISSING');
     assert.match(j.error, /mpv/);
     assert.strictEqual(log.length, 0);
+  } finally {
+    await new Promise((resolve) => srv.close(resolve));
+  }
+});
+
+test('subtitles changed for the file on mpv Stage reach its engine; with no Stage, or for another file, nothing is read', async () => {
+  const log = [];
+  const infos = [];
+  const found = { found: true, path: 'C:\\Program Files\\mpv\\mpv.exe', version: 'v0.41.0', source: 'default' };
+  const router = buildRouter({
+    hostFactory: fakeHostFactory(log),
+    find: async () => found,
+    lib: {
+      pathFor: () => ({ ok: true, path: 'D:\\Media\\seven.mp4' }), isLocked: () => false,
+      subtitles: { info: (id) => { infos.push(id); return { sourceLang: null, tracks: [] }; }, text: () => null },
+    },
+    env: { VAULT_STAGE_MUTE: '1', VAULT_STAGE_TEST_QUIET: '1' },
+  });
+  router.subsChanged(7, null);   // no Stage open: nothing, and no throw
+  const app5 = express();
+  app5.use(express.json());
+  app5.use(router);
+  const srv = await new Promise((resolve) => { const s = app5.listen(0, '127.0.0.1', () => resolve(s)); });
+  const at = `http://127.0.0.1:${srv.address().port}`;
+  const wait = () => new Promise(r => setTimeout(r, 20));
+  try {
+    assert.strictEqual((await post('/api/stage/open', {}, {}, at)).status, 200);
+    assert.strictEqual((await post('/api/stage/cmd', { type: 'load', item: { key: 'k7', id: 7, media_type: 'video', filename: 'seven.mp4' }, upcoming: [] }, {}, at)).status, 200);
+    await wait();
+    log.host.opts.onEvent({ event: 'file-loaded' });
+    await wait();
+    assert.deepStrictEqual(infos, [7], 'read as the file loaded');
+    router.subsChanged(8, null);
+    await wait();
+    assert.deepStrictEqual(infos, [7], 'another file: nothing read');
+    router.subsChanged(7, ['en']);
+    await wait();
+    assert.deepStrictEqual(infos, [7, 7], 'the file on Stage: read again');
+    await post('/api/stage/cmd', { type: 'close' }, {}, at);
+    await wait();
+    router.subsChanged(7, null);
+    await wait();
+    assert.deepStrictEqual(infos, [7, 7], 'Stage closed: nothing read');
   } finally {
     await new Promise((resolve) => srv.close(resolve));
   }

@@ -67,6 +67,7 @@ const StageControl = (() => {
 
   // What is on Stage
   let cur = null;                     // { key, row, item }
+  let tracks = null;                  // the file on Stage's tracks: { key, subs, audio, showing } (mpv Stage)
   let t = 0, d = 0, paused = false, hold = false, state = null, finished = false, locked = false;
   let seekWaiting = null;   // { key, t }: a proxy seek made before the file's length was known
   let volume = 1, muted = false;
@@ -244,9 +245,11 @@ const StageControl = (() => {
     on('finished', onFinished);
     on('closed', (last) => stageGone({ how: 'closed', last }));
     on('gone', (last) => stageGone({ how: 'gone', last }));
-    on('settings', (s) => { settings = { ...settings, ...s }; applyMute(); });
-    on('locked', () => { locked = true; });
+    on('settings', (s) => { settings = { ...settings, ...s }; applyMute(); paint(); subsMenuRedraw(); });
+    on('locked', () => { locked = true; makeDrop(); subsMenuClose(); });
     on('cmd', onOtherControl);
+    // The file on Stage's subtitle and sound tracks (mpv Stage, lib/stage/engine.js reportTracks).
+    on('tracks', (r) => { tracks = r && r.key ? r : null; makeDone(makeFor()); paint(); subsMenuRedraw(); });
     es.onerror = () => {
       if (!es || es.readyState !== EventSource.CLOSED) return;
       es = null;
@@ -316,7 +319,7 @@ const StageControl = (() => {
       showRemote();
       setNote('Stage is open. Play a file to show it there.');
     }
-    if (settings.tips) showTips();
+    tipsOnce();
   }
 
   /** The file playing here (full player or mini player), with its spot, or null. */
@@ -435,10 +438,12 @@ const StageControl = (() => {
   }
 
   function setCurrent(key, row) {
+    if (make && make.key !== key) makeDrop();   // another file: the wait for the one before goes, silently
     cur = { key, row };
     statusKey = null;
     stageLeft = null;
     paint();
+    subsMenuRedraw();   // an open subtitles menu: the new file's tracks once Stage reports them
     if (typeof flowStageCurrent === 'function') flowStageCurrent(row);   // the Stage bar's tempo and energy (flow.js)
   }
 
@@ -892,6 +897,7 @@ const StageControl = (() => {
     volume = Number.isFinite(s.volume) ? s.volume : volume;
     muted = s.muted === true;
     hold = s.hold === true;
+    if ('tracks' in s) tracks = s.tracks && s.tracks.key ? s.tracks : null;
     if (!s.open) {
       if (open && remoteShown) stageGone({ how: 'gone', last: { current: cur && cur.row ? { key: cur.key, id: cur.row.id } : null, t, paused: true } });
       return;
@@ -1026,11 +1032,13 @@ const StageControl = (() => {
   function onFinished() {
     finished = true;
     paused = true;
+    tracks = null;          // no file on Stage: the subtitles button goes out, an open menu empties
     fire('pause');
     const listName = typeof getCollectionById === 'function' && typeof activeCollectionId !== 'undefined' && getCollectionById(activeCollectionId)
       ? getCollectionById(activeCollectionId).name : 'the list';
     setNote(`End of ${listName}.`, { sticky: true });
     paint();
+    subsMenuRedraw();
   }
 
   /** Another Vault tab sent a command (or this one's came back): show what it did. */
@@ -1144,6 +1152,7 @@ const StageControl = (() => {
     if (!open && !remoteShown) return;
     closeGen++;
     open = false;
+    makeDrop();
     forgetSource();
     sentHideNames = null;
     hideTips();
@@ -1177,6 +1186,7 @@ const StageControl = (() => {
     const row = cur && cur.row;
     closeGen++;
     open = false;
+    makeDrop();
     forgetSource();
     sentHideNames = null;
     hideTips();
@@ -1223,6 +1233,7 @@ const StageControl = (() => {
     if (basic) return basicKey(e);
     if (e.key === 'Escape') {
       if (menuOpen()) { closeMenu(); return true; }
+      if (subsMenuOpen()) { subsMenuClose(); $('stageBarSubs')?.focus({ preventScroll: true }); return true; }
       if (tipsOpen()) { hideTips(); return true; }
       return true;                    // Esc never closes Stage by accident
     }
@@ -1318,6 +1329,9 @@ const StageControl = (() => {
       t, d, paused, hold, finished, locked, note: n,
       loading: !!(cur && statusKey !== cur.key && loadingSince && Date.now() - loadingSince > LOADING_NOTE_MS),
       pictureLive: !!(cur && statusKey === cur.key),
+      subsOn: !!(cur && tracks && tracks.key === cur.key && tracks.showing),
+      // On in Settings (the button is dim while off), and a sound choice the menu still offers then.
+      subsSetting: subsSettingOn(), subsSound: soundTracks() > 1,
       volume, muted, volumeMax: 1,
       thumbRow: row,
     };
@@ -1477,6 +1491,244 @@ const StageControl = (() => {
     if (el) el.hidden = true;
     $('stageBarMenu')?.setAttribute('aria-expanded', 'false');
     document.removeEventListener('pointerdown', menuOutside, true);
+    subsMenuClose();
+  }
+
+  /* ── Subtitles on Stage: the bar's CC menu (mpv Stage only) ────────────
+     Subtitles are turned on in Settings > Stage > On screen (the Subtitles
+     pill). While on, the menu has Every file / Other languages only (the
+     same setting as there) and This file: a row shows that track for the
+     file on Stage until the file changes (lib/stage/engine.js pickSub), None
+     hides them for it. While off, the button is dim and a click says where
+     to turn them on, or opens the file's sound tracks when it has more than
+     one. The markup is StageSubs.menuHtml (player-lib/stage-subs.js), which
+     escapes the track names mpv reports. */
+
+  function subsMenuOpen() { return !!$('stageSubsMenu') && !$('stageSubsMenu').hidden; }
+
+  /** The tracks reported for the file on Stage now (none for an older file). */
+  function tracksNow() { return tracks && cur && tracks.key === cur.key ? tracks : null; }
+
+  /**
+   * Subtitles on Stage on in Settings: this page's copy of the Stage settings
+   * (from the state at open, every sync, and each settings event, so a change
+   * in another tab lands here too), else what the last report said.
+   */
+  function subsSettingOn() {
+    if (typeof settings.subsOn === 'boolean') return settings.subsOn;
+    const tr = tracksNow();
+    return !!(tr && tr.subsOn === true);
+  }
+
+  /** How many sound tracks the file on Stage has (the report lists them only when there is more than one). */
+  function soundTracks() {
+    const tr = tracksNow();
+    return tr && Array.isArray(tr.audio) ? tr.audio.length : 0;
+  }
+
+  // The file the menu's rows were drawn for: a pick carries its key, and
+  // Stage drops a pick that arrives after another file has started.
+  let subsMenuKey = null;
+  let subsMenuDrawn = '';             // the markup last put in the menu (a poll that changes nothing draws nothing)
+  function subsMenuHtml() {
+    const tr = tracksNow();
+    subsMenuKey = tr ? tr.key : null;
+    const g = makeApplies() ? makeFor() : null;
+    if (makeApplies() && !g) makeLoad();   // asked once per file; the row comes with the answer
+    return StageSubs.menuHtml({ on: subsSettingOn(), for: settings.subsFor, tracks: tr, vault: StageSubs.settingsOf(settings).vault, gen: g ? g.info : null });
+  }
+
+  /* ── Make subtitles now (the menu's row for a file Vault has none for) ──
+     Asks the server about the file on Stage (its subtitles info) when the
+     menu is drawn for it, starts the job on a click, and while a job for it
+     runs asks again every 1.5 s, also with the menu closed, so the toast can
+     say when they are ready: once the job is over and Stage's tracks report
+     lists every track Vault made, in either order. A new file on Stage,
+     Stage closing or Vault locking drops the wait (the job carries on). */
+  const MAKE_POLL_MS = 1500;
+  let make = null;                    // { key, id, info, timer, posting, watching } for one file on Stage
+  const makeId = () => { const id = stageFileId(); return Number.isInteger(id) && id > 0 ? id : null; };
+  /** mpv Stage, subtitles on with Vault's a source, a video or sound file with an id. */
+  function makeApplies() {
+    if (!open || basic || locked || !cur || typeof StageSubs === 'undefined') return false;
+    const type = cur.row && cur.row.media_type;
+    return subsSettingOn() && StageSubs.settingsOf(settings).vault && (type === 'video' || type === 'audio') && makeId() !== null;
+  }
+  function makeFor() { return make && cur && make.key === cur.key ? make : null; }
+  function makeDrop() {
+    if (make) clearTimeout(make.timer);
+    make = null;
+  }
+  async function makeInfo(g) {
+    try {
+      const r = await fetch(`/api/media/${g.id}/subtitles/info`);
+      const info = r.ok ? await r.json() : null;
+      return info && typeof info === 'object' ? info : null;
+    } catch { return null; }
+  }
+  /** What the server says about the file on Stage now; the row waits for it (a failed ask: no row). */
+  async function makeLoad() {
+    const id = makeId();
+    if (!id || !cur) return;
+    if (make && make.key === cur.key && (make.watching || make.posting || make.loading)) return;
+    makeDrop();
+    const g = { key: cur.key, id, info: null, timer: null, posting: false, watching: false, loading: true };
+    make = g;
+    const info = await makeInfo(g);
+    if (make !== g) return;
+    g.loading = false;
+    g.info = info;
+    if (info && StageSubs.MAKING.includes(info.status)) { g.watching = true; makePoll(g); }
+    subsMenuRedraw();
+  }
+  /** The one poll loop, while a job for this file runs (and until its tracks reach Stage). */
+  function makePoll(g) {
+    if (g.timer || make !== g) return;
+    g.timer = setTimeout(async () => {
+      const info = await makeInfo(g);
+      g.timer = null;
+      if (make !== g || !open || locked || !cur || cur.key !== g.key) return;
+      if (info) g.info = info;
+      makeDone(g);
+      if (make === g && g.watching && StageSubs.MAKING.includes(g.info && g.info.status)) makePoll(g);
+      else if (make === g && g.watching && !info) makePoll(g);   // the ask failed: try again
+      subsMenuRedraw();
+    }, MAKE_POLL_MS);
+  }
+  /**
+   * The end of a job watched here: no speech, failed, or ready once the
+   * job is over and the tracks report for this file lists each of Vault's
+   * tracks the info names. One toast, once.
+   */
+  function makeDone(g) {
+    if (!g || !g.watching || !g.info || StageSubs.MAKING.includes(g.info.status)) return;
+    const st = g.info.status;
+    if (st === 'none' || st === 'error') {
+      g.watching = false;
+      showToast(st === 'none' ? StageSubs.MAKE_WORDS.noSpeech : StageSubs.MAKE_WORDS.failed, st === 'error' ? { type: 'error' } : undefined);
+      return;
+    }
+    const tr = tracksNow();
+    if (!tr || tr.key !== g.key) return;
+    const refs = new Set((Array.isArray(tr.subs) ? tr.subs : []).map(t => t && String(t.ref)));
+    const langs = (Array.isArray(g.info.tracks) ? g.info.tracks : []).map(t => t && t.lang);
+    if (!langs.every(l => typeof l === 'string' && refs.has(StageSubs.vaultRef(l)))) return;
+    g.watching = false;
+    showToast(StageSubs.MAKE_WORDS.ready);
+  }
+  /** Make subtitles now: start Vault's job for the file on Stage (an active one is reused by the server). */
+  async function makeStart(key) {
+    const g = makeFor();
+    if (!g || g.key !== key || g.posting || g.watching || !makeApplies()) return;
+    const id = makeId();
+    if (id !== g.id) return;
+    g.posting = true;
+    let r = null, data = {};
+    try {
+      r = await fetch(`/api/media/${id}/subtitles/generate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      data = await r.json().catch(() => ({}));
+    } catch {
+      g.posting = false;
+      if (make === g) showToast('Subtitles could not be started. Check that Vault is still running, then try again.', { type: 'error' });
+      return;
+    }
+    g.posting = false;
+    if (make !== g) return;
+    if (r.ok) {
+      g.info = { ...(g.info || {}), status: StageSubs.MAKING.includes(data && data.status) ? data.status : 'queued', progress: 0, stage: null };
+      g.watching = true;
+      makePoll(g);
+      subsMenuRedraw();
+      return;
+    }
+    // Python missing, the model not downloaded yet, or downloads off: the player's own windows, a retry starting this again.
+    if (r.status === 412 && typeof subtitlesHandleGenerateError === 'function'
+      && subtitlesHandleGenerateError(r, data, () => makeStart(key))) return;
+    showToast(data && typeof data.error === 'string' && data.error ? data.error : 'Subtitles could not be started.', { type: 'error' });
+  }
+
+  function subsMenuRedraw() {
+    const el = $('stageSubsMenu');
+    if (!el || el.hidden || typeof StageSubs === 'undefined') return;
+    const html = subsMenuHtml();
+    if (html === subsMenuDrawn) { placeNear(el, 'subs'); return; }
+    const focused = document.activeElement && el.contains(document.activeElement) ? document.activeElement : null;
+    const sel = !focused ? '' : focused.dataset.subsMake !== undefined ? '[data-subs-making]'
+      : ['subsFor', 'subsRef', 'subsAudio'].map(k => (focused.dataset[k] ? `[data-${k.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`)}="${focused.dataset[k]}"]` : '')).find(Boolean) || '';
+    subsMenuDrawn = html;
+    el.innerHTML = html;
+    // Keep the keyboard where it was when the menu is drawn again.
+    const again = sel ? el.querySelector(sel) : null;
+    if (focused) (again || el.querySelector('button'))?.focus({ preventScroll: true });
+    placeNear(el, 'subs');
+  }
+
+  function subsMenu(e) {
+    if (e) e.preventDefault();
+    if (!open || basic || locked || typeof StageSubs === 'undefined') return;
+    if (subsMenuOpen()) { subsMenuClose(); return; }
+    // Off in Settings: say where to turn them on, unless there is a sound track to pick.
+    if (!subsSettingOn() && soundTracks() < 2) { showToast(StageSubs.OFF_WORDS); return; }
+    closeMenu();
+    let el = $('stageSubsMenu');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'stageSubsMenu';
+      el.className = 'stage-menu stage-subs-menu';
+      el.setAttribute('role', 'menu');
+      el.setAttribute('aria-label', 'Subtitles on Stage');
+      document.body.appendChild(el);
+      el.addEventListener('click', (ev) => {
+        const b = ev.target.closest('button');
+        if (!b || b.getAttribute('aria-disabled') === 'true') return;
+        if (b.dataset.subsFor) { setSubsFor(b.dataset.subsFor); return; }
+        if (b.dataset.subsMake !== undefined) { const g = makeFor(); if (g) makeStart(g.key); return; }
+        const key = subsMenuKey;
+        if (b.dataset.subsRef && key) { subsMenuClose(); cmd({ type: 'subs', ref: b.dataset.subsRef, key }); return; }
+        if (b.dataset.subsAudio && key) { subsMenuClose(); cmd({ type: 'audio', id: Number(b.dataset.subsAudio), key }); }
+      });
+    }
+    el.hidden = false;
+    // Ask the server again on each open (subtitles may have been made or removed elsewhere), unless a job is being watched.
+    const g = makeFor();
+    if (g && !g.watching && !g.posting) makeDrop();
+    subsMenuDrawn = subsMenuHtml();
+    el.innerHTML = subsMenuDrawn;
+    placeNear(el, 'subs');
+    $('stageBarSubs')?.setAttribute('aria-expanded', 'true');
+    setTimeout(() => document.addEventListener('pointerdown', subsMenuOutside, true), 0);
+    el.querySelector('button')?.focus({ preventScroll: true });
+  }
+
+  /** Every file or Other languages only, saved as the Stage setting (the menu stays open to show it took). */
+  async function setSubsFor(v) {
+    const was = settings.subsFor === 'other' ? 'other' : 'all';
+    if (v === was || (v !== 'all' && v !== 'other')) return;
+    settings = { ...settings, subsFor: v };
+    subsMenuRedraw();
+    try {
+      const s = await api('/api/stage/settings', { subsFor: v });
+      settings = { ...settings, ...s };
+    } catch (err) {
+      settings = { ...settings, subsFor: was };
+      if (typeof showErrorToast === 'function') showErrorToast(err, 'saving the Stage settings');
+    }
+    subsMenuRedraw();
+  }
+
+  function subsMenuOutside(e) {
+    const el = $('stageSubsMenu');
+    if (el && el.contains(e.target)) return;
+    // A press on the bar's CC button: its click closes the menu.
+    if ($('stageBarSubs')?.contains(e.target)) return;
+    subsMenuClose();
+  }
+
+  function subsMenuClose() {
+    const el = $('stageSubsMenu');
+    if (el) el.hidden = true;
+    $('stageBarSubs')?.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('pointerdown', subsMenuOutside, true);
   }
 
   /**
@@ -1520,13 +1772,7 @@ const StageControl = (() => {
       el.setAttribute('aria-label', 'Stage is open');
       document.body.appendChild(el);
       el.addEventListener('click', (ev) => {
-        const b = ev.target.closest('[data-tips]');
-        if (!b) return;
-        if (b.dataset.tips === 'never') {
-          settings.tips = false;
-          api('/api/stage/settings', { tips: false }).catch(() => {});
-        }
-        hideTips();
+        if (ev.target.closest('[data-tips]')) hideTips();
       });
     }
     const name = esc(settings.windowName || 'Vault Stage');
@@ -1538,7 +1784,7 @@ const StageControl = (() => {
         <li>Basic Stage plays videos only, and Hold pauses and mutes (it can't go black). Run everything from the Stage bar.</li>
         <li>For the full Stage (its own window, pictures, a black Hold, sizes), install mpv, the free player from mpv.io.</li>
       </ol>
-      <div class="st-acts"><button type="button" class="st-btn" data-tips="never">Don't show again</button><button type="button" class="st-btn st-pri" data-tips="ok">Got it</button></div>` : `
+      <div class="st-acts"><button type="button" class="st-btn st-pri" data-tips="ok">Got it</button></div>` : `
       <div class="st-head"><b>Stage is open</b><button type="button" class="st-x" data-tips="close" aria-label="Close">${glyph('✕', 'close')}</button></div>
       <ol class="st-list">
         <li>In Discord, start a screen share and pick the window named <b>${name}</b>.</li>
@@ -1546,15 +1792,34 @@ const StageControl = (() => {
         <li>Stage plays in mpv, its own window, so Discord picks up Stage's sound, not your browser's.</li>
         <li>Run everything from the Stage bar. ${settings.muteVault !== false ? 'Vault’s own sound is muted while Stage is open.' : 'Vault’s own sound stays on (Settings › Stage).'}</li>
       </ol>
-      <div class="st-acts"><button type="button" class="st-btn" data-tips="never">Don't show again</button><button type="button" class="st-btn st-pri" data-tips="ok">Got it</button></div>`;
+      <div class="st-acts"><button type="button" class="st-btn st-pri" data-tips="ok">Got it</button></div>`;
     el.hidden = false;
     requestAnimationFrame(() => placeNear(el, 'tips'));
   }
 
   function hideTips() { const el = $('stageTips'); if (el) el.hidden = true; }
 
+  /**
+   * The tips show once: the first open of Stage with the setting on shows
+   * them and turns the setting off there and then (dismissed or not), so the
+   * next open, a reload or another tab does not show them again. Settings ›
+   * Stage turns it back on for one more time. A save that fails only means
+   * they show once more. True when they showed.
+   */
+  function tipsOnce() {
+    if (!settings.tips) return false;
+    settings.tips = false;
+    showTips();
+    api('/api/stage/settings', { tips: false }).then(() => {
+      // Settings › Stage, if drawn on this page, shows the switch off.
+      if (typeof stageSettingsHeard === 'function') stageSettingsHeard({ tips: false });
+    }).catch(() => {});
+    return true;
+  }
+
   window.addEventListener('resize', () => {
     if (menuOpen()) placeNear($('stageMenu'), 'menu');
+    if (subsMenuOpen()) placeNear($('stageSubsMenu'), 'subs');
     if (tipsOpen()) placeNear($('stageTips'), 'tips');
   });
 
@@ -1610,8 +1875,8 @@ const StageControl = (() => {
     }
     if (then) { markListStart(); then(); }
     basicSettle();
-    if (settings.tips) showTips();
-    else if (!local && !then) showToast('Stage is open (Basic). Play a video to show it there.');
+    // The tips say it is open; without them, a toast does.
+    if (!tipsOnce() && !local && !then) showToast('Stage is open (Basic). Play a video to show it there.');
   }
 
   /** The video is in the mini player (hidden under the Stage bar) and in picture-in-picture. */
@@ -2002,7 +2267,7 @@ const StageControl = (() => {
 
   return {
     proxy, intercept, on: () => open && remoteShown, isOpen: () => open, basicOn: () => basic, lockStop, passOver, notePassed, miniClosing, basicMediaFailed,
-    openStage, openFromPlayer, playCollectionOnStage, stageButton, closeStage, closeStageAndStop, menu, front, setSize,
+    openStage, openFromPlayer, playCollectionOnStage, stageButton, closeStage, closeStageAndStop, menu, subsMenu, front, setSize,
     toggleHold, setVolume, toggleMute, paintVolume: paint, key, hideRemote,
     upNextChanged, repeatChanged, showTips,
     queueList, fileOpened, backToStage, countText, playsInText, knownBad,
