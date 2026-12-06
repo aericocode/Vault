@@ -97,6 +97,93 @@
   transition: stroke-dashoffset var(--vault-hold-ms, 3000ms) linear;
   stroke-dashoffset: 0;
 }
+/* ── Unlocking (player-lib/unlock-progress.js) ──
+   A ring in six parts, one per unlock step, where the hold ring is. Only
+   while unlocking: the hold ring belongs to the idle screen, this one to the
+   unlock, so the two never show together. Done parts solid accent, the part
+   being worked on the second accent pulsing softly, the rest faint. */
+.vault-step-ring {
+  position: absolute; inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.vault-step-ring circle {
+  stroke: var(--m-border, rgba(255, 255, 255, 0.12));
+  stroke-linecap: round;
+  transition: stroke 0.3s;
+}
+.vault-step-ring circle.done { stroke: var(--accent-fg, #6366f1); }
+.vault-step-ring circle.cur {
+  stroke: var(--accent-hover-fg, #818cf8);
+  animation: vault-step-pulse 1.1s ease-in-out infinite;
+}
+@keyframes vault-step-pulse { 50% { opacity: 0.35; } }
+#vaultLockScreen.unlocking .vault-step-ring { opacity: 1; }
+#vaultLockScreen.unlocking .vault-hold-ring { display: none; }
+#vaultLockScreen.unlocking .vault-lock-logo { cursor: default; }
+/* The page after the reload draws the lock in a div, not a button: keep the
+   picture's margin inside it, as the button does, so the lock does not move. */
+div.vault-lock-logo { display: flow-root; }
+/* While unlocking: no form, hint, error, address or Exit; the step lines
+   instead. The block keeps its height (set inline), so the lock stays put. */
+#vaultLockScreen.unlocking .vault-unlock-form,
+#vaultLockScreen.unlocking .vault-lock-hint,
+#vaultLockScreen.unlocking .vault-lock-err,
+#vaultLockScreen.unlocking .vault-lock-addr,
+#vaultLockScreen.unlocking .vault-lock-exit { display: none; }
+.vault-unlock-status { display: none; }
+#vaultLockScreen.unlocking .vault-unlock-status { display: block; }
+#vaultLockScreen:focus { outline: none; }
+.vault-unlock-now {
+  margin: 14px 0 0;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--m-text, #ececf1);
+}
+.vault-unlock-now.in { animation: vault-step-in 0.26s ease; }
+@keyframes vault-step-in { from { opacity: 0; transform: translateY(4px); } }
+.vault-unlock-sub {
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--m-muted, #8b8b97);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.vault-unlock-slow {
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--warning-text, #fbbf24);
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+.vault-unlock-slow.on { opacity: 1; }
+
+/* The page right after an unlock: the lock screen is drawn before the first
+   paint and the page behind it stays out of sight until the first pictures
+   are in. Then the lock fades out drifting toward the viewer while the
+   library fades in from 97%. */
+html.vault-unlock-boot,
+html.vault-unlock-boot body { background: var(--lock-bg); }
+html.vault-unlock-boot body > :not(#vaultLockScreen) { visibility: hidden !important; }
+html.vault-reveal-from body > :is(header, main, aside) { opacity: 0; transform: scale(0.97); }
+html.vault-reveal body > :is(header, main, aside) { transition: opacity 0.3s ease, transform 0.35s ease; }
+#vaultLockScreen.vault-lock-leaving {
+  opacity: 0;
+  transform: scale(1.05);
+  pointer-events: none;
+  transition: opacity 0.3s ease, transform 0.35s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .vault-step-ring circle.cur,
+  .vault-unlock-now.in { animation: none; }
+  html.vault-reveal-from body > :is(header, main, aside),
+  #vaultLockScreen.vault-lock-leaving { transform: none; }
+}
+
 /* "<Name> is locked": the name is the heading, since it is what tells two
    locked tabs apart. Sentence case, normal weight. */
 .vault-lock-title {

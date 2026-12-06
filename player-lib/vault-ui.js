@@ -26,15 +26,11 @@
   let _armedInterrupt = false;   // scan-warning two-click state
   let _armTimer = null;
 
-  const LOCK_SVG = `
-    <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <path class="lock-shackle" d="M32 48 V38 C32 22 68 22 68 38 V48" fill="none" stroke="#1e1f22" stroke-width="11" stroke-linecap="round"/>
-      <path class="lock-shackle" d="M32 48 V38 C32 22 68 22 68 38 V48" fill="none" style="stroke: var(--brand);" stroke-width="8" stroke-linecap="round"/>
-      <rect x="22.5" y="44.5" width="55" height="45" rx="9" fill="#1e1f22"/>
-      <rect x="24" y="46" width="52" height="42" rx="8" style="fill: var(--brand);"/>
-      <path d="M36 58 L48 67 L36 76 Z" fill="#1e1f22"/>
-      <path d="M52 58 L64 67 L52 76 Z" fill="#1e1f22"/>
-    </svg>`;
+  // The lock drawing and the ring shown while unlocking live in
+  // player-lib/unlock-progress.js (loaded first, in <head>): the page after an
+  // unlock draws the same lock screen before this file has loaded.
+  const UP = window.VaultUnlock || null;
+  const LOCK_SVG = UP ? UP.LOCK_SVG : '';
 
   const $logo = () => document.getElementById('vaultLogo');
   const $keyBtn = () => document.getElementById('vaultChangePass');
@@ -69,7 +65,7 @@
 
   /** The lock screen's heading: the name is what tells two locked tabs
    *  apart, so it is the heading itself, not a small line above it. */
-  const lockHeading = () => `${displayName()} is locked`;
+  const lockHeading = () => (UP && UP.active() ? `Unlocking ${displayName()}` : `${displayName()} is locked`);
 
   /** Title, header word and lock-screen heading, from one string. Safe to
    *  call before the lock overlay exists; showLockOverlay() re-applies it. */
@@ -106,6 +102,9 @@
       // see player-lib/thumbs.js.
       if (typeof setThumbsEncrypted === 'function') setThumbsEncrypted(!!s.encrypted && !s.locked);
       renderLogo();
+      // Locked again before the page from an unlock finished loading: the
+      // unlocking screen gives way to the ordinary lock screen.
+      if (s.locked && UP) UP.cancelBoot();
       if (s.locked && !wasLocked) enterLockedUi();   // autolock fired while idle
       else if (s.locked) showLockOverlay();          // booted locked
     } catch { /* server unreachable — leave the UI as-is */ }
@@ -572,7 +571,13 @@
   const LOCK_EXIT_HINT = 'Stops Vault on this computer without unlocking it. Start it again from its folder.';
 
   function showLockOverlay() {
-    if (document.getElementById('vaultLockScreen')) return;
+    const shown = document.getElementById('vaultLockScreen');
+    if (shown) {
+      // The page after an unlock shows an unlocking screen with this id until
+      // its first pictures are in. Locked meanwhile: replace it.
+      if (!(UP && shown.dataset && shown.dataset.unlocking === 'boot')) return;
+      UP.cancelBoot();
+    }
     document.getElementById('vaultPassModal')?.remove();
     if (typeof window.vaultDialogCloseAll === 'function') window.vaultDialogCloseAll();
     // The shortcuts list holds the keyboard while open; it must not sit over the lock.
@@ -581,6 +586,7 @@
     const holdHint = `Press and hold the lock for ${secs} second${secs === 1 ? '' : 's'} to unlock.`;
     const ov = document.createElement('div');
     ov.id = 'vaultLockScreen';
+    ov.tabIndex = -1;            // holds focus while unlocking hides the field
     ov.setAttribute('role', 'dialog');
     ov.setAttribute('aria-modal', 'true');
     ov.setAttribute('aria-labelledby', 'vaultLockTitle');
@@ -598,8 +604,10 @@
           <svg class="vault-hold-ring" viewBox="0 0 120 120" aria-hidden="true">
             <circle cx="60" cy="60" r="54" fill="none" stroke-width="5"/>
           </svg>
+          ${UP ? UP.ringHtml() : ''}
         </button>
         <h1 class="vault-lock-title" id="vaultLockTitle">${esc(lockHeading())}</h1>
+        ${UP ? UP.statusHtml() : ''}
         <p class="vault-lock-hint" id="vaultLockHint">${secs === 0 ? 'Enter your password to unlock the library.' : holdHint}</p>
         <form id="vaultUnlockForm" class="vault-unlock-form" novalidate${secs === 0 ? '' : ' hidden'}>
           <label class="vault-sr-only" for="vaultUnlockPass">Password</label>
@@ -729,16 +737,69 @@
       }
       submitBtn.disabled = true;
       showErr('');
+      // While the unlock runs, the lock screen shows its steps (the ring,
+      // player-lib/unlock-progress.js). Not at once: a wrong password answers
+      // in a moment, and the form should not blink away and back for it. The
+      // first step shows after 200 ms, or as soon as the server reports a
+      // later one.
+      const t0 = Date.now();
+      let settled = false;
+      let shown = false;
+      const showStep = (step, stepMs, initial = false) => {
+        if (!UP) return;
+        if (!shown) {
+          shown = true;
+          UP.start(ov, { name: displayName(), t0, step, stepMs });
+          try { ov.focus({ preventScroll: true }); } catch { /* keeps focus inside the lock screen */ }
+        } else {
+          UP.setStep(step, { stepMs, initial });
+        }
+      };
+      const showTimer = setTimeout(() => { if (!settled) showStep(0, Date.now() - t0); }, 200);
+      (async () => {
+        // Each request names what it last saw; the server holds it until the
+        // step changes (or 5 s), so this asks once per step, not on a timer.
+        let after = '';
+        while (!settled && UP) {
+          let p = null;
+          try {
+            p = await _origFetch(`/api/vault/unlock-progress?after=${encodeURIComponent(after)}`, { cache: 'no-store' })
+              .then(r => (r.ok ? r.json() : null));
+          } catch { /* the unlock answer decides */ }
+          if (settled) break;
+          if (p && typeof p.state === 'string') {
+            after = `${p.state}:${p.step ?? ''}`;
+            if (p.state === 'running') showStep(p.step, p.stepMs);
+          } else {
+            await new Promise(r => setTimeout(r, 250));   // no answer: do not spin
+          }
+        }
+      })();
+      const backToForm = () => {
+        settled = true;
+        clearTimeout(showTimer);
+        if (UP && shown) { UP.stop(); applyInstanceName(_instanceName); }
+      };
       try {
         const resp = await fetch('/api/vault/unlock', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ pass: input.value }),
         });
         if (resp.ok) {
-          hint.textContent = 'Unlocked. Loading your library…';
+          settled = true;
+          clearTimeout(showTimer);
+          // The page reloads into the library. The lock screen stays: the
+          // new page draws it again before its first paint (the marker) and
+          // takes it away once the first pictures are in.
+          if (UP) {
+            showStep(4, 0, true);              // no fade: the reload follows at once
+            UP.carryOver(_instanceName);
+          }
+          input.value = '';
           location.reload();                          // fresh boot with data
           return;
         }
+        backToForm();
         const data = await resp.json().catch(() => ({}));
         // The server's own words for a wrong password are short and
         // lowercase (and pinned by a test), so the code picks the copy here.
@@ -747,6 +808,7 @@
           : errorText({ ...data, status: resp.status }, 'unlocking the library'));
         flagField(input, { clear: true });
       } catch (e2) {
+        backToForm();
         showErr(errorText(e2, 'unlocking the library'));
         input.focus();
       } finally {
@@ -905,6 +967,12 @@
   }
 
   document.addEventListener('DOMContentLoaded', () => {
+    // The page after an unlock: the unlocking lock screen holds Tab and screen
+    // readers until the library comes in (unlock-progress.js takes this off).
+    if (UP && UP.bootActive()) {
+      for (const n of Array.from(document.body.children)) if (n !== UP.bootElement) n.inert = true;
+      try { UP.bootElement.focus({ preventScroll: true }); } catch {}
+    }
     $logo()?.addEventListener('click', onLogoClick);
     makeLogoKeyboardable();
     installKeyButton();

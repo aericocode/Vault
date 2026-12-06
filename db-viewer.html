@@ -12,6 +12,10 @@
   <!-- Hidden header tabs: on <html> before the first paint too, so a hidden
        tab never flashes; then the ... menu at the end of the tabs. -->
   <script src="./player-lib/tab-visibility.js"></script>
+  <!-- Right after an unlock the page reloads: the lock screen showing the
+       unlock's steps is drawn again before the first paint (the one-line
+       script at the top of <body>), and stays until the first pictures are in. -->
+  <script src="./player-lib/unlock-progress.js"></script>
 
   <!-- Modular CSS -->
   <link rel="stylesheet" href="./css/variables.css">
@@ -109,6 +113,7 @@
 <!-- layout-modern carries the look (every css/*-modern.css rule hangs off it). It is
      here so the first paint already has it; settings.js puts it on again. -->
 <body class="layout-modern">
+  <script>window.VaultUnlock && window.VaultUnlock.mountBoot();</script>
   <!-- Main App (served by the local viewer server — library auto-loads) -->
   <header class="header" id="appHeader">
     <div class="header-content">

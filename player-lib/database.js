@@ -25,7 +25,14 @@ async function loadDatabase() {
     //    that never fills, and paint once it is done;
     //  - the first page itself.
     const thumbMode = initThumbMode();
-    const boot = Library.boot(showPreparingScreen);
+    // Right after an unlock, the lock screen still covers the page and shows
+    // step 5 ("Loading your files"), with the "preparing" parts while the
+    // server gets search ready (player-lib/unlock-progress.js).
+    const unlockUi = window.VaultUnlock || null;
+    const boot = Library.boot((index) => {
+      showPreparingScreen(index);
+      if (unlockUi) unlockUi.bootPreparing(index);
+    });
     Library.renderGate = Promise.all([thumbMode, boot]);
 
     // First load only: restore the last session's search/toggles/term so
@@ -43,6 +50,7 @@ async function loadDatabase() {
     if (state === 'locked') {
       // Vault locked — the lock screen (vault-ui.js) owns the UI; keep the
       // library empty rather than surfacing an error toast.
+      if (unlockUi) unlockUi.cancelBoot();
       const el = document.getElementById('totalCount');
       if (el) el.textContent = '🔒 Vault locked';
       return;
@@ -60,6 +68,13 @@ async function loadDatabase() {
     // second on an encrypted library) and the server answers nothing else
     // meanwhile, thumbnails included.
     await first;
+    // After an unlock: step 6 until the first screen of pictures is in (or
+    // Library's own fallback: 1.5 s, the first click or key, or no pictures
+    // to wait for), then the lock screen goes and the library comes in.
+    if (unlockUi && unlockUi.bootActive()) {
+      unlockUi.bootStep(5);
+      Library.afterFirstPictures().then(() => unlockUi.finishBoot());
+    }
     const saved = loadSavedSearches().then(() => renderSavedSearches());
     const facets = Library.afterFirstPictures().then(() => Library.refreshFacets());
 
@@ -84,6 +99,9 @@ async function loadDatabase() {
   } catch (err) {
     console.error('Failed to load library:', err);
     _loadFailed = true;
+    // Never leave the unlock's lock screen up over a page that cannot load:
+    // the page says what went wrong.
+    if (window.VaultUnlock) window.VaultUnlock.finishBoot();
     const offline = err instanceof TypeError || (Library.offline && !err.status);
     if (offline) Library.noteServerLost();
     const totalCountElement = document.getElementById('totalCount');

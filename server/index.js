@@ -198,12 +198,52 @@ app.post('/api/vault/lock', async (req, res) => {
   }
 });
 
-app.post('/api/vault/unlock', (req, res) => {
+// The unlock runs in steps (lib/vault.js unlockInSteps): the library stays
+// locked until the last one, and the event loop runs between them so the lock
+// screen can read which step is running. A wrong password answers at once,
+// with the same 401 as ever. A lock pressed meanwhile cancels it (409).
+app.post('/api/vault/unlock', async (req, res) => {
   try {
-    res.json(vault.unlock(String(req.body?.pass ?? '')));
+    res.json(await vault.unlockInSteps(String(req.body?.pass ?? '')));
   } catch (err) {
-    res.status(err.code === 'VAULT_WRONG_PASS' ? 401 : 500).json({ error: err.message, code: err.code });
+    const status = err.code === 'VAULT_WRONG_PASS' ? 401
+      : err.code === 'VAULT_UNLOCK_CANCELLED' ? 409
+      : 500;
+    res.status(status).json({ error: err.message, code: err.code });
   }
+});
+
+// Which unlock step is running: the step number and how long it has run, or
+// done / failed. Nothing about the password or the library (vault.unlockProgress).
+// ?after=<what the lock screen last saw> waits until that changes (at most
+// 5 s): a step holds the event loop, so a request sent during one could only
+// be read after it, but a held request is answered the moment the next step
+// begins (vault.onUnlockProgress). At most 16 wait at a time.
+const _progressKey = (p) => `${p.state}:${p.step ?? ''}`;
+const _heldProgress = new Set();
+const _PROGRESS_HOLD_MS = 5000;
+function _answerProgress(h) {
+  if (!_heldProgress.delete(h)) return;
+  clearTimeout(h.timer);
+  try { h.res.set('Cache-Control', 'no-store'); h.res.json(vault.unlockProgress()); } catch {}
+}
+vault.onUnlockProgress(() => {
+  const key = _progressKey(vault.unlockProgress());
+  for (const h of [..._heldProgress]) if (h.after !== key) _answerProgress(h);
+});
+app.get('/api/vault/unlock-progress', (req, res) => {
+  const now = vault.unlockProgress();
+  const after = typeof req.query.after === 'string' ? req.query.after.slice(0, 40) : null;
+  if (after === null || after !== _progressKey(now) || _heldProgress.size >= 16) {
+    vault.noteProgressRequest(false);
+    res.set('Cache-Control', 'no-store');
+    return res.json(now);
+  }
+  const h = { res, after, timer: null };
+  h.timer = setTimeout(() => _answerProgress(h), _PROGRESS_HOLD_MS);
+  _heldProgress.add(h);
+  res.on('close', () => { if (_heldProgress.delete(h)) clearTimeout(h.timer); });
+  vault.noteProgressRequest(true);
 });
 
 // Client-side user activity (throttled) — feeds the autolock idle clock
@@ -4523,6 +4563,9 @@ function wipeTempDir() {
  */
 const _EXIT_CODES = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 };
 async function _gracefulExit(signal) {
+  // An unlock still between its steps stops here and closes what it opened,
+  // so it cannot finish (and open the library) while Vault is stopping.
+  try { vault.abandonUnlock(); } catch {}
   // An open Stage window closes the way its own Close does: mpv is asked to
   // quit and waited for (killed if it has not gone in 2 s). It plays files
   // from this server, which is about to stop answering.
