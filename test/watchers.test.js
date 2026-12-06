@@ -582,6 +582,33 @@ test('a lock in the middle of a catch-up walk stops it before it writes', async 
   assert.strictEqual(m.ops.missing.length, 0);
 });
 
+test('catchUpAll resolves when its walks have run, or when a lock stops them', async () => {
+  const { m, disk, state } = setup();
+  for (let i = 0; i < 50; i++) disk.file(P(`c${i}.mp4`), 5, 1);
+  m.start();
+  let done = false;
+  const p = m.catchUpAll().then(() => { done = true; });
+  await new Promise(r => setImmediate(r));
+  assert.strictEqual(done, false, 'not while the walk waits to run');
+  assert.strictEqual(m.catchQueue.length, 1);
+  let seenWalking = false;
+  const run1 = m.runCatchUps();
+  seenWalking = !!m.scanning && !done;
+  await run1; await p;
+  assert.ok(seenWalking, 'still waiting while the walk ran');
+  assert.ok(done && !m.scanning && m.catchQueue.length === 0, 'resolved once the walk was done');
+  // A lock in the middle resolves it too.
+  for (let i = 0; i < 1200; i++) disk.file(P(`d${i}.mp4`), 5, 1);
+  let stopped = false;
+  const q = m.catchUpAll().then(() => { stopped = true; });
+  const run = m.runCatchUps();
+  await new Promise(r => setImmediate(r));
+  state.locked = true;
+  m.stop();
+  await run; await q;
+  assert.ok(stopped);
+});
+
 test('Pause all stops watching until Resume, which catches up', async () => {
   const { m, disk, state } = setup();
   m.start();

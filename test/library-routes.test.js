@@ -267,8 +267,15 @@ test('after an unlock the index step runs after the response, reporting preparin
     // Library routes keep answering while preparing.
     if (v.index.state === 'preparing') {
       const q = await (await fetch(`${base}/api/library/query`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ search: { text: 'a' } }) })).json();
-      assert.strictEqual(q.search.indexState, 'building');
-      assert.deepStrictEqual(q.page.ids, []);
+      // A built library goes from the last index step straight to ready (its
+      // drift check waits for the quiet start, lib/settle.js), so the step may
+      // finish between the two requests.
+      if (q.search.indexState !== 'building') {
+        const after = await (await fetch(`${base}/api/library/version`)).json();
+        assert.strictEqual(after.index.state, 'ready', JSON.stringify(q.search));
+      } else {
+        assert.deepStrictEqual(q.page.ids, []);
+      }
     }
     await new Promise(r => setTimeout(r, 5));
   }

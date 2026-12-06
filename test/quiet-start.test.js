@@ -305,3 +305,92 @@ test('search repair: skipped when nothing could have drifted, due after a schema
   assert.strictEqual(idx.repairDue(r), true);
   r.prepare('DELETE FROM media WHERE id = ?').run(id);
 });
+
+/* ── lib/start-jobs.js: asked for again after a lock ───────────────────── */
+
+function fakeVault() {
+  const listeners = [];
+  const v = {
+    locked: false,
+    onChange: (cb) => listeners.push(cb),
+    emit: (e) => { for (const cb of listeners) cb(e); },
+  };
+  return v;
+}
+
+test('file type repair: locked before the gate, unlocked again in the same run: it still runs and sets its flag', async () => {
+  const { wireTypeRepair } = require('../lib/start-jobs');
+  const c = fakeClock();
+  const v = fakeVault();
+  const s = createSettle({ minMs: 30000, graceMs: 15000, maxMs: 90000, now: c.now, setTimer: c.setTimer, clearTimer: c.clearTimer, isLocked: () => v.locked });
+  v.onChange((e) => { if (e === 'locking' || e === 'locked') s.end(); else if (e === 'unlocked') s.begin(); });
+  const id = insert({ filepath: '/w/x.png', filename: 'x.png', media_type: 'video' });
+  raw().prepare('DELETE FROM library_meta WHERE key = ?').run(typeRepair.META_KEY);
+  wireTypeRepair({ settle: s, onChange: v.onChange, isLocked: () => v.locked, getDb: raw, extensions: { image: ['.png'], gif: ['.gif'] }, warn: () => {} });
+  assert.deepStrictEqual(s.status().waiting, ['type-repair'], 'asked for at the plain start');
+  c.advance(10000); await flush();
+  v.locked = true; v.emit('locking');           // locked before the gate opened: dropped
+  assert.deepStrictEqual(s.status(), { session: null });
+  v.locked = false; v.emit('unlocked');
+  assert.deepStrictEqual(s.status().waiting, ['type-repair'], 'asked for again at the unlock');
+  c.advance(90000); await flush(); await flush(); await flush();
+  assert.strictEqual(raw().prepare('SELECT media_type FROM media WHERE id = ?').pluck().get(id), 'image');
+  assert.ok(!typeRepair.due(raw()), 'flag set');
+  // Done: the next unlock asks for nothing.
+  v.locked = true; v.emit('locking'); v.locked = false; v.emit('unlocked');
+  assert.deepStrictEqual(s.status().waiting, []);
+  raw().prepare('DELETE FROM media WHERE id = ?').run(id);
+});
+
+test('self-heal: a lock mid-pass and an unlock before the pass notices: it runs again in the new session, once', async () => {
+  const { wireSelfHeal } = require('../lib/start-jobs');
+  const v = fakeVault();
+  const s = createSettle({ minMs: 0, graceMs: 0, maxMs: 0, isLocked: () => v.locked });
+  v.onChange((e) => { if (e === 'locking' || e === 'locked') s.end(); else if (e === 'unlocked') s.begin(); });
+  const passes = [];
+  const run = ({ alive }) => new Promise((resolve) => { passes.push({ alive, resolve }); });
+  const w = wireSelfHeal({ settle: s, onChange: v.onChange, isLocked: () => v.locked, run, warn: () => {} });
+  await flush(); await flush();
+  assert.strictEqual(passes.length, 1, 'first pass started');
+  v.locked = true; v.emit('locking');
+  v.locked = false; v.emit('unlocked');         // before the pass noticed the lock
+  await flush(); await flush();
+  assert.strictEqual(passes.length, 1, 'the new one waits for the old pass');
+  assert.strictEqual(passes[0].alive(), false);
+  passes[0].resolve({ stopped: true });
+  for (let i = 0; i < 6; i++) await flush();
+  assert.strictEqual(passes.length, 2, 'ran again after the unlock');
+  assert.strictEqual(passes[1].alive(), true);
+  passes[1].resolve({ ffprobe: 0, whisper: 0 });
+  for (let i = 0; i < 6; i++) await flush();
+  assert.deepStrictEqual(w.status(), { done: true, running: false });
+  v.locked = true; v.emit('locking'); v.locked = false; v.emit('unlocked');
+  for (let i = 0; i < 6; i++) await flush();
+  assert.strictEqual(passes.length, 2, 'once per run of Vault');
+});
+
+test('self-heal: a plain start that locks before the pass ran asks again at the unlock', async () => {
+  const { wireSelfHeal } = require('../lib/start-jobs');
+  const c = fakeClock();
+  const v = fakeVault();
+  const s = createSettle({ minMs: 30000, graceMs: 0, maxMs: 30000, now: c.now, setTimer: c.setTimer, clearTimer: c.clearTimer, isLocked: () => v.locked });
+  v.onChange((e) => { if (e === 'locking' || e === 'locked') s.end(); else if (e === 'unlocked') s.begin(); });
+  let runs = 0;
+  wireSelfHeal({ settle: s, onChange: v.onChange, isLocked: () => v.locked, run: async () => { runs++; return {}; }, warn: () => {} });
+  v.locked = true; v.emit('locking');
+  v.locked = false; v.emit('unlocked');
+  c.advance(30000); for (let i = 0; i < 6; i++) await flush();
+  assert.strictEqual(runs, 1);
+});
+
+test('watchers: every unlock catches up, the first after a locked start too; a plain start follows the setting', () => {
+  const { openPlan } = require('../lib/watchers');
+  assert.deepStrictEqual(openPlan('unlock', false), { catchUp: true });
+  assert.deepStrictEqual(openPlan('unlock', true), { catchUp: true });
+  assert.deepStrictEqual(openPlan('start', false), { catchUp: false });
+  assert.deepStrictEqual(openPlan('start', true), { catchUp: true });
+  const src = fs.readFileSync(path.join(__dirname, '..', 'lib', 'watchers', 'index.js'), 'utf8');
+  assert.ok(src.includes("else if (e === 'unlocked') open('unlock');"));
+  assert.ok(src.includes("const t = setTimeout(() => open('start'), 3000);"));
+  assert.ok(src.includes("settle.after('watch-catchup', () => manager().catchUpAll());"), 'the job waits for the walks');
+});

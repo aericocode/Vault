@@ -46,12 +46,12 @@ test('the library-wide counts wait for the pictures themselves, a few seconds pa
   assert.ok(cards.includes("if (Library.isEmptyResult && typeof Library.picturesShown === 'function') Library.picturesShown();"));
 });
 
-test('self-heal is a settle job after the start or the first unlock, once per run, and waits for an unlock if locked again', () => {
+test('self-heal and the file type repair are quiet-start jobs, asked for at a plain start and at every unlock', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'server', 'index.js'), 'utf8');
-  const at = src.indexOf('const selfHealJob = ({ alive }) => {');
-  assert.ok(at > 0);
-  const body = src.slice(at, at + 700);
-  assert.ok(body.includes(".run({ reason: 'startup', startup: true, alive })"));
-  assert.ok(body.includes("const selfHeal = () => { if (!selfHealed) settle.after('self-heal', selfHealJob); };"));
-  assert.ok(body.includes("if (bootedLocked) vault.onChange((e) => { if (e === 'unlocked') selfHeal(); });"));
+  assert.ok(src.includes("require('../lib/start-jobs').wireSelfHeal({"));
+  assert.ok(src.includes("run: (opts) => require('../lib/self-heal').run(opts),"));
+  assert.ok(src.includes("require('../lib/start-jobs').wireTypeRepair({"));
+  // Not tied to the one-time stale job cleanup of a locked start any more.
+  assert.ok(!src.includes('repairMisclassifiedMediaTypes'));
+  // The rules themselves: test/quiet-start.test.js (lib/start-jobs.js).
 });

@@ -4653,21 +4653,6 @@ function _installShutdownHooks() {
   process.on('SIGHUP', () => _gracefulExit('SIGHUP'));
 }
 
-// One-time repair of images/gifs stored as 'video' by the add-paths flow
-// before 3.5.0 (lib/media-type-repair.js). Once per library, recorded in its
-// library_meta: a library that has had it reads nothing here. When due it
-// runs in the quiet start (lib/settle.js), in short slices; a lock stops it
-// and the next start or unlock runs it again.
-function repairMisclassifiedMediaTypes() {
-  const repair = require('../lib/media-type-repair');
-  try { if (!repair.due(db.get())) return; } catch { return; }
-  settle.after('type-repair', ({ alive }) => repair.runOnce(() => {
-    try { return vault.isLocked() ? null : db.get(); } catch { return null; }
-  }, config.extensions, { alive }).catch((err) => {
-    console.warn(`[Import] media-type repair skipped: ${err.message}`);
-  }));
-}
-
 function start(args = process.argv.slice(2)) {
   // Boot-phase timing. Off by default (keeps the exe user's console clean);
   // set VAULT_BOOT_TIMING=1 to print a one-line breakdown of where startup
@@ -4789,7 +4774,6 @@ function start(args = process.argv.slice(2)) {
       try { require('../lib/pmv/repo').failStaleJobs(); } catch {}
       try { require('../lib/subtitles/repo').failStaleJobs(); } catch {}
       try { require('../lib/musicid/exporter').failStaleExports(); } catch {}
-      repairMisclassifiedMediaTypes();
     });
     // The secure-assets store opens on first unlock (vault.unlock); the
     // plaintext sweep runs then (runAssetMigration's 'unlocked' listener).
@@ -4825,9 +4809,16 @@ function start(args = process.argv.slice(2)) {
     }
   }
 
-  // Booted with the DB already open → repair now. (Locked boots defer this to
-  // first unlock, wired into the stale-job cleanup above.)
-  if (!bootedLocked) repairMisclassifiedMediaTypes();
+  // One-time repair of images/gifs stored as 'video' by the add-paths flow
+  // before 3.5.0 (lib/media-type-repair.js). Once per library, recorded in its
+  // library_meta: a library that has had it reads nothing here. While due it
+  // is asked for at a plain start and at every unlock, and runs in the quiet
+  // start (lib/settle.js) in short slices; a lock stops it and the next
+  // unlock asks again (lib/start-jobs.js).
+  require('../lib/start-jobs').wireTypeRepair({
+    settle, onChange: (cb) => vault.onChange(cb), isLocked: () => vault.isLocked(),
+    getDb: () => db.get(), extensions: config.extensions,
+  });
 
   // A running scan blocks non-forced locks and keeps the autolock clock alive.
   // Share privately registers its own, narrower autolock hold (only the
@@ -4924,20 +4915,13 @@ function start(args = process.argv.slice(2)) {
     // main DB. Failure here is never fatal.
     // A settle job (lib/settle.js): once the library is on screen, one job at
     // a time, once per run of Vault. It reads nothing unless something could
-    // be healed (lib/self-heal.js, startup rule). Locked before it ran: it
-    // waits for the next unlock.
-    let selfHealed = false;
-    const selfHealJob = ({ alive }) => {
-      if (selfHealed) return null;
-      selfHealed = true;
-      return require('../lib/self-heal')
-        .run({ reason: 'startup', startup: true, alive })
-        .then((out) => { if (out && out.stopped) selfHealed = false; })   // locked midway: again after the next unlock
-        .catch(err => console.warn(`[Self-heal] skipped: ${err.message}`));
-    };
-    const selfHeal = () => { if (!selfHealed) settle.after('self-heal', selfHealJob); };
-    if (bootedLocked) vault.onChange((e) => { if (e === 'unlocked') selfHeal(); });
-    else selfHeal();
+    // be healed (lib/self-heal.js, startup rule). Asked for at a plain start
+    // and at every unlock until a pass has run to the end; a lock before or
+    // during it leaves it for the next unlock (lib/start-jobs.js).
+    require('../lib/start-jobs').wireSelfHeal({
+      settle, onChange: (cb) => vault.onChange(cb), isLocked: () => vault.isLocked(),
+      run: (opts) => require('../lib/self-heal').run(opts),
+    });
 
     // Missing marks outside watched folders (a drive plugged back in, files
     // restored while Vault was closed): a quiet sliced re-check once the

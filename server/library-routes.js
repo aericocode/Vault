@@ -204,10 +204,16 @@ function startIndexing(vault, { log = console.log } = {}) {
     // Built: the drift check and the vocabulary wait until the library is on
     // screen (lib/settle.js), and the check runs only when something could
     // have drifted since the last clean pass (libraryIndex.repairDue).
+    // A build already running (a resumed one, or Rebuild) is waited for: it
+    // ends with a clean stamp, or leaves the check due for its turn here.
     settle.after('search-index', async ({ alive }) => {
+      while (alive()) {
+        const busy = liveDb();
+        if (!busy || !busy.open || !libraryIndex.status(busy).phase) break;
+        await new Promise(r => setTimeout(r, 1000));
+      }
       const cur = liveDb();
       if (!alive() || !cur || !cur.open) return;
-      if (libraryIndex.status(cur).phase) return;
       if (libraryIndex.repairDue(cur)) {
         await libraryIndex.startBuild(() => (alive() ? liveDb() : null), { log })
           .catch(err => log(`[search-index] ${err.message}`));
