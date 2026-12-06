@@ -3,7 +3,10 @@
  * a thumbnail already on its way is not asked for again when the grid draws
  * new <img> tags for the same tile, hover frames are fetched once per tile
  * and kept for the last few tiles, and a tile whose picture is still coming
- * counts as loading (so the next pages' prefetch waits for it).
+ * counts as loading (so the next pages' prefetch waits for it). A picture
+ * or hover frame that was on its way when the library locked is dropped when
+ * it arrives (no object URL, nothing cached, nothing on a tile), and a hover
+ * frame that failed or is not made yet is asked for again.
  */
 
 require('./helpers/no-real-lm');   // never the user's own LM Studio
@@ -15,19 +18,22 @@ const vm = require('node:vm');
 
 function load({ answer } = {}) {
   const calls = [];
+  const signals = [];
+  const created = [];
   const revoked = [];
   const timers = [];
   let urlSeq = 0;
   const pending = [];   // fetches held until release()
   const ctx = {
-    console, clearTimeout, Promise, Map, Set, JSON, Math, Date, Error, Number, String, Array, Object, Boolean, RegExp,
+    console, clearTimeout, AbortController, Promise, Map, Set, JSON, Math, Date, Error, Number, String, Array, Object, Boolean, RegExp,
     setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
-    fetch: (url) => {
+    fetch: (url, opts) => {
       calls.push(String(url));
+      signals.push(opts && opts.signal);
       return new Promise((resolve) => pending.push(() => resolve((answer || (() => ({ ok: true })))(String(url)))));
     },
     document: { addEventListener: () => {}, querySelectorAll: () => [], getElementById: () => null },
-    URL: { createObjectURL: () => `blob:${++urlSeq}`, revokeObjectURL: (u) => revoked.push(u) },
+    URL: { createObjectURL: () => { const u = `blob:${++urlSeq}`; created.push(u); return u; }, revokeObjectURL: (u) => revoked.push(u) },
     HTMLImageElement: class {},
   };
   ctx.window = ctx;
@@ -37,12 +43,12 @@ function load({ answer } = {}) {
     while (pending.length) pending.shift()();
     for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
   };
-  return { t: ctx, calls, revoked, timers, release };
+  return { t: ctx, calls, signals, created, revoked, timers, release };
 }
 
-const res = ({ ok = true, status = 200, pendingThumb = false } = {}) => ({
+const res = ({ ok = true, status = 200, pendingThumb = false, xThumb = null } = {}) => ({
   ok, status,
-  headers: { get: (h) => (h === 'X-Thumb' && pendingThumb ? 'pending' : null) },
+  headers: { get: (h) => (h === 'X-Thumb' ? (pendingThumb ? 'pending' : xThumb) : null) },
   blob: async () => ({ size: 100 }),
 });
 
@@ -129,13 +135,77 @@ test('hover frames in vault mode: each frame fetched once, kept for the last fou
   await release();
 });
 
-test('a frame the server does not have shows the still picture and is not asked for on every step', async () => {
-  const { t, calls, release } = load({ answer: () => res({ ok: false, status: 404 }) });
+test('a frame not made yet or that failed is asked for again on the next hover; one switched off is not', async () => {
+  let answer = () => res({ ok: false, status: 404 });
+  const { t, calls, created, release } = load({ answer: (u) => answer(u) });
   const p = t.scrubFrameSrc(20, 3);
   await release();
-  assert.strictEqual(await p, null);
-  assert.strictEqual(await t.scrubFrameSrc(20, 3), null);
-  assert.strictEqual(calls.length, 1);
+  assert.strictEqual(await p, null, 'not made yet: the still picture shows');
+  t.scrubFrameSrc(20, 3);
+  assert.strictEqual(calls.length, 2, 'a 404 is asked for again, as before hover frames were kept');
+  answer = () => res({ ok: false, status: 500 });
+  await release();
+  t.scrubFrameSrc(20, 3);
+  assert.strictEqual(calls.length, 3, 'a server error is not remembered either');
+  answer = () => res();
+  await release();
+  const up = t.scrubFrameSrc(20, 3);
+  await release();
+  const u = await up;
+  assert.match(u, /^blob:/, 'the frame shows once it can be had');
+  assert.strictEqual(await t.scrubFrameSrc(20, 3), u, 'and is kept from then on');
+  assert.strictEqual(calls.length, 3);
+  assert.strictEqual(created.length, 1);
+  // Network error: asked again too.
+  t.fetch = (url) => { calls.push(url); return Promise.reject(new TypeError('Failed to fetch')); };
+  assert.strictEqual(await t.scrubFrameSrc(21, 0), null);
+  t.fetch = (url) => { calls.push(url); return Promise.resolve(res({ ok: false, status: 404, xThumb: 'none' })); };
+  assert.strictEqual(await t.scrubFrameSrc(21, 0), null);
+  assert.strictEqual(await t.scrubFrameSrc(21, 0), null);
+  assert.strictEqual(calls.filter(c => c === '/scrub/21/0').length, 2, 'hover frames switched off: asked once, as the server says');
+});
+
+test('a picture on its way when the library locks is dropped when it arrives: nothing cached, no object URL, no tile src', async () => {
+  const { t, calls, signals, created, revoked, release } = load({ answer: () => res() });
+  const a = img(30), b = img(31);
+  const done = [t.loadBlobThumb(a, 30, '/thumb/30', 0), t.loadBlobThumb(b, 31, '/thumb/31', 0)];
+  const frame = t.scrubFrameSrc(30, 0);
+  t.prefetchThumbBlob({ id: 32, media_type: 'video' }, undefined);
+  assert.strictEqual(calls.length, 4);
+  t.revokeThumbBlobs();                       // the lock
+  assert.ok(signals.slice(0, 3).every(s => s && s.aborted), 'the requests of the tiles and the hover frame are cancelled');
+  await release();                            // the answers come anyway
+  await Promise.all(done);
+  assert.strictEqual(await frame, null);
+  await new Promise(r => setImmediate(r));
+  assert.deepStrictEqual({ ...t.vaultThumbBlobStats() }, { entries: 0, bytes: 0, dead: 0 }, 'nothing decrypted is kept');
+  assert.strictEqual(created.length, 0, 'no object URL was made for a late answer');
+  assert.strictEqual(revoked.length, 0);
+  for (const i of [a, b]) {
+    assert.strictEqual(i.src, undefined, 'no picture put on the tile');
+    assert.notStrictEqual(i.style.display, 'none', 'and the tile is not marked as having none');
+  }
+  // After the unlock the same tiles ask afresh and show the picture.
+  const c = img(30);
+  const again = t.loadBlobThumb(c, 30, '/thumb/30', 0);
+  assert.strictEqual(calls.filter(u => u === '/thumb/30').length, 2, 'asked again, not served from the dropped answer');
+  assert.strictEqual(signals[signals.length - 1].aborted, false);
+  await release();
+  await again;
+  assert.match(c.src, /^blob:/);
+  assert.strictEqual(t.vaultThumbBlobStats().entries, 1);
+});
+
+test('a still-generating picture whose retry is due after a lock is not asked for again', async () => {
+  const { t, calls, timers, release } = load({ answer: () => res({ ok: false, status: 404, pendingThumb: true }) });
+  const a = img(40);
+  const done = t.loadBlobThumb(a, 40, '/thumb/40', 0);
+  await release();
+  await done;
+  assert.strictEqual(timers.length, 1);
+  t.revokeThumbBlobs();
+  timers[0].fn();
+  assert.strictEqual(calls.length, 1, 'the retry from before the lock stops');
 });
 
 test('a vault-mode tile whose picture is still coming counts as loading (prefetch and the first-pictures gate wait)', () => {

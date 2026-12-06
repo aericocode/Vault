@@ -16,7 +16,7 @@ const vm = require('node:vm');
 function load(file, extra = {}) {
   const noop = () => {};
   const ctx = {
-    console, setTimeout, clearTimeout, Promise, Map, Set, JSON, Math, Date, Error, Number, String, Array, Object, Boolean, RegExp,
+    console, setTimeout, clearTimeout, AbortController, Promise, Map, Set, JSON, Math, Date, Error, Number, String, Array, Object, Boolean, RegExp,
     fetch: async () => { throw new Error('no network in this test'); },
     document: { addEventListener: noop, querySelectorAll: () => [], getElementById: () => null },
     URL: { createObjectURL: () => 'blob:x', revokeObjectURL: noop },

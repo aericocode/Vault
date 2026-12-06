@@ -58,6 +58,12 @@ let _thumbCfg = { make: 'all', keep: 'keep', hover: true, inside: true, salt: 0 
 const _thumbDead = new Set();    // ids we have stopped asking about
 const _thumbBlobs = new Map();   // id -> { url, size } — LRU, vault mode only
 let _thumbBlobBytes = 0;
+// A lock (or a switch of mode) starts a new generation. A picture asked for
+// before it that arrives after it is dropped: it never gets an object URL,
+// never goes in the cache and never reaches a tile. The requests still on
+// their way are cancelled too, so most of those bytes never arrive at all.
+let _thumbGen = 0;
+let _thumbAbort = new AbortController();
 
 /* ── Mode ─────────────────────────────────────────────────────────────── */
 
@@ -244,6 +250,10 @@ function putThumbBlob(id, blob) {
 
 /** Locking the vault must not leave decrypted pictures alive in the tab. */
 function revokeThumbBlobs() {
+  _thumbGen++;
+  _thumbAbort.abort();
+  _thumbAbort = new AbortController();
+  cancelThumbPrefetch();
   for (const e of _thumbBlobs.values()) URL.revokeObjectURL(e.url);
   _thumbBlobs.clear();
   _thumbBlobBytes = 0;
@@ -255,7 +265,9 @@ function revokeThumbBlobs() {
    plain /scrub URL on the tile fetched every frame again on each 450 ms step
    and on every later hover. The frames of the last few hovered tiles are kept
    here as object URLs instead (a few hundred KB at most), dropped with the
-   rest on lock. A frame is null when it could not be had. */
+   rest on lock. A frame is null when it could not be had; only a frame
+   the server says will never come (hover frames off) is remembered that
+   way. A miss or a failure is asked for again on the next step or hover. */
 const SCRUB_BLOB_TILES = 4;
 const _scrubBlobs = new Map();   // id -> Map(idx -> Promise<string|null>)
 
@@ -273,9 +285,19 @@ function scrubFrameSrc(id, idx) {
   }
   let p = frames.get(idx);
   if (!p) {
-    p = fetch(scrubUrl(id, idx), { cache: 'no-store' })
-      .then(async (res) => (res.ok ? URL.createObjectURL(await res.blob()) : null))
-      .catch(() => { frames.delete(idx); return null; });   // offline: ask again next time
+    const gen = _thumbGen;
+    const forget = () => { if (frames.get(idx) === p) frames.delete(idx); };
+    p = fetch(scrubUrl(id, idx), { cache: 'no-store', signal: _thumbAbort.signal })
+      .then(async (res) => {
+        if (!res.ok) {
+          if (res.headers.get('X-Thumb') !== 'none') forget();   // not made yet, or a server error
+          return null;
+        }
+        const blob = await res.blob();
+        if (gen !== _thumbGen) return null;   // locked while it was on its way
+        return URL.createObjectURL(blob);
+      })
+      .catch(() => { forget(); return null; });   // offline or cancelled: ask again next time
     frames.set(idx, p);
   }
   return p;
@@ -310,7 +332,8 @@ function hydrateThumbs(root) {
  * <img> tags, and with nothing cached by the browser in vault mode each of
  * them used to fetch the same picture again (3 to 5 requests per tile at
  * start-up). A tile that asks while the same URL is on its way waits for
- * that answer: { url } (an object URL), { pending } or { failed }.
+ * that answer: { url } (an object URL), { pending } or { failed }, or
+ * { stale } when the library was locked before the answer came.
  */
 const _thumbInflight = new Map();   // `${id} ${url}` -> Promise
 
@@ -318,14 +341,21 @@ function fetchThumbBlobOnce(id, url) {
   const key = `${id} ${url}`;
   const had = _thumbInflight.get(key);
   if (had) return had;
+  const gen = _thumbGen;
+  const signal = _thumbAbort.signal;
   const p = (async () => {
     let res;
     try {
-      res = await fetch(url, { cache: 'no-store' });
-      if (res.ok) return { url: putThumbBlob(id, await res.blob()) };
+      res = await fetch(url, { cache: 'no-store', signal });
+      if (res.ok) {
+        const blob = await res.blob();
+        if (gen !== _thumbGen) return { stale: true };   // locked meanwhile: drop it
+        return { url: putThumbBlob(id, blob) };
+      }
     } catch {
-      return { failed: true };
+      return gen !== _thumbGen ? { stale: true } : { failed: true };
     }
+    if (gen !== _thumbGen) return { stale: true };
     return { pending: res.headers.get('X-Thumb') === 'pending' };
   })();
   _thumbInflight.set(key, p);
@@ -338,7 +368,10 @@ async function loadBlobThumb(img, id, url, attempt) {
   if (hit) { showThumbImg(img, hit); return; }
   if (_thumbDead.has(id)) { hideThumbImg(img); return; }
 
+  const gen = _thumbGen;
   const r = await fetchThumbBlobOnce(id, url);
+  // Locked while it was on its way: the tile is left as it is, with no picture.
+  if (r.stale || gen !== _thumbGen) return;
   if (r.failed) { hideThumbImg(img); return; }
   if (r.url) {
     // Through the LRU, so a tile that waited on another's request marks the
@@ -352,7 +385,7 @@ async function loadBlobThumb(img, id, url, attempt) {
   const wait = thumbRetryDelay(attempt);
   if (wait == null) return;
   setTimeout(() => {
-    if (img.isConnected) loadBlobThumb(img, id, url, attempt + 1);
+    if (img.isConnected && gen === _thumbGen) loadBlobThumb(img, id, url, attempt + 1);
   }, wait);
 }
 
@@ -552,10 +585,13 @@ function prefetchThumbImg(media, run) {
 async function prefetchThumbBlob(media, signal) {
   if (!thumbPrefetchable(media)) return;
   if (_thumbBlobs.has(media.id)) return;
+  const gen = _thumbGen;
   try {
     const res = await fetch(thumbUrl(media), { cache: 'no-store', signal, priority: 'low' });
     if (!res.ok) return;
-    putThumbBlob(media.id, await res.blob());
+    const blob = await res.blob();
+    if (gen !== _thumbGen) return;   // locked while it was on its way
+    putThumbBlob(media.id, blob);
   } catch { /* aborted or offline - a prefetch has nothing to report */ }
 }
 
