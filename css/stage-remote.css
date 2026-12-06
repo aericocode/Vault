@@ -663,25 +663,128 @@ body .settings-card .stage-subs-opts .settings-note.stage-subs-note { margin: 0.
 /* The Stage bar's subtitles menu (a .stage-menu): long track names are cut, a row with nothing to pick is quiet */
 .stage-subs-menu .sm-l { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stage-subs-menu button[aria-disabled="true"] { cursor: default; color: var(--text-secondary, #a0a0a0); background: none; }
-/* Make subtitles now: a plus row; while Vault makes them a busy row with the percent and a thin progress line under it */
-.stage-subs-menu .sm-plus svg, .stage-subs-menu .sm-busy .sm-check svg { display: block; transform: translateY(1px); }
-.stage-subs-menu button.sm-busy { display: block; padding: 6px 10px 8px; color: inherit; }
-.stage-subs-menu button.sm-busy[aria-disabled="true"] { color: inherit; }
-.stage-subs-menu .sm-busy-line { display: grid; grid-template-columns: 18px auto 1fr; align-items: baseline; gap: 6px; }
-.stage-subs-menu .sm-pct { font-variant-numeric: tabular-nums; }
-.stage-subs-menu .sm-bar { display: block; position: relative; height: 3px; margin: 7px 0 0 24px; border-radius: 2px; background: var(--border, #333); overflow: hidden; }
-.stage-subs-menu .sm-bar-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--brand, var(--accent, #ff4fa3)); transition: width 0.4s ease; }
-.stage-subs-menu .sm-make-note { padding: 6px 10px 6px 34px; line-height: 1.45; }
-.stage-subs-menu .sm-spin { animation: sm-spin 1s linear infinite; }
+/* Make subtitles now: a plus row; while Vault makes them a busy row with the percent and a thin progress line under it.
+   The toy menu's Finding the beats row is the same row. */
+.stage-subs-menu .sm-plus svg, .stage-subs-menu .sm-busy .sm-check svg,
+.stage-toy-menu .sm-busy .sm-check svg { display: block; transform: translateY(1px); }
+.stage-subs-menu button.sm-busy, .stage-toy-menu button.sm-busy { display: block; padding: 6px 10px 8px; color: inherit; cursor: default; }
+.stage-subs-menu button.sm-busy[aria-disabled="true"], .stage-toy-menu button.sm-busy[aria-disabled="true"] { color: inherit; background: none; }
+.stage-subs-menu .sm-busy-line, .stage-toy-menu .sm-busy-line { display: grid; grid-template-columns: 18px auto 1fr; align-items: baseline; gap: 6px; }
+.stage-subs-menu .sm-pct, .stage-toy-menu .sm-pct { font-variant-numeric: tabular-nums; }
+.stage-subs-menu .sm-bar, .stage-toy-menu .sm-bar { display: block; position: relative; height: 3px; margin: 7px 0 0 24px; border-radius: 2px; background: var(--border, #333); overflow: hidden; }
+.stage-subs-menu .sm-bar-fill, .stage-toy-menu .sm-bar-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--brand, var(--accent, #ff4fa3)); transition: width 0.4s ease; }
+.stage-subs-menu .sm-make-note, .stage-toy-menu .sm-make-note { padding: 6px 10px 6px 34px; line-height: 1.45; }
+.stage-subs-menu .sm-spin, .stage-toy-menu .sm-spin { animation: sm-spin 1s linear infinite; }
 @keyframes sm-spin { to { transform: translateY(1px) rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
-  .stage-subs-menu .sm-spin { animation: none; }
-  .stage-subs-menu .sm-bar-fill { transition: none; }
+  .stage-subs-menu .sm-spin, .stage-toy-menu .sm-spin { animation: none; }
+  .stage-subs-menu .sm-bar-fill, .stage-toy-menu .sm-bar-fill { transition: none; }
 }
 /* Subtitles off in Settings: the bar's button is dim with a dashed edge (a click says where to turn them on) */
 .sb-btn.sb-subs.off { border-style: dashed; border-color: var(--text-muted, #6b6b75); background: transparent; color: var(--text-secondary, #a0a0a0); }
 body.layout-modern .sb-btn.sb-subs.off { border-color: var(--text-muted, #6b6b75); background: transparent; color: var(--text-secondary, #a0a0a0); box-shadow: none; }
 body.layout-modern .sb-btn.sb-subs.off:hover { background: var(--tint-06); color: var(--text-primary); }
+/* Toy on Stage: dim with a dashed edge while no toy is set up (a click says where); a red mark while the toy app cannot be reached */
+.sb-btn.sb-toy { position: relative; }
+.sb-btn.sb-toy.off { border-style: dashed; border-color: var(--text-muted, #6b6b75); background: transparent; color: var(--text-secondary, #a0a0a0); }
+body.layout-modern .sb-btn.sb-toy.off { border-color: var(--text-muted, #6b6b75); background: transparent; color: var(--text-secondary, #a0a0a0); box-shadow: none; }
+body.layout-modern .sb-btn.sb-toy.off:hover { background: var(--tint-06); color: var(--text-primary); }
+.sb-btn.sb-toy.warn::after {
+  content: ''; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--danger, #ef4444); box-shadow: 0 0 0 2px var(--bg-secondary, #1a1a1a);
+}
+
+/* The Stage bar's toy menu (a .stage-menu) */
+.stage-menu.stage-toy-menu { width: 300px; box-sizing: border-box; }
+.stage-toy-menu .tm-status { display: grid; grid-template-columns: 18px auto 1fr; align-items: center; gap: 6px; padding: 6px 10px; }
+.stage-toy-menu .tm-dot { width: 8px; height: 8px; margin-left: 2px; border-radius: 50%; background: var(--text-muted, #6b6b75); }
+.stage-toy-menu .tm-dot-ok { background: #22c55e; box-shadow: 0 0 6px rgba(34, 197, 94, 0.6); }
+.stage-toy-menu .tm-dot-bad { background: #ef4444; box-shadow: 0 0 6px rgba(239, 68, 68, 0.6); }
+.stage-toy-menu .tm-dot-wait { background: #f59e0b; }
+.stage-toy-menu .tm-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 12rem; }
+.stage-toy-menu .tm-sub { font-size: 12px; color: var(--text-secondary, #a0a0a0); }
+.stage-toy-menu .tm-sub.tm-sub-bad { color: #f87171; }
+.stage-toy-menu .tm-ic svg { display: block; transform: translateY(1px); }
+.stage-toy-menu .sm-check.tm-ic { color: var(--accent-hover-fg); }
+.stage-toy-menu .sm-s.tm-s { justify-self: start; }
+.stage-toy-menu button:disabled, .stage-toy-menu button[aria-disabled="true"] { cursor: default; background: none; }
+.stage-toy-menu .tm-dim { display: flex; flex-direction: column; opacity: 0.4; }
+.stage-toy-menu button:disabled:not(.sm-busy) { opacity: 0.45; }
+.stage-toy-menu .tm-dim button:disabled { opacity: 1; }
+.stage-toy-menu .tm-quiet { padding: 6px 10px 6px 34px; line-height: 1.45; max-width: none; }
+.stage-toy-menu .tm-note { padding: 6px 10px 6px 34px; line-height: 1.45; max-width: none; }
+/* The switch at the end of Follow the beats on Stage */
+.stage-toy-menu .tm-switch { justify-self: end; align-self: center; position: relative; width: 30px; height: 17px; border-radius: 999px; background: var(--border, #333); transition: background 0.15s; }
+.stage-toy-menu .tm-switch i { position: absolute; left: 2px; top: 2px; width: 13px; height: 13px; border-radius: 50%; background: #ffffff; transition: left 0.15s; }
+.stage-toy-menu .tm-switch.on { background: var(--accent, #6366f1); }
+.stage-toy-menu .tm-switch.on i { left: 15px; }
+.stage-toy-menu .tm-strength { display: flex; flex-direction: column; gap: 8px; padding: 6px 10px 8px 34px; }
+.stage-toy-menu .tm-row-h { display: flex; align-items: baseline; justify-content: space-between; }
+.stage-toy-menu .tm-q { font-size: 12px; color: var(--text-secondary, #a0a0a0); font-variant-numeric: tabular-nums; }
+.stage-toy-menu .tm-feel { display: flex; align-items: center; gap: 10px; padding: 6px 10px 6px 34px; }
+.stage-toy-menu .tm-feel-l { flex: 1 1 0; }
+.stage-toy-menu .tm-pills { display: inline-flex; gap: 6px; }
+.stage-menu.stage-toy-menu button.tm-pill {
+  display: inline-block; width: auto; padding: 3px 10px; border: 1px solid var(--border, #333); border-radius: 999px;
+  background: transparent; color: var(--text-secondary, #a0a0a0); font-size: 12px;
+}
+.stage-menu.stage-toy-menu button.tm-pill[aria-pressed="true"] { border-color: var(--accent, #6366f1); background: var(--accent-bg, rgba(99, 102, 241, 0.16)); color: var(--text-primary, #e0e0e0); }
+.stage-menu.stage-toy-menu button.tm-pill:hover:not(:disabled) { border-color: var(--accent, #6366f1); }
+@media (prefers-reduced-motion: reduce) { .stage-toy-menu .tm-switch, .stage-toy-menu .tm-switch i { transition: none; } }
+
+/* Strength from the weakest to the strongest: two sliders over one track (the menu and Settings › Toys) */
+.toy-range { position: relative; display: block; height: 16px; margin: 0 6px; }
+.toy-range-track { position: absolute; left: 0; right: 0; top: 6px; height: 4px; border-radius: 2px; background: var(--border, #333); }
+.toy-range-fill { position: absolute; top: 0; height: 4px; border-radius: 2px; background: var(--accent, #6366f1); }
+.toy-range-in {
+  position: absolute; left: -6px; right: -6px; top: 0; width: calc(100% + 12px); height: 16px; margin: 0;
+  background: transparent; pointer-events: none; -webkit-appearance: none; appearance: none;
+}
+.toy-range-in::-webkit-slider-runnable-track { background: transparent; height: 16px; }
+.toy-range-in::-moz-range-track { background: transparent; }
+.toy-range-in::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; pointer-events: auto; cursor: pointer;
+  width: 12px; height: 12px; margin-top: 2px; border: 0; border-radius: 50%; background: var(--text-primary, #e0e0e0);
+}
+.toy-range-in::-moz-range-thumb { pointer-events: auto; cursor: pointer; width: 12px; height: 12px; border: 0; border-radius: 50%; background: var(--text-primary, #e0e0e0); }
+.toy-range-in:focus-visible { outline: none; }
+.toy-range-in:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--accent, #6366f1); }
+.toy-range-in:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px var(--accent, #6366f1); }
+.toy-range-in:disabled::-webkit-slider-thumb { cursor: default; }
+.toy-range-hi { z-index: 1; }
+/* Both ends at the top: the low one on top, so it can still be dragged down */
+.toy-range-lo-top .toy-range-lo { z-index: 2; }
+
+/* Settings › Toys (player-lib/toys-settings-ui.js) */
+.stage-toy-strength { display: flex; align-items: center; gap: 0.6rem; }
+.stage-toy-strength .toy-range { width: 240px; max-width: 50vw; }
+.stage-toy-q { font-size: 0.78rem; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stage-toy-out { font-size: 0.8rem; color: var(--text-secondary); }
+.stage-toy-out:empty { display: none; }
+.stage-toy-out.ok { color: #4ade80; }
+.stage-toy-out.bad { color: #f87171; }
+.toys-page [data-toys-more][hidden] { display: none; }
+.toys-status .settings-toggle-title { display: inline-flex; align-items: center; gap: 0.6rem; }
+.toys-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted, #6b6b75); }
+.toys-dot.on { background: #22c55e; box-shadow: 0 0 6px rgba(34, 197, 94, 0.6); }
+.settings-card .settings-note.toys-card-note { margin: 0; padding: 0.1rem 0 0.6rem; }
+.toys-list { display: flex; flex-direction: column; gap: 8px; padding-bottom: 0.5rem; }
+.toys-none { margin: 0; padding: 0.2rem 0 0.6rem; }
+.toys-toy { display: flex; flex-direction: column; gap: 10px; padding: 10px 14px 12px; border: 1px solid var(--border); border-radius: 9px; }
+.toys-toy.is-active { border-color: var(--accent, #6366f1); background: var(--accent-bg, rgba(99, 102, 241, 0.07)); }
+.toys-toy-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.toys-toy-mark { flex: none; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--text-muted, #6b6b75); }
+.toys-toy.is-active .toys-toy-mark { border: 4px solid var(--accent, #6366f1); background: #ffffff; }
+.toys-toy-name { font-size: 14px; font-weight: 600; color: var(--text-primary); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toys-toy-batt { font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
+.toys-toy-batt:empty { display: none; }
+.toys-inuse { margin-left: auto; padding: 2px 10px; border-radius: 999px; background: var(--accent-bg, rgba(99, 102, 241, 0.22)); color: var(--text-primary); font-size: 12px; white-space: nowrap; }
+.toys-toy-acts { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
+.toys-forget { padding: 0; font-size: 12px; }
+.toys-toy-row { display: flex; align-items: center; gap: 8px; padding-left: 24px; }
+.toys-toy-l { flex: 0 0 110px; font-size: 0.8rem; color: var(--text-secondary); }
+.toys-toy-row > .stage-pic-chips { margin-top: 0; }
+.settings-card .settings-note.toys-note { margin: 0; padding: 0.7rem 0 0.4rem; border-top: 1px solid var(--border); }
 /* The player's and the Wall's own rows, under a small heading */
 .stage-sub-h {
   font-size: 0.7rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;

@@ -210,10 +210,9 @@
   // MORE beats). Anchored: 1.0 reproduces the original "level 2" floor and
   // 2.0 the original default; the curve keeps steepening all the way to 10
   // (≈ every local energy peak becomes a beat).
+  // (BeatDetect.effectiveSensitivity, the same rule the server picks with.)
   function effectiveSensitivity() {
-    const s = config.sensitivity;
-    const mult = 0.8 + 0.15 * (s - 1) + 0.05 * (s - 1) * (s - 1);
-    return PRESET.sensitivity / mult;
+    return BeatDetect.effectiveSensitivity(config.sensitivity);
   }
 
   function lookaheadSeconds() {
@@ -264,62 +263,24 @@
     }
   }
 
-  /* ── Detection (ported verbatim from the userscript) ───────────────────── */
+  /* ── Detection (player-lib/beat-detect.js, shared with the worker and the server) ── */
 
+  // The fallback's own shape, kept as it always was: the band-pass already
+  // ran in Web Audio, the curve has one frame fewer than fit, beats sit on
+  // whole frames and the .m4a carries no AAC priming.
   function detectBeats(audioBuffer, opts) {
     const { sensitivity, minGapMs, avgWindowSec } = opts;
     const sr = audioBuffer.sampleRate;
     const data = audioBuffer.getChannelData(0);
-    const frameSize = 1024, hop = 512;
-    const numFrames = Math.floor((data.length - frameSize) / hop);
-    const energy = new Float32Array(numFrames);
-
-    for (let i = 0; i < numFrames; i++) {
-      let sum = 0;
-      const start = i * hop;
-      for (let j = 0; j < frameSize; j++) {
-        const v = data[start + j];
-        sum += v * v;
-      }
-      energy[i] = Math.sqrt(sum / frameSize);
-    }
-
-    const onset = new Float32Array(numFrames);
-    for (let i = 1; i < numFrames; i++) {
-      const d = energy[i] - energy[i - 1];
-      onset[i] = d > 0 ? d : 0;
-    }
-
-    const windowFrames = Math.round((sr / hop) * avgWindowSec);
-    const minGapFrames = Math.round((minGapMs / 1000) * (sr / hop));
-    const beats = [];
-    let lastBeat = -Infinity;
-
-    for (let i = 1; i < numFrames - 1; i++) {
-      const w0 = Math.max(0, i - windowFrames);
-      const w1 = Math.min(numFrames, i + windowFrames);
-      let avg = 0;
-      for (let k = w0; k < w1; k++) avg += energy[k];
-      avg /= (w1 - w0);
-
-      const e = energy[i];
-      if (e > avg * sensitivity && e > energy[i - 1] && e >= energy[i + 1] &&
-          onset[i] > 0 && i - lastBeat > minGapFrames) {
-        beats.push((i * hop) / sr);
-        lastBeat = i;
-      }
-    }
-    return beats;
+    const numFrames = Math.floor((data.length - BeatDetect.FRAME_SIZE) / BeatDetect.HOP);
+    const energy = BeatDetect.frameEnergy(data, numFrames);
+    return BeatDetect.pickBeats(energy, numFrames, {
+      sampleRate: sr, sensitivity, minGapMs, avgWindowSec,
+      interpolate: false, offsetSamples: 0,
+    });
   }
 
-  function estimateBpm(beats) {
-    if (beats.length < 4) return 0;
-    const ivs = [];
-    for (let i = 1; i < beats.length; i++) ivs.push(beats[i] - beats[i - 1]);
-    ivs.sort((a, b) => a - b);
-    const med = ivs[Math.floor(ivs.length / 2)];
-    return med ? 60 / med : 0;
-  }
+  const estimateBpm = BeatDetect.estimateBpm;
 
   // Decode + band-pass. The filtered buffer is sensitivity-independent, so we
   // keep it on the state and re-run only detectBeats when sensitivity changes.

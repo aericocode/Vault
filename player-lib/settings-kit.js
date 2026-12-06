@@ -92,6 +92,7 @@ const SETTINGS_PAGES_MODERN = [
     { id: 'privacy', title: 'Privacy and security', icon: 'lock' },
     { id: 'shortcuts', title: 'Keyboard shortcuts', icon: 'keyboard' },
     { id: 'stage', title: 'Stage', icon: 'stage' },
+    { id: 'toys', title: 'Toys', icon: 'toy' },
   ] },
   { group: 'Library', pages: [
     { id: 'library', title: 'Library and files', icon: 'library' },

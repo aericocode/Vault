@@ -22,6 +22,10 @@
    own two rows follow.
 
    A card of rows (settings-kit.js).
+
+   The toy on Stage has its own page, Settings › Toys
+   (player-lib/toys-settings-ui.js), on these same settings: it saves
+   through _stageSettingsSave and is painted by _stageSettingsPaint.
    ========================================================================= */
 
 const STAGE_SETTINGS_DEFAULTS = {
@@ -35,6 +39,8 @@ const STAGE_SETTINGS_DEFAULTS = {
   pictureStart: true, pictureSeconds: 3, pictureMouse: true, pictureStayTime: false, pictureStayLine: false,
   pictureCountdownWas: 'both',
   subsOn: false, subsFor: 'all', subsVault: true, subsFile: true, subsSize: 'medium', subsPlace: 'bottom', subsLook: 'box', subsSpeakers: true,
+  toyOn: false, toyAddress: '', toyPort: 20010, toyDevice: '', toyMotors: ['Vibrate'], toyMin: 2, toyMax: 20, toyLeadMs: 120, toyFeel: 'energy',
+  beatSensitivity: 2, toyKnown: {},
 };
 
 // The countdown on mpv Stage's picture (player-lib/stage-countdown.js).
@@ -681,7 +687,8 @@ function _stageCdSet(root, open) {
    Every row is drawn every time; the tabs not picked are [hidden], so every
    control, repaint and Settings search anchor stays in the page (search
    picks the tab a row is on: settings-search.js reveal). The last tab is
-   remembered per browser. */
+   remembered per browser (a Toy tab stored by an earlier build opens Window:
+   the toy moved to Settings › Toys). */
 
 const STAGE_TABS = [
   { id: 'window', label: 'Window' },
@@ -689,6 +696,7 @@ const STAGE_TABS = [
   { id: 'sound', label: 'Sound' },
   { id: 'flow', label: 'Flow order' },
 ];
+
 const STAGE_TAB_KEY = 'vault_stage_settings_tab';
 
 function _stageTabNow() {
@@ -817,8 +825,38 @@ let _stageSaveSeq = 0;
 let _stageAnsweredSeq = 0;
 let _stageHeardSeq = 0;         // changes heard from elsewhere on this page (stageSettingsHeard)
 
+/**
+ * A patch over settings as the page shows them before the server answers.
+ * toyKnown merges by toy (null forgets one), as the server does; the toy in
+ * use takes its own values when it is switched to (lib/stage/settings.js).
+ */
+function _stageApplyPatch(s, patch) {
+  const out = { ...s, ...patch };
+  if (patch && patch.toyKnown && typeof patch.toyKnown === 'object') {
+    const known = { ...(s.toyKnown || {}) };
+    for (const id of Object.keys(patch.toyKnown)) {
+      const v = patch.toyKnown[id];
+      if (v === null) delete known[id];
+      else if (v && typeof v === 'object') known[id] = { ...(known[id] || {}), ...v };
+    }
+    out.toyKnown = known;
+  }
+  const e = out.toyKnown && out.toyDevice && Object.prototype.hasOwnProperty.call(out.toyKnown, out.toyDevice) ? out.toyKnown[out.toyDevice] : null;
+  if (e && patch && 'toyDevice' in patch && patch.toyDevice !== s.toyDevice) {
+    if (Number.isInteger(e.min) && !('toyMin' in patch)) out.toyMin = e.min;
+    if (Number.isInteger(e.max) && !('toyMax' in patch)) out.toyMax = e.max;
+    if (Array.isArray(e.motors) && !('toyMotors' in patch)) out.toyMotors = e.motors.slice();
+  }
+  return out;
+}
+
 function _stageSettle() {
-  _stageSettings = _stagePending.reduce((s, e) => ({ ...s, ...e.patch }), { ..._stageConfirmed });
+  _stageSettings = _stagePending.reduce((s, e) => _stageApplyPatch(s, e.patch), { ..._stageConfirmed });
+}
+
+/** The toy link (player-lib/toy-link.js) hears what the server now has, so the player's toy panel follows. */
+function _stageTellToyLink(s) {
+  if (typeof ToyLink !== 'undefined' && ToyLink && typeof ToyLink.heard === 'function') { try { ToyLink.heard(s); } catch {} }
 }
 
 async function _stageSettingsSave(patch, root) {
@@ -838,6 +876,7 @@ async function _stageSettingsSave(patch, root) {
     // An answer older than one already taken is not the server's latest word.
     if (entry.seq > _stageAnsweredSeq) { _stageAnsweredSeq = entry.seq; _stageConfirmed = { ..._stageConfirmed, ...data }; }
     _stageSettle();
+    _stageTellToyLink(data);
     if (typeof TrackProgress !== 'undefined') TrackProgress.update(_stageSettings);
     if (typeof showToast === 'function') showToast('Saved');
     // An open Flow panel works its order out again (no measuring: player-lib/flow.js).
@@ -853,14 +892,36 @@ async function _stageSettingsSave(patch, root) {
 
 /**
  * A change saved elsewhere on this page (the Stage tips turning themselves
- * off as they show): the Stage settings follow, on screen too if open.
+ * off as they show, the Stage bar's toy menu, the toy panel at the top
+ * right through player-lib/toy-link.js): the Stage settings follow, on
+ * screen too if open (Settings › Stage or Settings › Toys). The toy link
+ * hears it too, unless it said it (fromLink), so it is never told its own news.
  */
-function stageSettingsHeard(patch) {
+function stageSettingsHeard(patch, { fromLink = false } = {}) {
   _stageHeardSeq++;             // newer than any read of the settings still on its way
   _stageConfirmed = { ...(_stageConfirmed || _stageSettings), ...patch };
   _stageSettle();
+  if (!fromLink) _stageTellToyLink(patch);
   const root = typeof document !== 'undefined' ? document.getElementById('settingsBody') : null;
-  if (root && root.querySelector('[data-stage-setting]')) _stageSettingsPaint(root);
+  if (root && (root.querySelector('[data-stage-setting]') || root.querySelector('[data-toys-page]'))) _stageSettingsPaint(root);
+}
+
+/**
+ * Read the settings again (each time Settings › Stage or Settings › Toys
+ * shows: a setting can change elsewhere), then paint. A save answered, or a
+ * change heard, while the read was on its way is newer than it.
+ */
+function _stageSettingsRead(root) {
+  const at = _stageAnsweredSeq;
+  const heard = _stageHeardSeq;
+  return fetch('/api/stage/settings').then(r => (r.ok ? r.json() : null)).then((s) => {
+    if (!s) return;
+    if (_stageAnsweredSeq === at && _stageHeardSeq === heard) _stageConfirmed = { ...STAGE_SETTINGS_DEFAULTS, ...s };
+    _stageSettle();
+    if (typeof TrackProgress !== 'undefined') TrackProgress.update(_stageSettings);
+    _stageTellToyLink(s);
+    _stageSettingsPaint(root);
+  }).catch(() => {});
 }
 
 /** Put the stored values back into the controls (after a save, or the first load). */
@@ -875,6 +936,7 @@ function _stageSettingsPaint(root) {
   root.querySelectorAll('[data-stage-warn]').forEach((el) => { if (document.activeElement !== el) el.value = _stWarnText(s.warnMinutes); });
   _stagePicPaint(root, s);
   _stageSubsPaint(root, s);
+  if (typeof toysSettingsPaint === 'function') toysSettingsPaint(root);
 }
 
 /**
@@ -987,18 +1049,7 @@ function stageSettingsWire(root) {
   }
   // Drawn from what this page last had, then read again each time the page
   // shows: a setting can change elsewhere (the Stage tips turn themselves off).
-  {
-    const at = _stageAnsweredSeq;
-    const heard = _stageHeardSeq;
-    fetch('/api/stage/settings').then(r => (r.ok ? r.json() : null)).then((s) => {
-      if (!s) return;
-      // A save answered meanwhile, or a change heard meanwhile, is newer than this read.
-      if (_stageAnsweredSeq === at && _stageHeardSeq === heard) _stageConfirmed = { ...STAGE_SETTINGS_DEFAULTS, ...s };
-      _stageSettle();
-      if (typeof TrackProgress !== 'undefined') TrackProgress.update(_stageSettings);
-      _stageSettingsPaint(root);
-    }).catch(() => {});
-  }
+  _stageSettingsRead(root);
   root.querySelectorAll('[data-stage-setting]').forEach((el) => {
     el.addEventListener('change', () => _stageSettingsSave({ [el.dataset.stageSetting]: el.checked }, root));
   });

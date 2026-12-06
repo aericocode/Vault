@@ -527,6 +527,9 @@ function dockKeyBlocked(e) {
   // and focus falls to the page, it must not start playback.
   if (e.key === 'Enter' && e.shiftKey) return true;
   if (typeof isTypingTarget === 'function' && isTypingTarget(e.target)) return true;
+  // A slider with the keyboard (Stage's toy Strength and volume, the tile Size)
+  // moves with its own arrows; the pane's pick must not move (and cancel it) too.
+  if (e.target && e.target.tagName === 'INPUT' && e.target.type === 'range') return true;
   // Enter on a focused control keeps that control's own meaning (a rail
   // section header opens and closes, a button presses). The resize handle
   // (role=separator) has none for Enter, but must not play either. A tile

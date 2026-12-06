@@ -26,7 +26,7 @@ function load({ store = {}, throwing = false, fetch = undefined, doc = {} } = {}
   };
   ctx.window = ctx;
   vm.createContext(ctx);
-  vm.runInContext(`${read('player-lib/settings-kit.js')}\n${read('player-lib/stage-countdown.js')}\n${read('player-lib/track-progress.js')}\n${read('player-lib/stage-settings-ui.js')}
+  vm.runInContext(`${read('player-lib/settings-kit.js')}\n${read('player-lib/stage-toy.js')}\n${read('player-lib/stage-countdown.js')}\n${read('player-lib/track-progress.js')}\n${read('player-lib/stage-settings-ui.js')}
 ${read('player-lib/stream-tags-settings.js')}
     ;globalThis.__t = {
       html: () => stageSettingsHtml(),
@@ -39,6 +39,7 @@ ${read('player-lib/stream-tags-settings.js')}
       cdOpen: (v) => { _stageCdOpen = v; },
       heard: (patch) => stageSettingsHeard(patch),
       wire: (root) => stageSettingsWire(root),
+      select: (root, id) => _stageTabSelect(root, id, false),
       pic: {
         state: (s) => _stPicState({ ...STAGE_SETTINGS_DEFAULTS, ...s }),
         item: (s, id) => _stPicItemPatch({ ...STAGE_SETTINGS_DEFAULTS, ...s }, id),
@@ -74,7 +75,7 @@ const WANT = {
   flow: ['stageFlowMeasure', 'stageFlowEdges', 'stageFlowShuffle'],
 };
 
-test(`four tabs, each row on its own tab, the others hidden, Lanes below them all`, () => {
+test(`four tabs, each row on its own tab, the others hidden, Lanes below them all (the toy moved to Settings › Toys)`, () => {
   const t = load();
   const html = t.html();
   assert.match(html, /<div class="settings-seg stage-tabs" role="tablist" aria-label="Stage settings">/);
@@ -84,6 +85,8 @@ test(`four tabs, each row on its own tab, the others hidden, Lanes below them al
   assert.deepStrictEqual(tabs.map(m => m[3]), ['0', '-1', '-1', '-1'], 'one tab in the Tab order');
   const p = panels(html);
   assert.deepStrictEqual(Object.keys(p), ['window', 'screen', 'sound', 'flow']);
+  // Nothing of the toy is left on the Stage page: no address box, no Test, no copy from the player.
+  assert.ok(!/data-stage-toy|stageToy|Lovense Remote address|Use the toy already set up/.test(html), 'no toy rows on Settings › Stage');
   for (const [id, want] of Object.entries(WANT)) {
     assert.deepStrictEqual(sfinds(p[id].html), want, `${id}: its rows, in order`);
     assert.strictEqual(p[id].hidden, id !== 'window', `${id}: hidden unless picked`);
@@ -412,6 +415,27 @@ test('the remembered tab opens; a stored value that is no tab, or storage that t
   p = panels(load({ throwing: true }).html());
   assert.strictEqual(p.window.hidden, false);
   assert.strictEqual(load().key, 'vault_stage_settings_tab');
+});
+
+test('every tab is remembered; the Toy tab an earlier build stored opens Window (the toy is on Settings › Toys now)', () => {
+  for (const id of ['window', 'screen', 'sound', 'flow']) {
+    const html = load({ store: { vault_stage_settings_tab: id } }).html();
+    const p = panels(html);
+    for (const k of Object.keys(p)) assert.strictEqual(p[k].hidden, k !== id, `${id} stored: ${k}`);
+    assert.match(html, new RegExp(`id="stageTab-${id}"[^>]*aria-selected="true"`));
+  }
+  const p = panels(load({ store: { vault_stage_settings_tab: 'toy' } }).html());
+  assert.strictEqual(p.window.hidden, false, 'toy stored: Window');
+  assert.ok(!('toy' in p));
+  // Picking a tab is stored under the same key; the old Toy tab cannot be picked.
+  const store = {};
+  const t = load({ store });
+  const btn = (id) => ({ dataset: { stageTab: id }, setAttribute() {}, focus() {} });
+  const root = { querySelectorAll: (sel) => (sel === '[data-stage-tab]' ? ['window', 'flow'].map(btn) : []) };
+  t.select(root, 'flow');
+  assert.strictEqual(store.vault_stage_settings_tab, 'flow');
+  t.select(root, 'toy');
+  assert.strictEqual(store.vault_stage_settings_tab, 'flow', 'not a tab any more');
 });
 
 test('Player: one short line when mpv is fine; the full words when it is missing, chosen wrong, Basic, or the desktop places Stage', () => {

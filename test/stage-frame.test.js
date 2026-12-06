@@ -32,7 +32,7 @@ delete process.env.VAULT_DB_PASSWORD;
 
 const express = require('express');
 const { buildArgs, windowPlan, windowSystemOf, actualKind, linuxFrame, fitOptions, FIXED, NEWER_OPTIONS, LINUX_FRAMES, DEFAULT_LINUX_FRAME, WAYLAND_CONTEXT } = require('../lib/stage/mpv-args');
-const { createMpvHost, OBSERVED, OBSERVED_OPTIONAL, OBSERVED_LINUX, WHEEL_BINDINGS } = require('../lib/stage/mpv-host');
+const { createMpvHost, OBSERVED, OBSERVED_OPTIONAL, OBSERVED_CLOCK, OBSERVED_LINUX, WHEEL_BINDINGS } = require('../lib/stage/mpv-host');
 const { borderOnlyArgs, setBorderOnly } = require('../lib/stage/x11-hints');
 const appSettings = require('../lib/app-settings');
 const { buildRouter } = require('../server/stage-routes');
@@ -220,7 +220,7 @@ function pipePathFor(tag) {
   return { path: path.join(dir, 's'), cleanup: () => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} } };
 }
 
-async function hostCommands(platform, o) {
+async function hostCommands(platform, o, { refused = false } = {}) {
   const ipc = pipePathFor(platform);
   const srv = await recordingMpv(ipc.path, 7001, o);
   const child = new EventEmitter();
@@ -229,7 +229,7 @@ async function hostCommands(platform, o) {
   const host = createMpvHost({ platform, spawnFn: () => child, makeIpc: () => ({ path: ipc.path, cleanup: () => {} }), watch: () => null });
   try {
     assert.deepStrictEqual(await host.start('mpv', () => []), { ok: true });
-    return srv.cmds.slice();
+    return refused ? host.unobserved : srv.cmds.slice();
   } finally {
     host.kill();
     await srv.close();
@@ -237,21 +237,44 @@ async function hostCommands(platform, o) {
   }
 }
 
+/** What the host says this mpv refused of the clock's properties. */
+const hostRefused = (platform, refuse) => hostCommands(platform, { refuse }, { refused: true });
+
 test('host: Windows follows and binds exactly what it did (and the mouse); Linux adds the video shape, full screen and the wheel', async () => {
   const observed = (cmds) => cmds.filter((c) => c[0] === 'observe_property').map((c) => c[2]);
   const binds = (cmds) => cmds.filter((c) => c[0] === 'keybind').map((c) => [c[1], c[2]]);
+  // The playback clock (clock.js) added exactly these five, asked for after
+  // everything that was there before, so the earlier observe ids stay as they were.
+  assert.deepStrictEqual(OBSERVED_CLOCK, ['audio-pts', 'speed', 'seeking', 'core-idle', 'paused-for-cache']);
   const win = await hostCommands('win32');
-  assert.deepStrictEqual(observed(win), ['time-pos', 'duration', 'pause', 'eof-reached', 'idle-active', 'osd-width', 'osd-height', 'window-maximized', 'mouse-pos']);
-  assert.deepStrictEqual(observed(win), [...OBSERVED, ...OBSERVED_OPTIONAL]);
+  assert.deepStrictEqual(observed(win), ['time-pos', 'duration', 'pause', 'eof-reached', 'idle-active', 'osd-width', 'osd-height', 'window-maximized', 'mouse-pos', ...OBSERVED_CLOCK]);
+  assert.deepStrictEqual(observed(win), [...OBSERVED, ...OBSERVED_OPTIONAL, ...OBSERVED_CLOCK]);
   assert.deepStrictEqual(OBSERVED_OPTIONAL, ['mouse-pos']);
   assert.deepStrictEqual(binds(win), [['CLOSE_WIN', 'script-message vault-stage close'], ['MBTN_LEFT_DBL', 'cycle window-maximized']]);
   const lin = await hostCommands('linux');
-  assert.deepStrictEqual(observed(lin), [...OBSERVED, ...OBSERVED_LINUX, ...OBSERVED_OPTIONAL]);
+  assert.deepStrictEqual(observed(lin), [...OBSERVED, ...OBSERVED_LINUX, ...OBSERVED_OPTIONAL, ...OBSERVED_CLOCK]);
   assert.deepStrictEqual(OBSERVED_LINUX, ['video-out-params', 'fullscreen']);
   assert.deepStrictEqual(binds(lin), [['CLOSE_WIN', 'script-message vault-stage close'], ['MBTN_LEFT_DBL', 'cycle window-maximized'], ...WHEEL_BINDINGS]);
   const mac = await hostCommands('darwin');
-  assert.deepStrictEqual(observed(mac), [...OBSERVED, ...OBSERVED_OPTIONAL]);
+  assert.deepStrictEqual(observed(mac), [...OBSERVED, ...OBSERVED_OPTIONAL, ...OBSERVED_CLOCK]);
   assert.deepStrictEqual(binds(mac), binds(win));
+  // Nothing else changed: with the five clock observes left out, the whole
+  // command stream (every command, in order) is exactly what it was before them.
+  const withoutClock = (cmds) => cmds.filter((c) => !(c[0] === 'observe_property' && OBSERVED_CLOCK.includes(c[2])));
+  const before = (extra) => [['get_property', 'pid'], ...extra.map((p, i) => ['observe_property', i + 1, p])];
+  assert.deepStrictEqual(withoutClock(win), [...before([...OBSERVED, ...OBSERVED_OPTIONAL]), ['keybind', 'CLOSE_WIN', 'script-message vault-stage close'], ['keybind', 'MBTN_LEFT_DBL', 'cycle window-maximized'], ['get_property', 'window-id']]);
+  // ...and the clock's own observe ids come after every earlier one.
+  const ids = win.filter((c) => c[0] === 'observe_property').map((c) => c[1]);
+  assert.deepStrictEqual(ids, ids.map((_, i) => i + 1));
+});
+
+test('host: an mpv that refuses the clock’s properties still opens and says which ones (the clock runs from time-pos)', async () => {
+  const cmds = await hostCommands('win32', { refuse: [...OBSERVED_CLOCK] });
+  assert.ok(OBSERVED_CLOCK.every(p => cmds.some(c => c[0] === 'observe_property' && c[2] === p)), 'asked for each');
+  assert.ok(cmds.some(c => c[0] === 'keybind' && c[1] === 'CLOSE_WIN'), 'and carried on with the bindings');
+  const one = await hostRefused('win32', ['audio-pts']);
+  assert.deepStrictEqual(one, ['audio-pts']);
+  assert.deepStrictEqual(await hostRefused('win32', []), []);
 });
 
 test('host: an mpv without mouse-pos (before 0.37) still opens; only the mouse reveal is missing', async () => {

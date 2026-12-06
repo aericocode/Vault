@@ -68,6 +68,7 @@ const StageControl = (() => {
   // What is on Stage
   let cur = null;                     // { key, row, item }
   let tracks = null;                  // the file on Stage's tracks: { key, subs, audio, showing } (mpv Stage)
+  let toy = null;                     // the toy on Stage's last report: { state, name, beats?, why? } (mpv Stage), or null
   let t = 0, d = 0, paused = false, hold = false, state = null, finished = false, locked = false;
   let seekWaiting = null;   // { key, t }: a proxy seek made before the file's length was known
   let volume = 1, muted = false;
@@ -224,6 +225,7 @@ const StageControl = (() => {
       mpv = s.mpv || null;
       if (s.settings) settings = { ...settings, ...s.settings };
       locked = s.locked === true;   // the state route only answers unlocked
+      if ('toy' in s) takeToy(s.toy);
       return s;
     } catch { return null; }
   }
@@ -245,8 +247,14 @@ const StageControl = (() => {
     on('finished', onFinished);
     on('closed', (last) => stageGone({ how: 'closed', last }));
     on('gone', (last) => stageGone({ how: 'gone', last }));
-    on('settings', (s) => { settings = { ...settings, ...s }; applyMute(); paint(); subsMenuRedraw(); });
-    on('locked', () => { locked = true; makeDrop(); subsMenuClose(); });
+    on('settings', (s) => {
+      settings = { ...settings, ...s }; applyMute(); paint(); subsMenuRedraw(); toyMenuRedraw();
+      // The player's toy panel follows a toy change saved in another tab.
+      if (typeof ToyLink !== 'undefined' && ToyLink && typeof ToyLink.heard === 'function') { try { ToyLink.heard(s); } catch {} }
+    });
+    on('locked', () => { locked = true; makeDrop(); subsMenuClose(); toyMenuClose(); });
+    // The toy on Stage (lib/toys/stage-driver.js): how it is, on each change.
+    on('toy', (r) => { takeToy(r); paint(); toyMenuRedraw(); });
     on('cmd', onOtherControl);
     // The file on Stage's subtitle and sound tracks (mpv Stage, lib/stage/engine.js reportTracks).
     on('tracks', (r) => { tracks = r && r.key ? r : null; makeDone(makeFor()); paint(); subsMenuRedraw(); });
@@ -898,6 +906,7 @@ const StageControl = (() => {
     muted = s.muted === true;
     hold = s.hold === true;
     if ('tracks' in s) tracks = s.tracks && s.tracks.key ? s.tracks : null;
+    if ('toy' in s) takeToy(s.toy);
     if (!s.open) {
       if (open && remoteShown) stageGone({ how: 'gone', last: { current: cur && cur.row ? { key: cur.key, id: cur.row.id } : null, t, paused: true } });
       return;
@@ -1160,6 +1169,8 @@ const StageControl = (() => {
     leaveRemote();
     disconnect();
     cur = null;
+    toy = null;             // no Stage, no toy on it: the player's own toy may drive again
+    toyOwnerChanged();
     applyMute();
     if (typeof closeMiniPlayer === 'function') closeMiniPlayer();
     showToast('Stage closed.');
@@ -1194,6 +1205,8 @@ const StageControl = (() => {
     leaveRemote();
     disconnect();
     cur = null;
+    toy = null;             // no Stage, no toy on it: the player's own toy may drive again
+    toyOwnerChanged();
     applyMute();
     const words = kind === 'gone' ? 'Stage was closed' : 'Stage closed';
     // A file only mpv plays (HEVC, WMV ...) is not opened in this browser, which cannot play it:
@@ -1234,6 +1247,7 @@ const StageControl = (() => {
     if (e.key === 'Escape') {
       if (menuOpen()) { closeMenu(); return true; }
       if (subsMenuOpen()) { subsMenuClose(); $('stageBarSubs')?.focus({ preventScroll: true }); return true; }
+      if (toyMenuOpen()) { toyMenuClose(); $('stageBarToy')?.focus({ preventScroll: true }); return true; }
       if (tipsOpen()) { hideTips(); return true; }
       return true;                    // Esc never closes Stage by accident
     }
@@ -1332,6 +1346,8 @@ const StageControl = (() => {
       subsOn: !!(cur && tracks && tracks.key === cur.key && tracks.showing),
       // On in Settings (the button is dim while off), and a sound choice the menu still offers then.
       subsSetting: subsSettingOn(), subsSound: soundTracks() > 1,
+      // Toy on Stage: the server's last report, and "Follow the beats on Stage".
+      toy, toyOn: settings.toyOn !== false,
       volume, muted, volumeMax: 1,
       thumbRow: row,
     };
@@ -1348,6 +1364,7 @@ const StageControl = (() => {
 
   /** Draw the bar from what is on Stage now. */
   function paint() {
+    toyOwnerChanged();
     const b = bar();
     if (!b || !(remoteShown || basic)) return;
     const s = barState();
@@ -1492,6 +1509,7 @@ const StageControl = (() => {
     $('stageBarMenu')?.setAttribute('aria-expanded', 'false');
     document.removeEventListener('pointerdown', menuOutside, true);
     subsMenuClose();
+    toyMenuClose();
   }
 
   /* ── Subtitles on Stage: the bar's CC menu (mpv Stage only) ────────────
@@ -1731,6 +1749,186 @@ const StageControl = (() => {
     document.removeEventListener('pointerdown', subsMenuOutside, true);
   }
 
+  /* ── Toy on Stage: the bar's toy menu (mpv Stage only) ────────────────
+     While mpv Stage plays, the server keeps the toy in step with the beats
+     (lib/toys/stage-driver.js) and reports how it is (the 'toy' event, and
+     toy in the sync and the state). The bar's toy button shows it; its menu
+     saves "Follow the beats on Stage" (toyOn), Strength (toyMin and toyMax,
+     on release) and Feel (toyFeel) as Stage settings, and sends Pause the
+     toy, Start the toy again and Try again as Stage commands; those values
+     reach the player's toy panel through player-lib/toy-link.js (one set of
+     values). No toy connected: the button is dim and a click opens the toy
+     setup at the top right (player-lib/lovense/lovense-ui.js LovenseUI), or
+     says where it is when this page has none. The markup
+     is StageToy.menuHtml (player-lib/stage-toy.js), which escapes the toy's
+     name. While Stage drives the toy, the player's own toy loop stays quiet
+     (toyOwnsDevice, the 'vault:stage-toy' event, lovense-sync.js). */
+
+  const toyRules = () => (typeof StageToy !== 'undefined' ? StageToy : null);
+
+  /** The server's toy report, checked field by field, or null. */
+  function takeToy(r) {
+    const T = toyRules();
+    toy = T ? T.reportOf(r) : null;
+    toyOwnerChanged();
+  }
+
+  /** Stage drives the toy now: mpv Stage open and the toy neither not set up nor off. */
+  function toyOwnsDevice() {
+    const T = toyRules();
+    return !!(open && !basic && T && T.ownsToy(toy));
+  }
+  // Said to the page (lovense-sync.js) only when it changes.
+  let toyOwned = false;
+  function toyOwnerChanged() {
+    const now = toyOwnsDevice();
+    if (now === toyOwned) return;
+    toyOwned = now;
+    try { window.dispatchEvent(new CustomEvent('vault:stage-toy', { detail: { owns: now } })); } catch {}
+  }
+
+  function toyMenuOpen() { return !!$('stageToyMenu') && !$('stageToyMenu').hidden; }
+
+  let toyMenuDrawn = '';              // the markup last put in the menu (a report that changes nothing draws nothing)
+  let toyHeld = false;                // an end of Strength is being dragged: the menu is not drawn again under it
+  let toyRedrawLater = false;
+  const TOY_RANGE_SAVE_MS = 400;      // Strength by keys: saved once, this long after the last key
+  let toyRangeTimer = null;
+  let toyRangeSave = null;            // the Strength save waiting for that pause (run at once if the menu closes)
+  const toyMenuHtml = () => toyRules().menuHtml({ report: toy, settings, namesHidden: namesHidden() });
+
+  /** Draw the open menu again (a report, a setting, privacy), keeping the keyboard where it was. */
+  function toyMenuRedraw() {
+    const el = $('stageToyMenu');
+    if (!el || el.hidden || !toyRules()) return;
+    // Stage closed, Basic, or the toy no longer set up: nothing to show here.
+    if (!open || basic || !toy || toy.state === 'nosetup') { toyMenuClose(); return; }
+    if (toyHeld) { toyRedrawLater = true; return; }
+    toyRedrawLater = false;
+    const html = toyMenuHtml();
+    if (html === toyMenuDrawn) { placeNear(el, 'toy'); return; }
+    const focused = document.activeElement && el.contains(document.activeElement) ? document.activeElement : null;
+    const d = (focused && focused.dataset) || {};
+    const sel = d.toyAct === 'pause' || d.toyAct === 'resume' ? '[data-toy-act="pause"], [data-toy-act="resume"]'
+      : d.toyAct ? `[data-toy-act="${d.toyAct}"]` : d.toyFeel ? `[data-toy-feel="${d.toyFeel}"]`
+        : d.toyRange ? `[data-toy-range="${d.toyRange}"]` : '';
+    toyMenuDrawn = html;
+    el.innerHTML = html;
+    const again = sel ? el.querySelector(sel) : null;
+    if (focused) (again && !again.disabled ? again : el.querySelector('button:not([disabled])'))?.focus({ preventScroll: true });
+    placeNear(el, 'toy');
+  }
+
+  function toyMenu(e) {
+    if (e) e.preventDefault();
+    const T = toyRules();
+    if (!open || basic || locked || !T || !toy) return;
+    if (toyMenuOpen()) { toyMenuClose(); return; }
+    if (toy.state === 'nosetup') {
+      // Connecting is done at the top right: open it there, or say where it is.
+      const ui = typeof LovenseUI !== 'undefined' && LovenseUI && typeof LovenseUI.openPanel === 'function' ? LovenseUI : null;
+      if (!(ui && (typeof ui.available !== 'function' || ui.available()) && ui.openPanel() !== false)) showToast(T.WORDS.noSetup);
+      return;
+    }
+    closeMenu();
+    let el = $('stageToyMenu');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'stageToyMenu';
+      el.className = 'stage-menu stage-toy-menu';
+      el.setAttribute('role', 'menu');
+      el.setAttribute('aria-label', T.WORDS.title);
+      document.body.appendChild(el);
+      el.addEventListener('click', (ev) => {
+        const b = ev.target.closest('button');
+        if (!b || b.disabled || b.getAttribute('aria-disabled') === 'true') return;
+        const act = b.dataset.toyAct;
+        if (act === 'follow') { setToy({ toyOn: settings.toyOn !== true }); return; }
+        if (act === 'pause' || act === 'resume') { cmd({ type: 'toy', pause: act === 'pause' }); return; }
+        if (act === 'retry') { cmd({ type: 'toy', retry: true }); return; }
+        const feel = b.dataset.toyFeel;
+        if ((feel === 'energy' || feel === 'pulse') && feel !== toyRules().settingsOf(settings).feel) setToy({ toyFeel: feel });
+      });
+      // Strength: each end moves on its own and never passes the other; saved on release.
+      el.addEventListener('input', (ev) => {
+        const t = ev.target;
+        if (!t || !t.dataset || !t.dataset.toyRange) return;
+        toyHeld = true;
+        toyRules().rangeSync(t.closest('[data-toy-range-box]'), t.dataset.toyRange);
+      });
+      // A change comes on each release and on each arrow key (and each repeat of
+      // one held down): saved once things rest (TOY_RANGE_SAVE_MS), the menu
+      // not drawn again under the keyboard meanwhile.
+      el.addEventListener('change', (ev) => {
+        const t = ev.target;
+        if (!t || !t.dataset || !t.dataset.toyRange) return;
+        toyHeld = true;
+        const box = t.closest('[data-toy-range-box]');
+        const which = t.dataset.toyRange;
+        toyRules().rangeSync(box, which);
+        clearTimeout(toyRangeTimer);
+        toyRangeSave = () => {
+          toyRangeSave = null;
+          toyHeld = false;
+          const v = toyRules().rangeSync(box, which);
+          const st = toyRules().settingsOf(settings);
+          if (v.min !== st.min || v.max !== st.max) setToy({ toyMin: v.min, toyMax: v.max });
+          else if (toyRedrawLater) toyMenuRedraw();
+        };
+        toyRangeTimer = setTimeout(() => { if (toyRangeSave) toyRangeSave(); }, TOY_RANGE_SAVE_MS);
+      });
+    }
+    el.hidden = false;
+    toyHeld = false;
+    toyMenuDrawn = toyMenuHtml();
+    el.innerHTML = toyMenuDrawn;
+    placeNear(el, 'toy');
+    $('stageBarToy')?.setAttribute('aria-expanded', 'true');
+    setTimeout(() => document.addEventListener('pointerdown', toyMenuOutside, true), 0);
+    el.querySelector('button:not([disabled])')?.focus({ preventScroll: true });
+  }
+
+  /** Save toy settings from the menu: at once on the page, taken back if the server says no. */
+  async function setToy(patch) {
+    const was = {};
+    for (const k of Object.keys(patch)) was[k] = settings[k];
+    settings = { ...settings, ...patch };
+    paint();
+    toyMenuRedraw();
+    try {
+      const s = await api('/api/stage/settings', patch);
+      settings = { ...settings, ...s };
+      // Settings › Stage, if drawn on this page, shows it too.
+      const heard = {};
+      for (const k of Object.keys(patch)) heard[k] = settings[k];
+      if (typeof stageSettingsHeard === 'function') stageSettingsHeard(heard);
+    } catch (err) {
+      settings = { ...settings, ...was };
+      if (typeof showErrorToast === 'function') showErrorToast(err, 'saving the Stage settings');
+    }
+    paint();
+    toyMenuRedraw();
+  }
+
+  function toyMenuOutside(e) {
+    const el = $('stageToyMenu');
+    if (el && el.contains(e.target)) return;
+    // A press on the bar's toy button: its click closes the menu.
+    if ($('stageBarToy')?.contains(e.target)) return;
+    toyMenuClose();
+  }
+
+  function toyMenuClose() {
+    clearTimeout(toyRangeTimer);
+    if (toyRangeSave) toyRangeSave();     // a Strength change still waiting: saved, not lost
+    const el = $('stageToyMenu');
+    if (el) el.hidden = true;
+    toyHeld = false;
+    toyRedrawLater = false;
+    $('stageBarToy')?.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('pointerdown', toyMenuOutside, true);
+  }
+
   /**
    * Above the Stage bar, lined up with the right end of its button (the menu)
    * or of the bar (the tips). Without the bar: above the mini player (below
@@ -1820,6 +2018,7 @@ const StageControl = (() => {
   window.addEventListener('resize', () => {
     if (menuOpen()) placeNear($('stageMenu'), 'menu');
     if (subsMenuOpen()) placeNear($('stageSubsMenu'), 'subs');
+    if (toyMenuOpen()) placeNear($('stageToyMenu'), 'toy');
     if (tipsOpen()) placeNear($('stageTips'), 'tips');
   });
 
@@ -2208,6 +2407,7 @@ const StageControl = (() => {
       if (cur) sendUpcoming();
     }
     paint();
+    toyMenuRedraw();          // the toy is called Toy at once, before the server says so
   }
   if (typeof MutationObserver === 'function') {
     // From the state at load: a class change that is not about privacy (Basic
@@ -2267,7 +2467,7 @@ const StageControl = (() => {
 
   return {
     proxy, intercept, on: () => open && remoteShown, isOpen: () => open, basicOn: () => basic, lockStop, passOver, notePassed, miniClosing, basicMediaFailed,
-    openStage, openFromPlayer, playCollectionOnStage, stageButton, closeStage, closeStageAndStop, menu, subsMenu, front, setSize,
+    openStage, openFromPlayer, playCollectionOnStage, stageButton, closeStage, closeStageAndStop, menu, subsMenu, toyMenu, toyOwnsDevice, front, setSize,
     toggleHold, setVolume, toggleMute, paintVolume: paint, key, hideRemote,
     upNextChanged, repeatChanged, showTips,
     queueList, fileOpened, backToStage, countText, playsInText, knownBad,

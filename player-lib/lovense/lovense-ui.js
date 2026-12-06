@@ -8,9 +8,18 @@
         opening the settings popover: IP/connect, device pick + battery,
         intensity min/max, latency lead (Test auto-calibrates), mode, Test,
         Disconnect.
+
+   Stage uses the same toy: player-lib/toy-link.js (ToyLink) saves what is
+   connected and changed here to the server, and writes the server's values
+   back (refresh). Only the gestures below call it; Disconnect is the only
+   thing that takes the toy away from Stage.
    ========================================================================= */
 (function () {
   const DEFAULT_IP_HINT = '10.0.0.127';
+  /** The link to Stage (player-lib/toy-link.js), when it is loaded. */
+  const link = () => (typeof ToyLink !== 'undefined' && ToyLink ? ToyLink : null);
+  const tellLink = (fn, ...a) => { const L = link(); if (L && typeof L[fn] === 'function') { try { L[fn](...a); } catch {} } };
+  const STAGE_LINE = 'Stage uses this toy too. Turn it on from the toy button on the Stage bar.';
 
   /* ── Header chip ───────────────────────────────────────────────────────── */
 
@@ -78,6 +87,7 @@
         <span class="lovense-status-wrap"><span class="lovense-dot" id="lovDot"></span><span id="lovStatus" class="lovense-status" role="status"></span></span>
         <button class="lovense-x" id="lovClose" title="Close" aria-label="Close">${ic('✕', 'close')}</button>
       </div>
+      <div class="lovense-row lovense-stage-line" id="lovStageLine" hidden>${STAGE_LINE}</div>
       <div class="lovense-row">
         <label class="lovense-lbl" for="lovIp">IP</label>
         <input type="text" class="lovense-input m-field" id="lovIp" value="${escapeHtml(savedIp)}" placeholder="${DEFAULT_IP_HINT}" autocomplete="off" spellcheck="false">
@@ -149,7 +159,7 @@
     q('#lovIp').addEventListener('keydown', (e) => { if (e.key === 'Enter') doConnect(q('#lovIp').value); });
     q('#lovScan').addEventListener('click', async () => {
       setStatus('Looking for your device…');
-      try { await LovenseApi.scan().promise; setStatus(null); }
+      try { await LovenseApi.scan().promise; setStatus(null); tellLink('connected'); }
       catch (e) { setStatus(friendlyError(e, 'looking for the device'), 'error'); }
     });
 
@@ -158,20 +168,23 @@
       q('#lovMinV').textContent = v;
       if (v >= LovenseSync.cfg.max) { q('#lovMax').value = v + 1; q('#lovMaxV').textContent = v + 1; LovenseSync.saveCfg({ max: v + 1 }); }
       LovenseSync.saveCfg({ min: v });
+      tellLink('cfgChanged', { min: v }, { slider: true });
     });
     q('#lovMax').addEventListener('input', (e) => {
       const v = parseInt(e.target.value, 10);
       q('#lovMaxV').textContent = v;
       if (v <= LovenseSync.cfg.min) { q('#lovMin').value = v - 1; q('#lovMinV').textContent = v - 1; LovenseSync.saveCfg({ min: v - 1 }); }
       LovenseSync.saveCfg({ max: v });
+      tellLink('cfgChanged', { max: v }, { slider: true });
     });
     q('#lovLead').addEventListener('input', (e) => {
       const v = parseInt(e.target.value, 10);
       q('#lovLeadV').textContent = v + ' ms';
       LovenseSync.saveCfg({ leadMs: v });
+      tellLink('cfgChanged', { leadMs: v }, { slider: true });
     });
     panel.querySelectorAll('input[name="lovMode"]').forEach(r =>
-      r.addEventListener('change', () => LovenseSync.saveCfg({ mode: r.value })));
+      r.addEventListener('change', () => { LovenseSync.saveCfg({ mode: r.value }); tellLink('cfgChanged', { mode: r.value }); }));
 
     q('#lovTest').addEventListener('click', async () => {
       const btn = q('#lovTest');
@@ -181,6 +194,7 @@
         const { rttMs } = await LovenseApi.testRamp();
         const lead = Math.max(40, Math.min(400, rttMs));
         LovenseSync.saveCfg({ leadMs: lead });
+        tellLink('cfgChanged', { leadMs: lead });
         const slider = q('#lovLead');
         if (slider) { slider.value = lead; q('#lovLeadV').textContent = lead + ' ms'; }
         setStatus(`Test done. The device answered in ${rttMs} ms, so the lead is now ${lead} ms.`, 'ok');
@@ -195,10 +209,14 @@
     q('#lovDisconnect').addEventListener('click', () => {
       LovenseSync.setEnabled(false);
       LovenseApi.disconnect();
+      // The one thing that takes the toy away from Stage too.
+      tellLink('disconnected');
       renderPanelState();
     });
 
     renderPanelState();
+    // The values Stage and Settings › Toys last saved (they are the same ones).
+    if (link() && typeof link().start === 'function') Promise.resolve(link().start()).catch(() => {});
   }
 
   async function doConnect(ip) {
@@ -206,6 +224,7 @@
     try {
       const { devices, transport } = await LovenseApi.connect(ip);
       setStatus(`Connected (${transport}), ${devices.length} device${devices.length === 1 ? '' : 's'}`, 'ok');
+      tellLink('connected');
     } catch (e) {
       setStatus(friendlyError(e, 'connecting to the device'), 'error');
     }
@@ -235,6 +254,8 @@
     // Test and Disconnect only do something with a device connected
     const actions = panel.querySelector('#lovActions');
     if (actions) actions.hidden = !LovenseApi.isConnected;
+    const stageLine = panel.querySelector('#lovStageLine');
+    if (stageLine) stageLine.hidden = !LovenseApi.isConnected;
     const wrap = panel.querySelector('#lovDevices');
     if (!LovenseApi.devices.length) { wrap.innerHTML = ''; return; }
     wrap.innerHTML = '<span class="lovense-lbl">Device</span>' + LovenseApi.devices.map(d => `
@@ -243,7 +264,7 @@
         ${escapeHtml(d.nickname)} <span class="lovense-devmeta">${escapeHtml(d.verb)}${d.battery ? ` · ${d.battery}%` : ''}</span>
       </label>`).join('');
     wrap.querySelectorAll('input[name="lovDev"]').forEach(r =>
-      r.addEventListener('change', () => LovenseApi.setActiveDevice(r.value)));
+      r.addEventListener('change', () => { LovenseApi.setActiveDevice(r.value); tellLink('deviceChanged', r.value); }));
     renderActuators();
   }
 
@@ -263,8 +284,37 @@
         ${escapeHtml(a.label)}
       </label>`).join('');
     wrap.querySelectorAll('input[data-verb]').forEach(cb =>
-      cb.addEventListener('change', () => LovenseApi.setActuatorOn(d, cb.dataset.verb, cb.checked)));
+      cb.addEventListener('change', () => { LovenseApi.setActuatorOn(d, cb.dataset.verb, cb.checked); tellLink('motorsChanged', d); }));
   }
+
+  /** The values changed elsewhere (Stage, Settings › Toys): an open panel shows them. Saves nothing. */
+  function refreshPanelValues() {
+    const panel = document.getElementById('lovensePanel');
+    if (!panel) return;
+    const cfg = LovenseSync.cfg;
+    const set = (id, v, label) => {
+      const el = panel.querySelector(id);
+      if (el && document.activeElement !== el) el.value = String(v);
+      const out = panel.querySelector(id + 'V');
+      if (out && document.activeElement !== el) out.textContent = label;
+    };
+    set('#lovMin', cfg.min, String(cfg.min));
+    set('#lovMax', cfg.max, String(cfg.max));
+    set('#lovLead', cfg.leadMs, cfg.leadMs + ' ms');
+    panel.querySelectorAll('input[name="lovMode"]').forEach(r => { r.checked = r.value === cfg.mode; });
+    renderPanelState();
+  }
+
+  /**
+   * For Settings › Toys and the Stage bar: open the toy setup (this panel)
+   * from elsewhere. available(): the header chip is on this page.
+   */
+  window.LovenseUI = {
+    available: () => !!document.getElementById('lovenseChip'),
+    openPanel: () => { if (!document.getElementById('lovenseChip')) return false; openPanel(); return true; },
+    closePanel: () => closePanel(),
+    refresh: () => { renderChip(); refreshPanelValues(); syncVibeButton(); },
+  };
 
   /* ── Control-bar Vibe toggle (next to the repeat button) ───────────────── */
 
@@ -374,6 +424,7 @@
       showToast('💟 Connecting…');
       try {
         await LovenseApi.connect(ip);
+        tellLink('connected');
       } catch (e) {
         openPanel();
         showErrorToast(e, 'connecting to the device');
@@ -413,7 +464,11 @@
     buildChip();
     injectMiniVibeButton();
     LovenseSync.installSafetyNets();
-    LovenseApi.onChange = () => { renderChip(); renderPanelState(); syncVibeButton(); };
+    LovenseApi.onChange = () => {
+      renderChip(); renderPanelState(); syncVibeButton();
+      // Settings › Toys shows the connection and the battery too.
+      try { window.dispatchEvent(new CustomEvent('vault:lovense-change')); } catch {}
+    };
     LovenseSync.onStatus = () => syncVibeButton();
     // Another tab clicked Connect and owns the device now — stop driving it
     // (quietly: no Stop) and say so. Clicking Vibe/Connect here takes it back.

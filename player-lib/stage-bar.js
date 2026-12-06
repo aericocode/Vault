@@ -252,6 +252,9 @@ const StageBarRules = (() => {
    *                  with a dashed edge while it is not)
    *   s.subsSound    the file on Stage has more than one sound track (the
    *                  button still opens a menu while subtitles are off)
+   *   s.toy          the toy on Stage's last report ({ state, name, ... }),
+   *                  or null (Stage closed, Basic Stage, not reported yet)
+   *   s.toyOn        "Follow the beats on Stage" in the Stage settings
    */
   /** The subtitles button: shown on mpv Stage, dim while off in Settings, a menu behind it unless off with one sound track. */
   function subsView(s) {
@@ -262,6 +265,41 @@ const StageBarRules = (() => {
       on: show && !off && !!s.subsOn && !s.locked,
       menu: show && (!off || !!s.subsSound),
       label: off ? 'Subtitles on Stage are off in Settings' : 'Subtitles on Stage',
+    };
+  }
+
+  /* The toy button (Toy on Stage, stage-control.js toyMenu): its name in each
+     state of the server's toy report (lib/toys/stage-driver.js). */
+  const TOY_STATES = ['nosetup', 'off', 'connecting', 'unreachable', 'ready', 'finding', 'nobeats', 'paused', 'following'];
+  const TOY_LABELS = {
+    nosetup: 'No toy connected',
+    off: 'Toy on Stage, off',
+    connecting: 'Toy on Stage, looking for it',
+    unreachable: 'Toy on Stage, not reachable',
+    ready: 'Toy on Stage, connected',
+    finding: 'Toy on Stage, finding the beats',
+    nobeats: 'Toy on Stage, no beats to follow',
+    paused: 'Toy on Stage, paused',
+    following: 'Toy on Stage, following the beats',
+  };
+  /**
+   * The toy button: shown on mpv Stage once the server has said how the toy
+   * is (s.toy, its report; none while Stage is closed or on Basic Stage).
+   * Not connected: dim with a dashed edge, a click opens the toy setup at
+   * the top right (no menu). Lit while the toy is on for Stage (s.toyOn, the setting, and
+   * a state other than off), with a warning mark while the app cannot be reached.
+   */
+  function toyView(s) {
+    const r = s.toy && typeof s.toy === 'object' && TOY_STATES.includes(s.toy.state) ? s.toy : null;
+    const show = !s.basic && !!r;
+    const state = show ? r.state : null;
+    const off = show && state === 'nosetup';
+    return {
+      show, off, state,
+      on: show && !off && state !== 'off' && s.toyOn !== false && !s.locked,
+      warn: show && state === 'unreachable',
+      menu: show && !off,
+      label: TOY_LABELS[state] || 'Toy on Stage',
     };
   }
 
@@ -321,6 +359,8 @@ const StageBarRules = (() => {
       // Subtitles on Stage: mpv Stage only; lit while a track shows on the picture,
       // dim while off in Settings (a click then says where to turn them on).
       subs: subsView(s),
+      // Toy on Stage: mpv Stage only, once the server reports the toy.
+      toy: toyView(s),
       volume: {
         silent, value: silent ? 0 : vol, max,
         title: silent ? `Unmute${where}` : (s.basic ? 'Mute' : 'Mute Stage'),
@@ -342,7 +382,7 @@ const StageBarRules = (() => {
     };
   }
 
-  return { SEEK_MIN, SEEK_MAX, NOMINAL, DROP_ORDER, TIME_PIECES, BACK_LABEL_WIDTH, seekWant, layout, previewAt, thumbSrc, reserve, view, clock };
+  return { SEEK_MIN, SEEK_MAX, NOMINAL, DROP_ORDER, TIME_PIECES, BACK_LABEL_WIDTH, TOY_LABELS, seekWant, layout, previewAt, thumbSrc, reserve, view, clock };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = StageBarRules;
@@ -503,6 +543,8 @@ const StageBar = (typeof document === 'undefined') ? null : (() => {
       case 'menu': if (SC) SC.menu(e); break;
       // Subtitles on Stage: which files, this file's tracks and its sound (stage-control.js subsMenu).
       case 'subs': if (SC && SC.subsMenu) SC.subsMenu(e); break;
+      // Toy on Stage: follow, strength, feel, pause (stage-control.js toyMenu).
+      case 'toy': if (SC && SC.toyMenu) SC.toyMenu(e); break;
       // The X closes Stage and stops (the Stage menu's Close Stage plays on here).
       case 'close': if (SC) SC.closeStageAndStop(); break;
       // + Tag: the file on Stage's stream tags (player-lib/stream-tags.js).
@@ -520,7 +562,7 @@ const StageBar = (typeof document === 'undefined') ? null : (() => {
       act(b.dataset.sbAct, e);
       // A mouse press leaves no focus on the button, so Space, N and P
       // (app.js) go to Stage, not to the last button pressed.
-      if (e.detail > 0 && b.dataset.sbAct !== 'menu' && b.dataset.sbAct !== 'subs' && b.dataset.sbAct !== 'upnext' && b.dataset.sbAct !== 'tag' && b.dataset.sbAct !== 'log') b.blur();
+      if (e.detail > 0 && b.dataset.sbAct !== 'menu' && b.dataset.sbAct !== 'subs' && b.dataset.sbAct !== 'toy' && b.dataset.sbAct !== 'upnext' && b.dataset.sbAct !== 'tag' && b.dataset.sbAct !== 'log') b.blur();
     });
     $('stageBarMenu')?.addEventListener('contextmenu', (e) => act('menu', e));
     const slider = $('stageBarVol');
@@ -745,6 +787,17 @@ const StageBar = (typeof document === 'undefined') ? null : (() => {
       // Shown or hidden changes the right side's width: lay out again.
       if (subs.hidden !== !v.subs.show) { subs.hidden = !v.subs.show; if (on) relayout(); }
     }
+    const toy = $('stageBarToy');
+    if (toy && v.toy) {
+      setGlyph(toy, '〰', 'toy');
+      toy.classList.toggle('on', v.toy.on);
+      toy.classList.toggle('off', v.toy.off);
+      toy.classList.toggle('warn', v.toy.warn);
+      if (toy.getAttribute('aria-label') !== v.toy.label) { toy.setAttribute('aria-label', v.toy.label); toy.title = v.toy.label; }
+      // Not set up: a toast, no menu to announce.
+      if (v.toy.menu) toy.setAttribute('aria-haspopup', 'menu'); else toy.removeAttribute('aria-haspopup');
+      if (toy.hidden !== !v.toy.show) { toy.hidden = !v.toy.show; if (on) relayout(); }
+    }
     const hold = $('stageBarHold');
     if (hold) {
       hold.title = v.hold.title;
@@ -790,7 +843,7 @@ const StageBar = (typeof document === 'undefined') ? null : (() => {
     const bar = $('stageBar');
     if (!on || !bar) return null;
     const b = bar.getBoundingClientRect();
-    const btn = kind === 'upnext' ? $('stageBarUpNext') : kind === 'menu' ? $('stageBarMenu') : kind === 'log' ? $('stageBarLog') : kind === 'subs' ? $('stageBarSubs') : null;
+    const btn = kind === 'upnext' ? $('stageBarUpNext') : kind === 'menu' ? $('stageBarMenu') : kind === 'log' ? $('stageBarLog') : kind === 'subs' ? $('stageBarSubs') : kind === 'toy' ? $('stageBarToy') : null;
     const r = btn ? btn.getBoundingClientRect() : { left: b.right - 380, right: b.right - 12 };
     return { left: r.left, right: r.right, top: b.top, bottom: b.bottom, width: r.right - r.left, height: b.height };
   }

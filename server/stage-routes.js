@@ -14,6 +14,11 @@
  *   GET  /api/stage/mpv             where mpv is (Settings › Stage)
  *   POST /api/stage/mpv/choose      pick mpv.exe in the native file picker
  *   POST /api/stage/mpv/forget      go back to finding mpv by itself
+ *   POST /api/stage/toy/test        a short test buzz on the toy in use (Settings › Toys)
+ *
+ * The toy's address is never typed here: the page saves the one the toy
+ * button at the top right connected to (player-lib/toy-link.js) through
+ * POST /api/stage/settings, which checks it (lib/stage/settings.js).
  *
  * Everything is under /api, so it goes through the lock gate (423 while
  * locked) and the CSRF / Host / Fetch Metadata guards in server/index.js.
@@ -42,6 +47,28 @@ const fsBrowse = require('../lib/fs-browse');
 const StageRules = require('../player-lib/stage-rules.js');
 const { createSetLog } = require('../lib/stage/setlog');
 const playback = require('../lib/playback-activity');
+const { createClock, monotonicNow } = require('../lib/stage/clock');
+const { createStageToy, settingsOf: toySettingsOf } = require('../lib/toys/stage-driver');
+const { createLovenseRemote } = require('../lib/toys/lovense-remote');
+
+/**
+ * The toy's limits, so Vault cannot be made into a scanner of the home
+ * network: a longer pause before asking a different address; at most a few
+ * different addresses in a while; one test buzz at a time with a pause
+ * after each; and "not reachable" always takes the full wait, so a quick
+ * refusal and a silent address look the same. The address part
+ * (newAddressGapMs, maxAddresses) holds for every GetToys Vault sends: the
+ * toy on Stage's (saving a new address makes it ask there) and the test buzz.
+ */
+const TOY_LIMITS = Object.freeze({
+  newAddressGapMs: 3000,      // before a GetToys at a different address than the last
+  windowMs: 10 * 60 * 1000,   // different addresses are counted over this long
+  maxAddresses: 10,           // at most this many different addresses in windowMs
+  unreachableMs: 2500,        // "not reachable" answers after this long, whatever happened
+  testGapMs: 2000,            // after a test buzz
+  testLevel: 8,               // the test buzz's strength (kept within the toy's weakest and strongest)
+  testMs: 600,                // how long it lasts before the Stop
+});
 
 /**
  * What Stage tells the set log, also told to lib/playback-activity.js (AI scan
@@ -82,9 +109,13 @@ function tellBasic(state) {
  * @param {Function} [opts.find]         mpvFind.findMpv (tests)
  * @param {(settings: object) => void} [opts.onSettingsSaved]  after Settings › Stage saves (Flow's "Measure for Flow")
  * @param {object} [opts.setlog]  the set log (lib/stage/setlog.js); made from lib.db when not given
+ * @param {object} [opts.toyRemote]  lib/toys/lovense-remote.js createLovenseRemote() (tests: timers)
+ * @param {object} [opts.toyLimits]  TOY_LIMITS overrides (tests)
+ * @param {object} [opts.toyTimers]  { setTimeout, clearTimeout } for the toy driver (tests)
  */
-function buildRouter({ lib = {}, pickMpv = null, onSettingsSaved = null, env = process.env, hostFactory = createMpvHost, find: findReal = mpvFind.findMpv, platform = process.platform, setlog: givenLog = null, borderOnly = x11Hints.setBorderOnly, fitTiming = {}, checkWindowMs = 3000 } = {}) {
+function buildRouter({ lib = {}, pickMpv = null, onSettingsSaved = null, env = process.env, hostFactory = createMpvHost, find: findReal = mpvFind.findMpv, platform = process.platform, setlog: givenLog = null, borderOnly = x11Hints.setBorderOnly, fitTiming = {}, checkWindowMs = 3000, toyRemote = createLovenseRemote(), toyLimits = {}, toyTimers = undefined } = {}) {
   const router = express.Router();
+  const LIM = { ...TOY_LIMITS, ...toyLimits };
   // What Stage played (Log on the Stage bar, Settings › Stage). Kept in Vault's database.
   const setlog = givenLog || (typeof lib.db === 'function'
     ? createSetLog({ db: lib.db, titleFor: lib.titleFor, isLocked: typeof lib.isLocked === 'function' ? lib.isLocked : () => false })
@@ -110,6 +141,8 @@ function buildRouter({ lib = {}, pickMpv = null, onSettingsSaved = null, env = p
   let host = null;
   let engine = null;
   let hub = null;
+  let toy = null;            // the toy on Stage (lib/toys/stage-driver.js) of the open mpv
+  let lastToy = null;        // the one before, while its Stops may still be on their way
   let lastBounds = null;     // the window watcher's latest line: { win, max, min, work }
   let fixedOnce = false;     // a window opened off every screen was brought back once
   let opening = null;        // a launch in progress (one at a time)
@@ -360,7 +393,7 @@ function buildRouter({ lib = {}, pickMpv = null, onSettingsSaved = null, env = p
     fixedOnce = false;
     const h = hostFactory({
       platform,
-      onEvent: (msg) => {
+      onEvent: (msg, at) => {
         if (msg && msg.event === 'client-message' && Array.isArray(msg.args) && msg.args[0] === 'vault-stage' && msg.args[1] === 'close') {
           hub.closeRequested();
           return;
@@ -371,13 +404,15 @@ function buildRouter({ lib = {}, pickMpv = null, onSettingsSaved = null, env = p
           return;
         }
         if (fit && host === h && msg && msg.event === 'property-change') fit.onProperty(msg.name, msg.data);
-        if (engine) engine.onEvent(msg);
+        if (engine) engine.onEvent(msg, at);    // at: when it arrived, for the playback clock
       },
       onWindow,
       onExit: ({ asked }) => {
         if (host === h) {
-          if (engine) engine.stopped();
+          if (engine) engine.stopped();      // the toy stops too (its driver ends)
           engine = null;
+          if (toy) lastToy = toy;
+          toy = null;
           host = null;
           lastBounds = null;
           if (fit) fit.stop();
@@ -402,7 +437,16 @@ function buildRouter({ lib = {}, pickMpv = null, onSettingsSaved = null, env = p
       },
       onSettled: (size) => { if (sizeMode === 'free' && host === h) saveWindow({ linuxFreeSize: size }); },
     }) : null;
-    engine = createEngine({ mpv: h, report: (r) => hub.report(r), settings: readSettings, lib, forceMute, volumeGain: volumeGainSupported(found.version) });
+    // The toy on Stage follows this mpv's clock. Made for every Stage; with the
+    // toy off or not set up it sends nothing and runs no timer.
+    const clock = createClock();
+    if (toy) { toy.gone(); lastToy = toy; }
+    toy = createStageToy({
+      clock, beats: lib.beats || null, settings: readSettings, report: (r) => hub.report(r), remote: driverRemote,
+      isLocked: () => typeof lib.isLocked === 'function' && lib.isLocked(),
+      ...(toyTimers ? { timers: toyTimers } : {}),
+    });
+    engine = createEngine({ mpv: h, report: (r) => hub.report(r), settings: readSettings, lib, forceMute, volumeGain: volumeGainSupported(found.version), clock, toy });
     // A Wayland desktop: mpv on XWayland (placed, kept in front), or mpv's own
     // Wayland window (Linux Free size, mpv-args.js windowPlan); the other one if
     // the first will not start.
@@ -415,7 +459,7 @@ function buildRouter({ lib = {}, pickMpv = null, onSettingsSaved = null, env = p
     });
     const out = await h.start(found.path, argsFor(plan.first), { mpvVersion: found.version, fallbackArgsFor: plan.fallback ? argsFor(plan.fallback) : null });
     if (!out.ok) {
-      if (host === h) { host = null; engine = null; if (fit) fit.stop(); fit = null; }
+      if (host === h) { host = null; engine = null; if (toy) toy.gone(); toy = null; if (fit) fit.stop(); fit = null; }
       try { h.kill(); } catch {}
       return { status: 500, body: { error: 'Stage could not open: mpv did not start.', code: 'MPV_FAILED' } };
     }
@@ -428,6 +472,8 @@ function buildRouter({ lib = {}, pickMpv = null, onSettingsSaved = null, env = p
     }
     engine.started(session);
     hub.opened('mpv');
+    // After opened: the toy's first report (its state) is kept for Control.
+    if (toy && host === h) toy.start({ hold: session.hold === true, hideNames: session.hideNames === true });
     // What this mpv decodes, asked once now that Stage is open (a Close, or
     // mpv going away, in the meantime is handled as at any other moment):
     // the page judges files by it while mpv is Stage. It goes with this
@@ -461,13 +507,19 @@ function buildRouter({ lib = {}, pickMpv = null, onSettingsSaved = null, env = p
    * there after waitMs (counted in steps, not by the clock) is killed. The
    * 'exit' kill above stays as the last word.
    */
-  async function shutdown({ waitMs = 2000, stepMs = 50 } = {}) {
+  async function shutdown({ waitMs = 2000, stepMs = 50, toyMs = 500 } = {}) {
     const h = host;
-    if (!h || !h.alive()) return { closed: false };
+    // The toy: stopped as Stage closes (engine.closingNow); its Stops are
+    // waited for here, at most toyMs, before Vault ends. (Each command it was
+    // sent holds for 2 s only, so a Stop that never lands still ends soon.)
+    const t = toy || lastToy;
+    const toyDone = () => (t ? t.settled(toyMs).catch(() => {}) : Promise.resolve());
+    if (!h || !h.alive()) { if (t) t.gone(); await toyDone(); return { closed: false }; }
     try { runner.close(); } catch {}
     for (let i = 0; i < Math.ceil(waitMs / stepMs) && h.alive(); i++) {
       await new Promise(r => setTimeout(r, stepMs));
     }
+    await toyDone();
     if (!h.alive()) return { closed: true, killed: false };
     try { h.kill(); } catch {}
     return { closed: true, killed: true };
@@ -562,6 +614,127 @@ function buildRouter({ lib = {}, pickMpv = null, onSettingsSaved = null, env = p
     try { res.json({ ok: true, mpv: await status() }); } catch { res.json({ ok: true }); }
   });
 
+  /* ── The toy on Stage: the test buzz (Settings › Toys) ───────────── */
+
+  // It goes through the lock gate, the Host / Fetch Metadata / Origin guards
+  // and the 2 MB JSON parser in server/index.js like every Stage route, and
+  // checks the lock itself too (a bare router in tests, a lock while
+  // waiting for the app). Only lib/toys/lovense-remote.js talks to the app,
+  // and only through lib/net.js devicePost. Nothing about the address or the
+  // toys is logged. The address it uses is the one saved from the toy
+  // button's connect (player-lib/toy-link.js), checked by the settings route.
+  const toyLocked = () => typeof lib.isLocked === 'function' && lib.isLocked();
+  const TOY_LOCKED = { ok: false, error: 'Vault is locked. Unlock it first.', code: 'VAULT_LOCKED' };
+  const FIND_SAYS = {
+    BAD_ADDRESS: 'Enter the address as numbers, like 192.168.1.20, as the Lovense Remote app shows it.',
+    NOT_ALLOWED: 'That address is outside this computer and your home network. Vault only talks to a toy app on this computer or your home network.',
+    UNREACHABLE: 'Nothing answered at that address. Check that the Lovense Remote app is open, on the same network, and shows this address.',
+    NOT_LOVENSE: 'Something answered at that address, but not the Lovense Remote app.',
+    NO_TOYS: 'The Lovense Remote app answered, but no toy is connected to it.',
+    NOTOY: 'The Lovense Remote app answered, but the toy in use is not connected to it.',
+    BUSY: 'Vault is already talking to the toy app. Wait a moment, then try again.',
+    SLOW_DOWN: 'Wait a moment, then try again.',
+  };
+  const toyFail = (res, status, code, extra = {}) => res.status(status).json({ ok: false, code, error: FIND_SAYS[code] || FIND_SAYS.UNREACHABLE, ...extra });
+  const sleep = (ms) => new Promise((r) => { const t = setTimeout(r, Math.max(0, ms)); if (t.unref) t.unref(); });
+
+  const findLimit = { lastKey: null, lastNewAt: -Infinity, recent: [] };
+
+  /**
+   * The address|port part of the limits, shared by EVERY GetToys Vault sends:
+   * the test buzz and the toy on Stage (which asks the app at the saved
+   * address, so saving a new address makes it ask there).
+   * null when one may go to `key` now, else { code, wait } (ms). Records it
+   * when it may. The same address|port again is never slowed here.
+   */
+  function targetAllowed(key, now = monotonicNow()) {
+    findLimit.recent = findLimit.recent.filter(r => now - r.at < LIM.windowMs);
+    const other = key !== findLimit.lastKey;
+    if (other && now - findLimit.lastNewAt < LIM.newAddressGapMs) return { code: 'SLOW_DOWN', wait: LIM.newAddressGapMs - (now - findLimit.lastNewAt) };
+    const seen = findLimit.recent.some(r => r.key === key);
+    if (!seen && findLimit.recent.length >= LIM.maxAddresses) return { code: 'SLOW_DOWN', wait: LIM.windowMs - (now - findLimit.recent[0].at) };
+    if (other) { findLimit.lastNewAt = now; findLimit.lastKey = key; }
+    if (!seen) findLimit.recent.push({ key, at: now });
+    return null;
+  }
+  const targetKey = (t) => `${t.address}|${t.port}`;
+
+  // The toy on Stage asks the app through these limits too: a new address
+  // too soon (or one too many) reads as no answer, and the driver asks again
+  // after its usual wait (3, 6, 12, then every 30 s). Its levels and Stops
+  // are never held back.
+  const driverRemote = {
+    ...toyRemote,
+    find(target) {
+      if (target && targetAllowed(targetKey(target))) {
+        return Promise.reject(Object.assign(new Error('find'), { code: 'UNREACHABLE' }));
+      }
+      return toyRemote.find(target);
+    },
+  };
+
+  const testLimit = { busy: false, lastAt: -Infinity };
+
+  router.post('/api/stage/toy/test', async (req, res) => {
+    if (toyLocked()) return res.status(423).json(TOY_LOCKED);
+    const b = req.body;
+    if (b !== undefined && (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).length)) {
+      return res.status(400).json({ ok: false, code: 'BAD_REQUEST', error: 'Test takes no options: it uses the toy set up in Settings.' });
+    }
+    const cfg = toySettingsOf(readSettings());
+    if (!cfg.address) return res.status(409).json({ ok: false, code: 'NOSETUP', error: 'Connect a toy first with the toy button at the top right of Vault.' });
+    if (toy && toy.following()) return res.status(409).json({ ok: false, code: 'FOLLOWING', error: 'The toy is following the beats on Stage right now. Pause the toy on the Stage bar first.' });
+    const level = Math.min(cfg.max, Math.max(cfg.min, LIM.testLevel));
+    if (level <= 0) return res.status(409).json({ ok: false, code: 'NO_STRENGTH', error: 'The strongest strength is 0, so the toy would not move. Raise it first.' });
+    const now = monotonicNow();
+    if (testLimit.busy) return toyFail(res, 429, 'BUSY', { retryAfterMs: LIM.testGapMs });
+    if (now - testLimit.lastAt < LIM.testGapMs) return toyFail(res, 429, 'SLOW_DOWN', { retryAfterMs: Math.ceil(LIM.testGapMs - (now - testLimit.lastAt)) });
+    // The saved address counts like any GetToys (the address can be saved, then tested).
+    const tl = targetAllowed(targetKey(cfg), now);
+    if (tl) return toyFail(res, 429, tl.code, { retryAfterMs: Math.max(0, Math.ceil(tl.wait)) });
+    testLimit.busy = true;
+    const driver = toy;
+    if (driver) driver.setTesting(true);
+    const target = { address: cfg.address, port: cfg.port };
+    let sentTo = null;
+    let answer = null;             // [status, code] or [200, { ok, rttMs }]
+    try {
+      let toys = null;
+      const started = monotonicNow();
+      try { toys = await toyRemote.find(target); } catch (e) {
+        answer = [200, e && FIND_SAYS[e.code] ? e.code : 'UNREACHABLE'];
+        // As in find: not reachable takes the same wait whatever happened.
+        if (answer[1] === 'UNREACHABLE') await sleep(LIM.unreachableMs - (monotonicNow() - started));
+      }
+      if (toys) {
+        const pick = cfg.device ? toys.find(x => x.id === cfg.device) : toys[0];
+        if (!pick) answer = [200, 'NOTOY'];
+        else if (!toyLocked()) {
+          sentTo = pick.id;
+          const t0 = monotonicNow();
+          let ok = false;
+          try { ok = await toyRemote.setLevel(target, { toy: pick.id, motors: cfg.motors, level }); } catch { ok = false; }
+          const rttMs = Math.round(monotonicNow() - t0);
+          if (!ok) answer = [200, 'UNREACHABLE'];
+          else {
+            await sleep(LIM.testMs - (monotonicNow() - t0));
+            answer = [200, { ok: true, rttMs }];
+          }
+        }
+      }
+    } finally {
+      // Stopped whatever happened above (a lock, an error), before answering,
+      // so the buzz has ended when the page hears back.
+      if (sentTo) { try { await toyRemote.stop(target, sentTo); } catch {} }
+      testLimit.busy = false;
+      testLimit.lastAt = monotonicNow();
+      if (driver) driver.setTesting(false);
+    }
+    if (toyLocked() || !answer) return res.status(423).json(TOY_LOCKED);
+    if (typeof answer[1] === 'string') return toyFail(res, answer[0], answer[1]);
+    return res.status(answer[0]).json(answer[1]);
+  });
+
   /* ── The set log ─────────────────────────────────────────────────── */
 
   const noLog = (res) => res.status(503).json({ error: 'The set log is not available.' });
@@ -623,6 +796,9 @@ function buildRouter({ lib = {}, pickMpv = null, onSettingsSaved = null, env = p
   };
   /** Vault's subtitles for a file changed: the file on mpv Stage picks them up (engine.js subsChanged). */
   router.subsChanged = (id, langs) => { if (engine) engine.subsChanged(id, langs); };
+  /** A file's beats were stored, replaced or removed (lib/beats onChanged): the toy on mpv Stage follows (engine.js beatsChanged). */
+  router.beatsChanged = (id) => { if (engine) engine.beatsChanged(id); };
+  router._toy = () => toy;
   router._hub = hub;
   router._setlog = setlog;
   router._runner = runner;

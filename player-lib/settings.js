@@ -1352,6 +1352,7 @@
     if (id === 'faces' && typeof facesWireSettings === 'function') facesWireSettings();
     if (id === 'shortcuts' && typeof shortcutsWireSettings === 'function') shortcutsWireSettings();
     if (id === 'stage' && typeof stageSettingsWire === 'function') stageSettingsWire(body);
+    if (id === 'toys' && typeof toysSettingsWire === 'function') toysSettingsWire(body);
     if (id === 'sharing' && typeof shareSettingsWire === 'function') shareSettingsWire(body);
     if (id === 'sharing' && typeof peoplepackSettingsWire === 'function') peoplepackSettingsWire(body);
     if (id === 'seedpacks') wireSeedpacksSection();
@@ -5214,6 +5215,7 @@
     faces:     () => (typeof facesSettingsHtml === 'function' ? facesSettingsHtml() : ''),
     shortcuts: () => (typeof shortcutsSettingsHtml === 'function' ? shortcutsSettingsHtml() : ''),
     stage:     () => (typeof stageSettingsHtml === 'function' ? stageSettingsHtml() : ''),
+    toys:      () => (typeof toysSettingsHtml === 'function' ? toysSettingsHtml() : ''),
     sharing:   () => (typeof shareSettingsHtml === 'function' ? shareSettingsHtml() : '')
       + (typeof peoplepackSettingsHtml === 'function' ? peoplepackSettingsHtml() : ''),
     guides:    RENDERERS_guides,

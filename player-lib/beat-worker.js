@@ -7,7 +7,9 @@
 
      fetch stream → ADTS framer → AudioDecoder → band-pass (2×HP + 2×LP
      biquads, state carried across chunks) → per-hop RMS energy envelope →
-     threshold detection (exact port of beatbar.js detectBeats).
+     threshold detection. The band-pass, the envelope and the threshold
+     pass are player-lib/beat-detect.js (BeatDetect), shared with the
+     page's fallback path and the server (lib/beats/).
 
    Only the energy envelope is kept (~1.2 MB for 2 hours; PCM is discarded as
    it's analyzed), which also makes sensitivity retunes instant: re-run the
@@ -28,16 +30,17 @@
    ========================================================================= */
 'use strict';
 
-const FRAME_SIZE = 1024, HOP = 512;
+importScripts('beat-detect.js');   // BeatDetect: the shared detector (player-lib/beat-detect.js)
+
+const { HOP, AAC_PRIMING_SAMPLES } = BeatDetect;
 
 // ffmpeg's AAC encoder (the server's "-c:a aac") writes 1024 priming samples
 // of encoder delay before the audio. An .m4a carries an edit list that makes
 // decoders skip them; raw ADTS has nowhere to say so, and WebCodecs hands
 // them to us. Measured on a synthetic click track (120 BPM, 22.05 kHz):
 // beats from this worker landed 51 ms late (median) against the true
-// onsets, while the .m4a path (legacy) landed 13 ms late. Subtracting the
-// priming puts them back on the audio.
-const AAC_PRIMING_SAMPLES = 1024;
+// onsets, while the .m4a path (legacy) landed 13 ms late. The picker takes
+// the priming off (BeatDetect.AAC_PRIMING_SAMPLES) to put them back on the audio.
 const ADTS_SR = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050,
   16000, 12000, 11025, 8000, 7350];
 
@@ -58,101 +61,27 @@ let readGate = null;                // resolves when pendingChunks drains
 let adtsBuf = new Uint8Array(0);    // partial ADTS bytes between reads
 let frameIndex = 0;                 // decoded AAC frames so far (timestamps)
 
-// PCM-side state
-let filters = null;
-let carry = new Float32Array(0);    // < FRAME_SIZE tail awaiting next chunk
-let energy = new Float32Array(1 << 16);
-let nFrames = 0;
+// PCM-side state: the energy curve (band-pass + RMS per hop, BeatDetect)
+let curve = null;
 let pcmPos = 0;                     // decoded samples handed to processPcm (incl. gap fill)
 
-// Detection state (append-only incremental scan)
-let beats = [];
-let lastBeatFrame = -Infinity;
-let scanPos = 1;
+// Detection state (append-only incremental scan, BeatDetect.createPicker)
+let picker = null;
 let lastPost = 0;
 
-/* ── Biquads (Web Audio semantics: HP/LP interpret Q in dB) ──────────────── */
-
-function biquad(kind, fs, f0, qDb) {
-  const q = Math.pow(10, qDb / 20);
-  const w0 = 2 * Math.PI * f0 / fs;
-  const cosw = Math.cos(w0), alpha = Math.sin(w0) / (2 * q);
-  let b0, b1, b2;
-  if (kind === 'lowpass') {
-    b0 = (1 - cosw) / 2; b1 = 1 - cosw; b2 = b0;
-  } else {
-    b0 = (1 + cosw) / 2; b1 = -(1 + cosw); b2 = b0;
-  }
-  const a0 = 1 + alpha, a1 = -2 * cosw, a2 = 1 - alpha;
-  return {
-    b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: a1 / a0, a2: a2 / a0,
-    x1: 0, x2: 0, y1: 0, y2: 0,
-  };
+function makePicker() {
+  return BeatDetect.createPicker({
+    sampleRate, sensitivity: effSens,
+    minGapMs: opts.minGapMs, avgWindowSec: opts.avgWindowSec,
+    interpolate: true, offsetSamples: AAC_PRIMING_SAMPLES,
+  });
 }
 
-function runBiquad(f, data) {
-  const { b0, b1, b2, a1, a2 } = f;
-  let { x1, x2, y1, y2 } = f;
-  for (let i = 0; i < data.length; i++) {
-    const x = data[i];
-    const y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
-    x2 = x1; x1 = x; y2 = y1; y1 = y;
-    data[i] = y;
-  }
-  f.x1 = x1; f.x2 = x2; f.y1 = y1; f.y2 = y2;
-}
+function processPcm(chunk) { curve.push(chunk); }
 
-function makeFilters(fs) {
-  return [
-    biquad('highpass', fs, opts.bandLow, opts.q),
-    biquad('highpass', fs, opts.bandLow, opts.q),
-    biquad('lowpass', fs, opts.bandHigh, opts.q),
-    biquad('lowpass', fs, opts.bandHigh, opts.q),
-  ];
-}
-
-/* ── Energy envelope (RMS per FRAME_SIZE window, HOP stride) ─────────────── */
-
-function pushEnergy(v) {
-  if (nFrames === energy.length) {
-    const bigger = new Float32Array(energy.length * 2);
-    bigger.set(energy);
-    energy = bigger;
-  }
-  energy[nFrames++] = v;
-}
-
-function processPcm(chunk) {
-  for (const f of filters) runBiquad(f, chunk);
-  let buf;
-  if (carry.length) {
-    buf = new Float32Array(carry.length + chunk.length);
-    buf.set(carry); buf.set(chunk, carry.length);
-  } else {
-    buf = chunk;
-  }
-  let start = 0;
-  while (start + FRAME_SIZE <= buf.length) {
-    let sum = 0;
-    for (let j = start; j < start + FRAME_SIZE; j++) { const v = buf[j]; sum += v * v; }
-    pushEnergy(Math.sqrt(sum / FRAME_SIZE));
-    start += HOP;
-  }
-  carry = buf.slice(start);
-}
-
-/* ── Detection (port of beatbar.js detectBeats over the envelope) ────────── */
-
-// Seconds for a detected peak at envelope frame i. The frame grid is one HOP
-// (23 ms at 22.05 kHz), which alone jitters beats by up to +-11 ms; a
-// parabola through the peak and its two neighbours places it between frames.
-// Then the AAC priming is taken off (see AAC_PRIMING_SAMPLES).
-function beatTimeAt(i, env, sr) {
-  const a = env[i - 1], b = env[i], c = env[i + 1];
-  const den = a - 2 * b + c;
-  const d = den < 0 ? Math.max(-0.5, Math.min(0.5, (0.5 * (a - c)) / den)) : 0;
-  return Math.max(0, ((i + d) * HOP - AAC_PRIMING_SAMPLES) / sr);
-}
+// Seconds for a detected peak at envelope frame i (between frames, AAC
+// priming taken off): BeatDetect.beatTimeAt.
+function beatTimeAt(i, env, sr) { return BeatDetect.beatTimeAt(i, env, sr, AAC_PRIMING_SAMPLES, true); }
 
 // Samples of silence to insert before a decoded chunk so the envelope stays
 // on the audio's own clock. Normally 0; after a decoder error the queued
@@ -165,46 +94,24 @@ function gapSamples(timestampUs, sr, pos) {
   return gap > 1 ? Math.min(gap, sr * 120) : 0;
 }
 
-function windowFrames() { return Math.round((sampleRate / HOP) * opts.avgWindowSec); }
-function minGapFrames() { return Math.round((opts.minGapMs / 1000) * (sampleRate / HOP)); }
+const nFrames = () => (curve ? curve.frames : 0);
 
 // Scan [scanPos, hi): identical decisions to the reference loop because every
 // scanned index has its full averaging window present.
 function scanTo(hi) {
-  const wF = windowFrames(), gap = minGapFrames(), N = nFrames;
-  for (let i = scanPos; i < hi; i++) {
-    const w0 = Math.max(0, i - wF), w1 = Math.min(N, i + wF);
-    let avg = 0;
-    for (let k = w0; k < w1; k++) avg += energy[k];
-    avg /= (w1 - w0);
-    const e = energy[i];
-    const onset = e - energy[i - 1];
-    if (e > avg * effSens && e > energy[i - 1] && e >= energy[i + 1] &&
-        onset > 0 && i - lastBeatFrame > gap) {
-      beats.push(beatTimeAt(i, energy, sampleRate));
-      lastBeatFrame = i;
-    }
-  }
-  scanPos = Math.max(scanPos, hi);
+  if (curve) picker.scanTo(curve.energy, curve.frames, hi);
 }
 
-function stableHi() { return Math.max(1, nFrames - windowFrames() - 2); }
+function stableHi() { return picker.stableHi(nFrames()); }
 
-function estimateBpm(list) {
-  if (list.length < 4) return 0;
-  const ivs = [];
-  for (let i = 1; i < list.length; i++) ivs.push(list[i] - list[i - 1]);
-  ivs.sort((a, b) => a - b);
-  const med = ivs[Math.floor(ivs.length / 2)];
-  return med ? 60 / med : 0;
-}
+const estimateBpm = BeatDetect.estimateBpm;
 
 function post(done) {
   postMessage({
     type: 'beats',
-    beats,
-    bpm: estimateBpm(beats),
-    progressSec: (nFrames * HOP) / sampleRate,
+    beats: picker.beats,
+    bpm: estimateBpm(picker.beats),
+    progressSec: (nFrames() * HOP) / sampleRate,
     done: !!done,
     rawSens,
   });
@@ -306,6 +213,7 @@ async function start(msg) {
   opts = msg.opts;
   effSens = msg.effSens;
   rawSens = msg.rawSens;
+  picker = makePicker();
 
   try {
     if (typeof AudioDecoder !== 'function') return fail('WebCodecs unavailable');
@@ -319,7 +227,8 @@ async function start(msg) {
     const onFrame = (frameBytes, sr) => {
       if (!configured) {
         sampleRate = sr;
-        filters = makeFilters(sampleRate);
+        curve = BeatDetect.createEnergy({ sampleRate, bandLow: opts.bandLow, bandHigh: opts.bandHigh, q: opts.q });
+        picker = makePicker();
         decoderConfig = { codec: 'mp4a.40.2', sampleRate, numberOfChannels: 1 };
         decoder = makeDecoder();
         decoder.configure(decoderConfig);
@@ -353,7 +262,7 @@ async function start(msg) {
     try { await decoder.flush(); } catch { /* tail flush errors: analyze what we have */ }
     if (finished) return;
 
-    scanTo(nFrames - 1);                  // final pass reaches the true end
+    scanTo(nFrames() - 1);                // final pass reaches the true end
     finished = true;
     post(true);
     try { decoder.close(); } catch {}
@@ -365,11 +274,10 @@ async function start(msg) {
 function retune(msg) {
   effSens = msg.effSens;
   rawSens = msg.rawSens;
-  beats = [];
-  lastBeatFrame = -Infinity;
-  scanPos = 1;
+  if (!picker) return;                     // not started: start() picks with these
+  picker.reset(effSens);
   if (finished) {                          // envelope complete — instant answer
-    scanTo(nFrames - 1);
+    scanTo(nFrames() - 1);
     post(true);
   } else {
     scanTo(stableHi());                    // mid-stream: stable prefix now,

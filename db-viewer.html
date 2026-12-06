@@ -573,6 +573,8 @@
       <button type="button" class="sb-btn" id="stageBarRepeat" data-sb-act="repeat" title="Repeat" aria-label="Repeat: off"><span class="sb-g"></span></button>
       <!-- Subtitles on Stage: which files and this file's tracks (StageControl.subsMenu), dim while off in Settings; mpv Stage only -->
       <button type="button" class="sb-btn sb-subs" id="stageBarSubs" data-sb-act="subs" title="Subtitles on Stage" aria-label="Subtitles on Stage" aria-haspopup="menu" aria-expanded="false" hidden><span class="sb-g"></span></button>
+      <!-- Toy on Stage: follow the beats, strength, feel, pause (StageControl.toyMenu), dim while no toy is set up; mpv Stage only -->
+      <button type="button" class="sb-btn sb-toy" id="stageBarToy" data-sb-act="toy" title="Toy on Stage" aria-label="Toy on Stage" aria-haspopup="menu" aria-expanded="false" hidden><span class="sb-g"></span></button>
       <button type="button" class="sb-btn" id="stageBarHold" data-sb-act="hold" title="Hold: Stage goes black and silent (H)" aria-label="Hold" aria-pressed="false"><span class="vi-w" data-vi="hold">⬛</span></button>
       <span class="sb-vol">
         <button type="button" class="sb-btn" id="stageBarMute" data-sb-act="mute" title="Mute Stage" aria-label="Mute Stage"><span class="sb-g"></span></button>
@@ -675,6 +677,8 @@
   <script src="./player-lib/stage-rules.js"></script>
   <!-- Subtitles on Stage: which track shows (the Stage bar's menu, Settings › Stage) -->
   <script src="./player-lib/stage-subs.js"></script>
+  <!-- Toy on Stage: the Stage bar's toy menu and Settings › Toys (the server drives the toy) -->
+  <script src="./player-lib/stage-toy.js"></script>
   <!-- The Wall's settings and its hidden-page rule (wall.js), before the Wall -->
   <script src="./player-lib/wall-rules.js"></script>
   <script src="./player-lib/stage-bar.js"></script>
@@ -690,9 +694,13 @@
   <script src="./player-lib/player/player-modern.js"></script>
   <script src="./player-lib/viewtracker.js"></script>
   <script src="./player-lib/beatbar-geometry.js"></script>
+  <script src="./player-lib/beat-detect.js"></script>
   <script src="./player-lib/beatbar.js"></script>
+  <script src="./player-lib/toy-feel.js"></script>
   <script src="./player-lib/lovense/lovense-api.js"></script>
   <script src="./player-lib/lovense/lovense-sync.js"></script>
+  <!-- One toy setup: what the toy button at the top right connects, Stage uses too -->
+  <script src="./player-lib/toy-link.js"></script>
   <script src="./player-lib/lovense/lovense-ui.js"></script>
   <script src="./player-lib/gamify-ui.js"></script>
   <script src="./player-lib/editor.js"></script>
@@ -717,6 +725,8 @@
   <!-- Settings › Stage (both looks); before settings.js, which draws it -->
   <script src="./player-lib/stage-settings-ui.js"></script>
   <script src="./player-lib/stream-tags-settings.js"></script>
+  <!-- Settings › Toys (after stage-settings-ui.js, whose settings it shares; before settings.js) -->
+  <script src="./player-lib/toys-settings-ui.js"></script>
   <!-- Share privately: the one client for /api/share, the share window and top
        bar icon, then Settings > Private sharing and My shares (before settings.js) -->
   <script src="./player-lib/share-client.js"></script>

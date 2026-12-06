@@ -14,6 +14,8 @@ const vm = require('node:vm');
 function load() {
   const code = fs.readFileSync(path.join(__dirname, '..', 'player-lib', 'beat-worker.js'), 'utf8');
   const ctx = { Math, Number, Object, Array, Float32Array, Uint8Array, Date, self: {}, postMessage() {} };
+  // the worker loads the shared detector (player-lib/beat-detect.js) first
+  ctx.importScripts = (name) => vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'player-lib', name), 'utf8'), ctx);
   vm.createContext(ctx);
   vm.runInContext(`${code}\nglobalThis.__w = { beatTimeAt, gapSamples, AAC_PRIMING_SAMPLES, HOP };`, ctx);
   return ctx.__w;

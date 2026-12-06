@@ -22,9 +22,8 @@
   const LS_CFG = 'lovense_cfg';
   const LS_ENABLED = 'lovense_enabled';
 
-  const TICK_MS = 70;
-  const ENV_STEP = 0.05;        // envelope grid (s)
-  const MIN_SEND_MS = 90;       // hard rate cap (~11/s ceiling)
+  const TICK_MS = 70;           // (the envelope's 50 ms grid is ToyFeel.ENV_STEP, player-lib/toy-feel.js)
+  const MIN_SEND_MS = 90;      // hard rate cap (~11/s ceiling)
   const SAFETY_SEC = 2;         // Function timeSec — the dead-man's switch
   const KEEPALIVE_MS = SAFETY_SEC * 500;  // resend held strength at timeSec/2
 
@@ -129,56 +128,32 @@
 
     /* ── Envelope: beats → intensity(t) 0..1 on a fine grid ─────────────── */
 
+    // The maths is player-lib/toy-feel.js (ToyFeel), shared with the server's
+    // Stage driver so the toy feels the same in the player and on Stage.
     _buildEnvelope() {
       const v = this._video;
       const beats = this._beats;
       if (!v || !beats) return;
-      const dur = v.duration && isFinite(v.duration) ? v.duration
-        : (beats.length ? beats[beats.length - 1] + 5 : 0);
-      const n = Math.max(1, Math.ceil(dur / ENV_STEP) + 1);
-      const env = new Float32Array(n);
       const mode = this.cfg.mode;
-      const decayFor = (gap) => mode === 'pulse'
-        ? 0.22
-        : Math.max(0.15, Math.min(gap || 0.45, 0.45));
-
-      for (let b = 0; b < beats.length; b++) {
-        const t = beats[b];
-        const gap = (beats[b + 1] ?? t + 1) - t;
-        const decay = decayFor(gap);
-        const i0 = Math.max(0, Math.round(t / ENV_STEP));
-        const i1 = Math.min(n - 1, Math.ceil((t + decay * 1.6) / ENV_STEP));
-        for (let i = i0; i <= i1; i++) {
-          const age = i * ENV_STEP - t;
-          const k = Math.exp(-3.2 * Math.max(0, age) / decay);
-          if (k > env[i]) env[i] = k;
-        }
-        // Sustain floor from this beat toward the next (energy mode only) —
-        // the song keeps "humming" between hits instead of dying to zero
-        if (mode === 'energy') {
-          const f = this.cfg.floor;
-          const e1 = Math.min(n - 1, Math.ceil(Math.min(t + 4, beats[b + 1] ?? t + 4) / ENV_STEP));
-          for (let i = i0; i <= e1; i++) if (env[i] < f) env[i] = f;
-        }
-      }
-      this._env = env;
+      this._env = ToyFeel.buildEnvelope(beats, { duration: ToyFeel.envelopeDuration(v.duration, beats), mode, floor: this.cfg.floor });
       this._envMode = mode;
     },
 
     _sample(t) {
-      const env = this._env;
-      if (!env || t < 0) return 0;
-      const i = t / ENV_STEP;
-      const lo = Math.floor(i);
-      if (lo >= env.length) return 0;
-      const a = env[lo], b = env[Math.min(env.length - 1, lo + 1)];
-      return a + (b - a) * (i - lo);
+      return ToyFeel.sample(this._env, t);
     },
 
     /* ── The reconciler loop (§4.3) ──────────────────────────────────────── */
 
+    /** mpv Stage drives the toy now (the server, player-lib/stage-control.js
+     *  toyOwnsDevice): this loop sends nothing, so two senders never drive it. */
+    _stageOwns() {
+      try { return typeof StageControl !== 'undefined' && !!StageControl.toyOwnsDevice && StageControl.toyOwnsDevice(); } catch { return false; }
+    },
+
     _startLoop() {
       if (this._running) return;                 // guard: play can re-fire
+      if (this._stageOwns()) { this._status('the toy follows Stage'); return; }
       if (!LovenseApi.isConnected || !LovenseApi.activeDeviceId) { this._status('no device'); return; }
       this._running = true;
       this._deviceStrength = -1;                 // fresh anchor
@@ -193,6 +168,8 @@
     },
 
     _stopDevice() {
+      // Stage drives the toy: not even a Stop from here (pause, ended, detach, hidden tab, lock).
+      if (this._stageOwns()) { this._deviceStrength = -1; return; }
       if (LovenseApi.isConnected && LovenseApi.activeDeviceId) {
         LovenseApi.stop(LovenseApi.activeDeviceId);
       }
@@ -214,12 +191,13 @@
       if (!this._running) return;
       const v = this._video;
       if (!v) { this._stopLoop(); return; }
+      // Stage took the toy: let go quietly, as when another tab claims it (haltQuiet).
+      if (this._stageOwns()) { this._stopLoop(); this._deviceStrength = -1; this._status('the toy follows Stage'); return; }
       if (v.paused || v.seeking) { this._schedule(); return; }  // events own resync
 
-      const t = v.currentTime + (this.cfg.leadMs / 1000) * (v.playbackRate || 1);
+      const t = ToyFeel.leadTime(v.currentTime, this.cfg.leadMs, v.playbackRate);
       const e = this._sample(t);
-      const target = e <= 0.02 ? 0
-        : Math.max(0, Math.min(20, Math.round(this.cfg.min + e * (this.cfg.max - this.cfg.min))));
+      const target = ToyFeel.strengthFor(e, this.cfg.min, this.cfg.max);
 
       const now = performance.now();
       const changed = target !== this._deviceStrength;
@@ -259,6 +237,17 @@
       this._docHandlers = [onVis, onUnload, onKey];
     },
   };
+
+  // mpv Stage takes the toy (stage-control.js 'vault:stage-toy'): stop at
+  // once, quietly (the server drives it now; each command here held for 2 s
+  // only). Given back (Stage closed, or its toy off): carry on with what plays here.
+  window.addEventListener('vault:stage-toy', (e) => {
+    const owns = !!(e && e.detail && e.detail.owns);
+    if (owns) { if (LovenseSync._running) { LovenseSync._stopLoop(); LovenseSync._deviceStrength = -1; LovenseSync._status('the toy follows Stage'); } return; }
+    const v = LovenseSync._video;
+    if (LovenseSync.enabled && v && LovenseSync._env && !v.paused) LovenseSync._startLoop();
+    else LovenseSync._status();
+  });
 
   window.LovenseSync = LovenseSync;
 })();

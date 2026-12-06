@@ -4185,6 +4185,14 @@ app.use('/api/watch', require('./watch-routes').buildRouter());
 //    both /api/playback|/api/stream and the /stream/:id/* media URLs) ────────
 app.use(require('./stream-routes').buildRouter());
 
+// ── Beats on the server (lib/beats/service.js): one file analysed at a time,
+//    in memory only; the Stage reads them through lib.beats below. ──────────
+const beatsService = require('../lib/beats/service');
+beatsService.configure({
+  isLocked: () => vault.isLocked(),
+  rowFor: (id) => db.getById(id),
+});
+
 // ── Stage (the window shared in Discord: the user's mpv, driven from here and
 //    run from the mini player remote, see lib/stage/). /api/stage/* is gated. ──
 const stageRouter = require('./stage-routes').buildRouter({
@@ -4219,6 +4227,18 @@ const stageRouter = require('./stage-routes').buildRouter({
       },
       text: (id, lang) => require('../lib/subtitles/repo').readTrackText(id, lang),
     },
+    // Beats on the server (lib/beats/): the beat bar's detector run on the
+    // file itself, its energy curve kept per file (encrypted in vault mode),
+    // beats picked from it for any sensitivity. Nothing is read or written
+    // while locked.
+    beats: {
+      info: (id) => beatsService.info(id),
+      // retry: the Stage bar's "try again" after an analysis failed.
+      ensure: (id, o) => beatsService.ensure(id, { retry: !!(o && o.retry === true) }),
+      beats: (id, sensitivity) => beatsService.beats(id, sensitivity),
+      // The toy's look-ahead: the next files on Stage, analysed in the background.
+      ahead: (ids) => beatsService.ahead(ids),
+    },
   },
   // "Measure for Flow" may have changed: the measuring queue looks again.
   onSettingsSaved: () => flowService.kick(),
@@ -4237,6 +4257,9 @@ app.use(stageRouter);
 // there without the file playing again (in process; the engine reads them
 // only for the file on Stage, only unlocked).
 require('../lib/subtitles/repo').onTracksChanged((id, langs) => stageRouter.subsChanged(id, langs));
+// A file's beats found, replaced or removed: the toy on mpv Stage follows the
+// new ones at once (in process; only the file on Stage is looked at, only unlocked).
+beatsService.onChanged((id) => stageRouter.beatsChanged(id));
 
 // ── Flow (measure each file's music, Flow order for a collection, see
 //    lib/flow/). Measuring waits while locked and while the mpv Stage plays. ──

@@ -419,12 +419,16 @@ all stats live in your local database and never leave the machine.
 | **Share privately** | Only when you start a share and confirm it (plus the delete timer and Delete in My shares) | Off until you turn it on in Settings. Talks only to `api.gofile.io` and `upload.gofile.io`, and sends only the encrypted archive you packed |
 | **Moving to Cove** (`vault export-cove`) | Only when you run the command | Goes to the Cove address you give it, usually on this computer |
 | **Your AI backend endpoint** | Every scan / chat | Localhost LM Studio/Ollama by default. If **you** point it at a remote endpoint, frames and text go there: your call |
-| **Lovense device control** (if you use it) | User-initiated | Traffic stays on your LAN, but the HTTPS transport resolves `<ip>.lovense.club` via DNS, which discloses Lovense use to your DNS resolver |
+| **Lovense device control** in the player (if you use it) | User-initiated | Traffic stays on your LAN, but the HTTPS transport resolves `<ip>.lovense.club` via DNS, which discloses Lovense use to your DNS resolver |
+| **Toy on Stage** (if you turn it on) | While Stage plays, and when you click Test the toy in Settings › Toys | Plain HTTP from Vault to the Lovense Remote app at the IP address you connected with the toy button at the top right of Vault (Stage keeps it until you press Disconnect there), on this computer or your home network only. Strength, motors, feel and timing are in Settings › Toys. No DNS, no `lovense.club`. Still works with `VAULT_OFFLINE=1` |
 
 **`VAULT_OFFLINE=1`: the hard switch.** Set it and networking is loopback-only
 app-wide: model downloads, tool downloads, update checks, shares, and remote
 AI endpoints all refuse,
-while localhost services keep working normally. It implies
+while localhost services keep working normally. One exception: the toy on
+Stage still sends its commands to the Lovense Remote app on this computer or
+your home network, because nothing it sends leaves your home network. It never
+uses a name or DNS, and never an address outside your home network. It implies
 `SUB_ALLOW_DOWNLOADS=0` and sets `HF_HUB_OFFLINE`/`TRANSFORMERS_OFFLINE` for the
 Python sidecars.
 
@@ -467,7 +471,7 @@ as a fallback, so an existing `.env` keeps working.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `SUB_ALLOW_DOWNLOADS` | *(ask per model)* | One-time AI model fetches. Unset, Vault prompts before **each** model it needs and remembers that answer separately. `1` = pre-approve everything, `0` = never. The environment always overrides the in-app switches |
-| `VAULT_OFFLINE` | `0` (unset) | Hard offline switch. `1` = loopback-only networking app-wide (model downloads, tool downloads, update checks, shares, and remote AI endpoints all refuse); localhost services keep working. Implies `SUB_ALLOW_DOWNLOADS=0` and sets `HF_HUB_OFFLINE`/`TRANSFORMERS_OFFLINE` for the Python sidecars |
+| `VAULT_OFFLINE` | `0` (unset) | Hard offline switch. `1` = loopback-only networking app-wide (model downloads, tool downloads, update checks, shares, and remote AI endpoints all refuse); localhost services keep working, and so does the toy on Stage, which only talks to the Lovense Remote app on this computer or your home network, at the address connected with the toy button at the top right (Settings › Toys has the rest). Implies `SUB_ALLOW_DOWNLOADS=0` and sets `HF_HUB_OFFLINE`/`TRANSFORMERS_OFFLINE` for the Python sidecars |
 
 </details>
 

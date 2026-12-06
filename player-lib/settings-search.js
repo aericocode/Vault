@@ -285,6 +285,22 @@ const SETTINGS_INDEX = [
   { page: 'stage', id: 'stageLanes', label: 'Lanes and stream tags',
     desc: 'Your own labels for files in a stream set, like Opener or Closer: lanes, tags, colours, keys and where Flow order puts them.',
     keywords: ['stream', 'tags', 'lanes', 'role', 'mood', 'opener', 'closer', 'centerpiece', 'label', 'keys', 'hotkey', 'place', 'flow'] },
+  // Settings › Toys (player-lib/toys-settings-ui.js): the toys for the player and for Stage
+  { page: 'toys', id: 'toysLovense', label: 'Lovense Remote',
+    desc: 'Is a toy connected? Open toy setup goes to the toy button at the top right of Vault, where it is connected.',
+    keywords: ['toy', 'toys', 'lovense', 'remote', 'connect', 'disconnect', 'address', 'ip', 'device', 'vibe'] },
+  { page: 'toys', id: 'toysYours', label: 'Your toys',
+    desc: 'Each toy keeps its own motors and strength. Pick the one that follows the beats, or forget one.',
+    keywords: ['toy', 'toys', 'lovense', 'motors', 'motor', 'strength', 'vibrate', 'rotate', 'in use', 'forget', 'device'] },
+  { page: 'toys', id: 'toysFeel', label: 'Feel',
+    desc: 'Energy keeps a soft hum between beats. Pulse gives one short hit on each beat. The same for every toy.',
+    keywords: ['toy', 'lovense', 'energy', 'pulse', 'mode', 'feel', 'beats'] },
+  { page: 'toys', id: 'toysTiming', label: 'Timing and Test the toy',
+    desc: 'How early each change is sent, so the toy is on the beat, and a short test buzz.',
+    keywords: ['toy', 'lovense', 'lead', 'latency', 'late', 'early', 'delay', 'test', 'buzz', 'ms'] },
+  { page: 'toys', id: 'toysFollow', label: 'Follow the beats on Stage',
+    desc: 'While Stage plays, Vault itself talks to Lovense Remote, so the toy keeps going when this tab is in the background. Full Stage only.',
+    keywords: ['stage', 'toy', 'lovense', 'vibe', 'vibrate', 'vibration', 'beats', 'beat', 'music', 'sync', 'background'] },
 
   // Keyboard shortcuts (its rows are searched from shortcuts.js as well)
   { page: 'shortcuts', id: 'shortcutsList', label: 'Keyboard shortcuts',
