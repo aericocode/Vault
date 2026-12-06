@@ -277,11 +277,29 @@
     ov.remove();
   }
 
+  /* The page after an unlock must never stay behind the unlocking screen with
+     no way on. The library's own load takes it away when the first pictures
+     are in, on an error (finishBoot) or when the library is locked again (the
+     plain lock screen). Two more ways out, both on events, never on a timer
+     (a slow drive can take a minute, and "Still working…" says so):
+     - the server stops answering (Library's "Can't reach Vault"): the page
+       comes in, so that notice and its Try again can be seen;
+     - every script has run and the library load never started (a script
+       failed): the page comes in as it is. */
+  let loading = false;
+  function noteLoading() { loading = true; }
+  if (boot) {
+    window.addEventListener('vault:server-state', (e) => {
+      if (e && e.detail && e.detail.offline) finishBoot();
+    });
+    window.addEventListener('load', () => { if (!loading) finishBoot(); });
+  }
+
   window.VaultUnlock = {
     STEPS, LOCK_SVG, SLOW_MS,
     ringHtml, statusHtml,
     start, setStep, stop, active, carryOver,
-    mountBoot, bootActive, bootStep, bootPreparing, finishBoot, cancelBoot,
+    mountBoot, bootActive, bootStep, bootPreparing, finishBoot, cancelBoot, noteLoading,
     get bootElement() { return bootEl; },
   };
 })();

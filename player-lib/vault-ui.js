@@ -87,6 +87,9 @@
 
   // Settings applies a rename live, with no reload, through this.
   window.vaultApplyInstanceName = applyInstanceName;
+  // The library found itself locked while the page from an unlock was still
+  // loading (player-lib/database.js): the plain lock screen, with its form.
+  window.vaultShowLockScreen = () => enterLockedUi();
 
   /* ── Status + logo rendering ─────────────────────────────────────────── */
 

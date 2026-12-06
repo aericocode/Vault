@@ -377,6 +377,108 @@ test('the sync unlock and a plain lock still work as before', async (t) => {
   assert.strictEqual(vault.unlock(PASS).locked, false, 'unlocked already: status, as before');
   await vault.lock({ force: true });
   assert.deepStrictEqual(vault.unlockProgress(), { state: 'idle' }, 'a lock resets the progress');
+  // Once lock() has answered, no lock counts as running: an unlock right away works.
+  assert.strictEqual(vault.unlock(PASS).locked, false);
+  await vault.lock({ force: true });
+});
+
+test('an unlock while a lock is still closing waits for it, then opens: never "already open"', async (t) => {
+  if (!cipher) { t.skip('this build has no SQLite cipher'); return; }
+  if (vault.isLocked()) await vault.unlockInSteps(PASS);
+  const sess = require('../lib/stream/session');
+  const origStop = sess.stopAll;
+  let release;
+  sess.stopAll = () => new Promise((r) => { release = r; });   // a stream producer slow to exit
+  try {
+    const lk = vault.lock({ force: true });
+    await new Promise(r => setImmediate(r));
+    assert.strictEqual(vault.isLocked(), true, 'the gate is closed');
+    assert.strictEqual(db.isOpen(), true, 'but the old connection is not closed yet');
+    // A wrong password is still refused at once, without waiting for the lock.
+    const t0 = Date.now();
+    await assert.rejects(vault.unlockInSteps('not-it'), { code: 'VAULT_WRONG_PASS' });
+    assert.ok(Date.now() - t0 < 2000);
+    const u = request('POST', '/api/vault/unlock', { pass: PASS });
+    await new Promise(r => setTimeout(r, 150));
+    assert.strictEqual(vault._unlockRun, null, 'no unlock run starts while the lock closes');
+    release();
+    assert.strictEqual((await lk).locked, true);
+    const res = await u;
+    assert.strictEqual(res.status, 200, JSON.stringify(res.json));
+    assert.strictEqual(res.json.locked, false);
+  } finally {
+    sess.stopAll = origStop;
+    if (release) release();
+  }
+  assert.strictEqual(vault.isLocked(), false);
+  assert.strictEqual(db.isOpen(), true);
+  assert.deepStrictEqual(vault.unlockProgress(), { state: 'done' });
+  assert.strictEqual(db.get().prepare('SELECT COUNT(*) AS n FROM media').get().n, 1);
+});
+
+test('the library still open at the last step: a plain 409 to try again, never "already open"', async (t) => {
+  if (!cipher) { t.skip('this build has no SQLite cipher'); return; }
+  await relock();
+  const orig = db.isOpen;
+  db.isOpen = () => true;   // as if a lock had not closed the library yet
+  try {
+    const res = await request('POST', '/api/vault/unlock', { pass: PASS });
+    assert.strictEqual(res.status, 409);
+    assert.strictEqual(res.json.code, 'VAULT_UNLOCK_BUSY');
+    assert.doesNotMatch(res.json.error, /already open|—/);
+  } finally {
+    db.isOpen = orig;
+  }
+  assert.strictEqual(vault.isLocked(), true);
+  assert.strictEqual(db.isOpen(), false);
+  assert.strictEqual(secureAssets.sealed(), true);
+});
+
+test('Unlock pressed after a lock cancelled an unlock: it starts afresh instead of sharing the cancelled one', async (t) => {
+  if (!cipher) { t.skip('this build has no SQLite cipher'); return; }
+  await relock();
+  let lockDone = null;
+  let second = null;
+  const off = vault.onUnlockProgress(() => {
+    const p = vault.unlockProgress();
+    if (p.state === 'running' && p.step === 2 && !lockDone) {
+      lockDone = vault.lock();
+      second = vault.unlockInSteps(PASS).then(st => st, e => e);   // pressed right after the lock
+    }
+  });
+  let first;
+  try {
+    first = await vault.unlockInSteps(PASS).then(st => st, e => e);
+  } finally {
+    off();
+  }
+  assert.strictEqual(first.code, 'VAULT_UNLOCK_CANCELLED', 'the cancelled unlock says so');
+  assert.strictEqual((await lockDone).locked, true);
+  const st = await second;
+  assert.ok(!(st instanceof Error), st && st.message);
+  assert.strictEqual(st.locked, false, 'the later Unlock opened the library');
+  assert.strictEqual(vault.isLocked(), false);
+  assert.deepStrictEqual(vault.unlockProgress(), { state: 'done' });
+  // A wrong password pressed after the lock is refused as usual.
+  await relock();
+  let wrong = null;
+  let lk2 = null;
+  const off2 = vault.onUnlockProgress(() => {
+    const p = vault.unlockProgress();
+    if (p.state === 'running' && p.step === 2 && !lk2) {
+      lk2 = vault.lock();
+      wrong = vault.unlockInSteps('not-it').then(() => null, e => e.code);
+    }
+  });
+  try {
+    await assert.rejects(vault.unlockInSteps(PASS), { code: 'VAULT_UNLOCK_CANCELLED' });
+  } finally {
+    off2();
+  }
+  await lk2;
+  assert.strictEqual(await wrong, 'VAULT_WRONG_PASS');
+  assert.strictEqual(vault.isLocked(), true);
+  assert.strictEqual(db.isOpen(), false);
 });
 
 /* ── The lock screen's side (player-lib/unlock-progress.js) ───────────── */
@@ -392,12 +494,17 @@ function loadProgressUi(stored) {
       removeItem: k => store.delete(k),
     },
     document: { documentElement: { classList: { add: c => classes.add(c), remove: c => classes.delete(c) } }, body: null },
-    window: {},
-    CustomEvent: class {},
+    window: {
+      addEventListener: (n, fn) => { (listeners[n] = listeners[n] || []).push(fn); },
+      dispatchEvent: (e) => { for (const fn of listeners[e.type] || []) fn(e); },
+    },
+    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
   };
+  const listeners = {};
+  const fire = (type, detail) => { for (const fn of listeners[type] || []) fn({ type, detail }); };
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'player-lib', 'unlock-progress.js'), 'utf8'), ctx);
-  return { ui: ctx.window.VaultUnlock, store, classes };
+  return { ui: ctx.window.VaultUnlock, store, classes, ctx, fire };
 }
 
 function stubOverlay() {
@@ -448,4 +555,63 @@ test('lock screen: a marker is used once, and a bad or old one is ignored', () =
     const b = loadProgressUi(bad);
     assert.strictEqual(b.classes.has('vault-unlock-boot'), false, bad);
   }
+});
+
+/** A body to mount the unlocking screen in, for the page after the reload. */
+function withBody(ctx) {
+  const children = [];
+  ctx.document.body = { children, offsetWidth: 0, appendChild: (n) => { children.push(n); n.isConnected = true; } };
+  ctx.document.createElement = () => {
+    const ov = stubOverlay();
+    Object.assign(ov, { dataset: {}, isConnected: false, innerHTML: '', addEventListener() {},
+      remove() { ov.isConnected = false; const i = children.indexOf(ov); if (i >= 0) children.splice(i, 1); } });
+    return ov;
+  };
+  return children;
+}
+
+test('the page after an unlock: the unlocking screen always gives way', () => {
+  const marker = () => JSON.stringify({ step: 4, t0: Date.now() - 2000, name: 'Vault', h: 362 });
+  // The server stops answering while the page loads: the page comes in, so
+  // its "Can't reach Vault" notice can be seen.
+  {
+    const a = loadProgressUi(marker());
+    const kids = withBody(a.ctx);
+    a.ui.mountBoot();
+    a.ui.noteLoading();
+    assert.strictEqual(a.ui.bootActive(), true);
+    a.fire('vault:server-state', { offline: false });
+    assert.strictEqual(a.ui.bootActive(), true, 'back online: nothing changes');
+    a.fire('vault:server-state', { offline: true });
+    assert.strictEqual(a.ui.bootActive(), false);
+    assert.strictEqual(a.classes.has('vault-unlock-boot'), false);
+    void kids;
+  }
+  // Every script ran and the library load never started: the page comes in.
+  {
+    const b = loadProgressUi(marker());
+    withBody(b.ctx);
+    b.ui.mountBoot();
+    b.fire('load');
+    assert.strictEqual(b.ui.bootActive(), false);
+  }
+  // The library load did start: a slow load keeps the screen, with no timer.
+  {
+    const c = loadProgressUi(marker());
+    withBody(c.ctx);
+    c.ui.mountBoot();
+    c.ui.noteLoading();
+    c.fire('load');
+    assert.strictEqual(c.ui.bootActive(), true);
+    c.ui.cancelBoot();
+    assert.strictEqual(c.ui.bootActive(), false);
+  }
+  // The library's load: an error takes it away (finishBoot), and a library
+  // found locked shows the plain lock screen through vault-ui.
+  const dbSrc = fs.readFileSync(path.join(__dirname, '..', 'player-lib', 'database.js'), 'utf8').replace(/\r\n/g, '\n');
+  assert.match(dbSrc, /unlockUi\.noteLoading\(\)/);
+  assert.match(dbSrc, /state === 'locked'[\s\S]{0,800}window\.vaultShowLockScreen\(\)/);
+  assert.match(dbSrc, /catch \(err\) \{[\s\S]{0,300}VaultUnlock\.finishBoot\(\)/);
+  const uiSrc = fs.readFileSync(path.join(__dirname, '..', 'player-lib', 'vault-ui.js'), 'utf8');
+  assert.match(uiSrc, /window\.vaultShowLockScreen = \(\) => enterLockedUi\(\)/);
 });

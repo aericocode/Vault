@@ -207,7 +207,7 @@ app.post('/api/vault/unlock', async (req, res) => {
     res.json(await vault.unlockInSteps(String(req.body?.pass ?? '')));
   } catch (err) {
     const status = err.code === 'VAULT_WRONG_PASS' ? 401
-      : err.code === 'VAULT_UNLOCK_CANCELLED' ? 409
+      : (err.code === 'VAULT_UNLOCK_CANCELLED' || err.code === 'VAULT_UNLOCK_BUSY') ? 409
       : 500;
     res.status(status).json({ error: err.message, code: err.code });
   }

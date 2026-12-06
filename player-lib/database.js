@@ -29,6 +29,7 @@ async function loadDatabase() {
     // step 5 ("Loading your files"), with the "preparing" parts while the
     // server gets search ready (player-lib/unlock-progress.js).
     const unlockUi = window.VaultUnlock || null;
+    if (unlockUi) unlockUi.noteLoading();
     const boot = Library.boot((index) => {
       showPreparingScreen(index);
       if (unlockUi) unlockUi.bootPreparing(index);
@@ -50,7 +51,13 @@ async function loadDatabase() {
     if (state === 'locked') {
       // Vault locked — the lock screen (vault-ui.js) owns the UI; keep the
       // library empty rather than surfacing an error toast.
-      if (unlockUi) unlockUi.cancelBoot();
+      // After an unlock (locked again meanwhile): the unlocking screen gives
+      // way to the plain lock screen with its form, now, not at the next
+      // status check.
+      if (unlockUi && unlockUi.bootActive()) {
+        if (typeof window.vaultShowLockScreen === 'function') window.vaultShowLockScreen();
+        else unlockUi.cancelBoot();
+      }
       const el = document.getElementById('totalCount');
       if (el) el.textContent = '🔒 Vault locked';
       return;
