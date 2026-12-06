@@ -392,5 +392,5 @@ test('watchers: every unlock catches up, the first after a locked start too; a p
   const src = fs.readFileSync(path.join(__dirname, '..', 'lib', 'watchers', 'index.js'), 'utf8');
   assert.ok(src.includes("else if (e === 'unlocked') open('unlock');"));
   assert.ok(src.includes("const t = setTimeout(() => open('start'), 3000);"));
-  assert.ok(src.includes("settle.after('watch-catchup', () => manager().catchUpAll());"), 'the job waits for the walks');
+  assert.ok(src.includes("settle.after('watch-catchup', () => capped(manager().catchUpAll(), CATCHUP_JOB_CAP_MS));"), 'the job waits for the walks, at most the cap');
 });

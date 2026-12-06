@@ -271,6 +271,7 @@ test('after an unlock the index step runs after the response, reporting preparin
       // drift check waits for the quiet start, lib/settle.js), so the step may
       // finish between the two requests.
       if (q.search.indexState !== 'building') {
+        assert.strictEqual(q.search.indexState, 'ready');
         const after = await (await fetch(`${base}/api/library/version`)).json();
         assert.strictEqual(after.index.state, 'ready', JSON.stringify(q.search));
       } else {

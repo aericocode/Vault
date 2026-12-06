@@ -609,6 +609,26 @@ test('catchUpAll resolves when its walks have run, or when a lock stops them', a
   assert.ok(stopped);
 });
 
+test('a walk that never answers: the catch-up job gives the queue back after its cap, the walk carries on until a lock', async () => {
+  const { capped } = require('../lib/settle');
+  const { m, disk, state } = setup();
+  disk.hold.set(ROOT, new Promise(() => {}));   // opendir never returns
+  m.start();
+  let walksDone = false;
+  const walks = m.catchUpAll().then(() => { walksDone = true; });
+  const run = m.runCatchUps();
+  const t0 = Date.now();
+  await capped(walks, 50);
+  assert.ok(Date.now() - t0 < 1000, 'the job returned');
+  assert.strictEqual(walksDone, false, 'the walk was not aborted');
+  assert.ok(m.scanning, 'still walking');
+  state.locked = true;
+  m.stop();
+  await walks;
+  assert.ok(walksDone, 'a lock still ends the wait');
+  void run;
+});
+
 test('Pause all stops watching until Resume, which catches up', async () => {
   const { m, disk, state } = setup();
   m.start();

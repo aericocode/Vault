@@ -210,7 +210,7 @@ function startIndexing(vault, { log = console.log } = {}) {
       while (alive()) {
         const busy = liveDb();
         if (!busy || !busy.open || !libraryIndex.status(busy).phase) break;
-        await new Promise(r => setTimeout(r, 1000));
+        await new Promise((r) => { const t = setTimeout(r, 1000); if (t.unref) t.unref(); });
       }
       const cur = liveDb();
       if (!alive() || !cur || !cur.open) return;
