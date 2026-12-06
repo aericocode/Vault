@@ -16,9 +16,13 @@ const vm = require('node:vm');
 const MAX_ID = 80000;        // the fake library: ids 1..80000
 const OFFLINE_FROM = 90000;  // asking for these fails like a dropped connection
 
-function loadLibrary() {
+function loadLibrary({ versionStatus = 200, setTimeoutFn = setTimeout } = {}) {
   const calls = { rows: 0 };
+  const listeners = {};
   const fakeFetch = async (url, opts = {}) => {
+    if (String(url) === '/api/library/version') {
+      return { ok: versionStatus === 200, status: versionStatus, json: async () => ({ version: 1, index: { state: 'ready' } }) };
+    }
     if (String(url) === '/api/media/rows') {
       calls.rows++;
       const { ids } = JSON.parse(opts.body);
@@ -32,17 +36,35 @@ function loadLibrary() {
     return { ok: false, status: 404, json: async () => ({}) };
   };
   const ctx = {
-    console, setTimeout, clearTimeout, Promise, Map, Set, Uint32Array, Uint8Array, DataView, JSON, Math, Date, Error, TypeError, Number, String, Array, Object,
+    console, setTimeout: setTimeoutFn, clearTimeout, Promise, Map, Set, Uint32Array, Uint8Array, DataView, JSON, Math, Date, Error, TypeError, Number, String, Array, Object,
     setInterval: () => 0,
     fetch: fakeFetch,
     CustomEvent: class { constructor(name, o) { this.type = name; this.detail = o && o.detail; } },
     document: { hidden: false, getElementById: () => null, addEventListener: () => {} },
   };
-  ctx.window = { dispatchEvent: () => true, addEventListener: () => {} };
+  ctx.window = {
+    dispatchEvent: () => true,
+    addEventListener: (name, fn) => { (listeners[name] = listeners[name] || []).push(fn); },
+  };
   vm.createContext(ctx);
   const src = fs.readFileSync(path.join(__dirname, '..', 'player-lib', 'library.js'), 'utf8');
   vm.runInContext(`${src}\n;globalThis.__Library = Library;`, ctx);
-  return { Library: ctx.__Library, calls };
+  const fire = (name) => { for (const fn of listeners[name] || []) fn({ type: name }); };
+  return { Library: ctx.__Library, calls, fire };
+}
+
+/** A setTimeout that only runs the given delay's callbacks when asked. */
+function heldTimers(holdMs) {
+  const held = [];
+  const fn = (cb, ms, ...a) => (ms === holdMs ? (held.push(cb), 0) : setTimeout(cb, ms, ...a));
+  return { fn, runHeld: () => { for (const cb of held.splice(0)) cb(); } };
+}
+const settle = () => new Promise(r => setTimeout(r, 20));
+async function opened(p) {
+  let done = false;
+  p.then(() => { done = true; });
+  await settle();
+  return done;
 }
 
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
@@ -95,4 +117,47 @@ test('missing records are counted as gone; a failed request is an error in stric
   assert.strictEqual(nulls(loose), 2);
   await assert.rejects(Library.fetchRows([4, OFFLINE_FROM + 2], { strict: true }),
     (err) => err instanceof Library.RowsUnavailable && err.count === 2 && /could not be loaded/.test(err.message));
+});
+
+/* Start-up reads the grid does not need wait for the first screen of
+   pictures (Library.afterFirstPictures), with a 1.5 s fallback and the first
+   click or key; never while the library is locked. */
+
+test('afterFirstPictures: opens when the pictures are in, once the start-up check is done', async () => {
+  const t = heldTimers(1500);
+  const { Library } = loadLibrary({ setTimeoutFn: t.fn });
+  const p = Library.afterFirstPictures();
+  assert.strictEqual(await opened(p), false, 'nothing before the pictures');
+  Library.firstPicturesShown();
+  assert.strictEqual(await opened(p), false, 'still waits for the start-up check (boot)');
+  assert.strictEqual(await Library.boot(), 'ready');
+  assert.strictEqual(await opened(p), true);
+  assert.strictEqual(Library.firstPicturesDone, true);
+});
+
+test('afterFirstPictures: the 1.5 s fallback and the first key or click open it too', async () => {
+  const t = heldTimers(1500);
+  const a = loadLibrary({ setTimeoutFn: t.fn });
+  await a.Library.boot();
+  assert.strictEqual(await opened(a.Library.afterFirstPictures()), false);
+  t.runHeld();   // 1.5 s later
+  assert.strictEqual(await opened(a.Library.afterFirstPictures()), true);
+
+  for (const ev of ['pointerdown', 'keydown']) {
+    const b = loadLibrary({ setTimeoutFn: heldTimers(1500).fn });
+    await b.Library.boot();
+    assert.strictEqual(await opened(b.Library.afterFirstPictures()), false);
+    b.fire(ev);
+    assert.strictEqual(await opened(b.Library.afterFirstPictures()), true, ev);
+  }
+});
+
+test('afterFirstPictures: a locked library never opens it (the unlock reloads the page)', async () => {
+  const t = heldTimers(1500);
+  const { Library, fire } = loadLibrary({ versionStatus: 423, setTimeoutFn: t.fn });
+  assert.strictEqual(await Library.boot(), 'locked');
+  Library.firstPicturesShown();
+  t.runHeld();
+  fire('pointerdown');
+  assert.strictEqual(await opened(Library.afterFirstPictures()), false);
 });

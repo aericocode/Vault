@@ -74,6 +74,7 @@
   async function init() {
     try {
       await afterFirstResults();
+      if (typeof Library !== 'undefined' && Library.afterFirstPictures) await Library.afterFirstPictures();
       const resp = await fetch('/api/gamify/status');
       const status = await resp.json();
       if (!status.enabled) return; // hard off (--no-gamify) — zero UI

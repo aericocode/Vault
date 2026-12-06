@@ -26,6 +26,8 @@ function switchTab(tab) {
   }
   const prev = currentTab;
   currentTab = tab;
+  // Away from the Library's first screen: what waited for its pictures goes now.
+  if (tab !== 'library' && typeof Library !== 'undefined' && Library.firstPicturesShown) Library.firstPicturesShown();
 
   document.querySelectorAll('.app-tab').forEach(b =>
     b.classList.toggle('active', b.dataset.tab === tab));

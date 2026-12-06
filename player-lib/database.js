@@ -58,8 +58,9 @@ async function loadDatabase() {
     const facets = Library.refreshFacets();
 
     // Show WHICH database file this server is serving (catches accidentally
-    // launching against a test/other DB — the count alone can't tell you)
-    fetch('/api/dbinfo').then(r => r.ok ? r.json() : null).then(info => {
+    // launching against a test/other DB — the count alone can't tell you).
+    // After the first screen of pictures: nothing there waits for it.
+    Library.afterFirstPictures().then(() => fetch('/api/dbinfo')).then(r => r.ok ? r.json() : null).then(info => {
       if (!info) return;
       const el = document.getElementById('totalCount');
       if (el && !document.getElementById('dbFileName')) {

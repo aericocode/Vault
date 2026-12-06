@@ -1320,10 +1320,37 @@ window.addEventListener('keydown', (e) => {
 
 window.addEventListener('resize', () => stClosePops());
 
-// Studio names for tile tags and File Info rows, once at start.
+// Studio names for tile tags and File Info rows, once at start: after the
+// first screen of pictures (Library.afterFirstPictures), so this never holds
+// one of the browser's few connections while those load.
 async function stLoadNames() {
-  try { stRemember((await stApi('/api/studios?sort=name&filter=all&limit=1000', { background: true })).studios); } catch {}
-  if (typeof renderResults === 'function' && typeof Library !== 'undefined' && Library.length && Library.length()) renderResults();
+  if (typeof Library !== 'undefined' && Library.afterFirstPictures) await Library.afterFirstPictures();
+  let list = null;
+  try { list = (await stApi('/api/studios?sort=name&filter=all&limit=1000', { background: true })).studios; } catch {}
+  if (!list || !list.length) return;
+  stRemember(list);
+  stPatchTileTags();
+}
+
+/** Put the studio tags the names just made known on the tiles already drawn, without redrawing them. */
+function stPatchTileTags() {
+  if (typeof Library === 'undefined') return;
+  document.querySelectorAll('#resultsGrid .media-tile[data-id]').forEach((tile) => {
+    const thumb = tile.querySelector(':scope > .tile-thumb');
+    const media = Library.row(Number(tile.dataset.id));
+    if (!thumb || !media) return;
+    const html = studiosTileTagHtml(media);
+    const old = thumb.querySelector(':scope > .st-tag');
+    if (old) {
+      if (old.outerHTML === html) return;
+      if (html) old.outerHTML = html; else old.remove();
+    } else if (html) {
+      // Where renderTile puts it: after the duration and watch tags.
+      const before = thumb.querySelector(':scope > .tile-hotdone') || thumb.querySelector(':scope > .tile-duration')
+        || thumb.querySelector(':scope > .tile-type-icon');
+      if (before) before.insertAdjacentHTML('afterend', html); else thumb.insertAdjacentHTML('beforeend', html);
+    }
+  });
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { stWire(); stLoadNames(); });

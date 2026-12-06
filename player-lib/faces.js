@@ -2378,7 +2378,12 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && facesWatching) facesRefreshStatus();
 });
 
-// Boot: learn whether the feature is on. A locked vault answers 423 and the
-// feature simply stays dark until the unlock reloads the page.
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => facesRefreshStatus());
-else facesRefreshStatus();
+// Boot: learn whether the feature is on, once the first screen of pictures
+// is in (Library.afterFirstPictures; at once when Vault starts on another
+// tab). A locked vault is never asked: the unlock reloads the page.
+function facesBootStatus() {
+  const after = typeof Library !== 'undefined' && Library.afterFirstPictures ? Library.afterFirstPictures() : Promise.resolve();
+  after.then(() => facesRefreshStatus());
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', facesBootStatus);
+else facesBootStatus();

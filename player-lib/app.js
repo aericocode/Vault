@@ -221,16 +221,21 @@ document.getElementById('resultsGrid')?.addEventListener('click', (e) => {
 });
 
 // Search input handler — wait for a pause in the typing before asking the
-// server, scaled up for big libraries and for fuzzy mode (the heavy one), so
-// a fast typist sends one search rather than one per letter.
+// server, so a fast typist sends one search rather than one per letter. The
+// server answers a search in about 10 ms at 80k files, so the pause is short;
+// it grows a little past 500,000 files and for fuzzy mode (the heavy one).
 const searchInput = document.getElementById('searchInput');
 let _searchTimer = null;
 
+/** The pause after the last key, for a library of `total` files. */
+function searchDebounceFor(total, fuzzy) {
+  const base = total > 500000 ? 250 : 150;
+  return fuzzy ? base + 100 : base;
+}
+
 function searchDebounceMs() {
   const n = (typeof Library !== 'undefined' && Library.facets && Library.facets.total) || 0;
-  const base = n > 4000 ? 350 : n > 1000 ? 250 : 150;
-  const fuzzy = document.getElementById('fuzzySearch')?.checked;
-  return fuzzy ? base + 150 : base;
+  return searchDebounceFor(n, !!document.getElementById('fuzzySearch')?.checked);
 }
 
 /** Run a search still waiting out its debounce now, so an action taken right

@@ -657,3 +657,56 @@ test('fix round 1: folder ties, separators, invisible characters, NFKC, links', 
     assert.deepStrictEqual([r.status, r.body.code], [400, 'BAD_URL'], u);
   }
 });
+
+test('list counts and covers follow every kind of write, also ones made straight in the database (per-version cache)', async () => {
+  const s = await mkStudio('Cache Check Co');
+  const listed = async () => (await get('/api/studios?sort=name&filter=all&limit=500')).body.studios.find(x => x.id === s.id);
+  const v1 = addFile('cachecheck/a.mp4', 'video', { studio: s.id });
+  const v2 = addFile('cachecheck/b.mp4', 'video', { studio: s.id });
+  const p1 = addFile('cachecheck/c.jpg', 'image', { studio: s.id });
+  const shape = (x) => [x.files, x.videos, x.photos];
+  let x = await listed();
+  assert.deepStrictEqual(shape(x), [3, 2, 1]);
+  assert.strictEqual(x.coverUrl.split('?')[0], `/thumb/${v1}`);
+  // Asked again with nothing changed: the same answer (from the cache).
+  assert.deepStrictEqual(await listed(), x);
+
+  // Through the API: a file taken out of the studio.
+  assert.strictEqual((await post('/api/media/studio', { ids: [v2], studioId: null })).status, 200);
+  assert.deepStrictEqual(shape(await listed()), [2, 1, 1]);
+  // Straight in the database (another process, the CLI, an older Vault):
+  sql().prepare('UPDATE media SET user_trashed = 1 WHERE id = ?').run(v1);     // trashed
+  x = await listed();
+  assert.deepStrictEqual(shape(x), [1, 0, 1]);
+  assert.strictEqual(x.coverUrl.split('?')[0], `/thumb/${p1}`, 'the cover moves to the next file');
+  sql().prepare('UPDATE media SET user_trashed = 0 WHERE id = ?').run(v1);     // back from the trash
+  assert.deepStrictEqual(shape(await listed()), [2, 1, 1]);
+  sql().prepare("UPDATE media SET media_type = 'document' WHERE id = ?").run(p1);   // type change
+  assert.deepStrictEqual(shape(await listed()), [1, 1, 0]);
+  sql().prepare('UPDATE media SET thumb_version = 7 WHERE id = ?').run(v1);    // new thumbnail
+  assert.match((await listed()).coverUrl, new RegExp(`^/thumb/${v1}[?]v=7`));
+  sql().prepare('DELETE FROM media WHERE id = ?').run(v1);                      // deleted
+  assert.deepStrictEqual(shape(await listed()), [0, 0, 0]);
+  addFile('cachecheck/d.gif', 'gif', { studio: s.id });                        // imported
+  assert.deepStrictEqual(shape(await listed()), [1, 0, 1]);
+  sql().prepare('UPDATE media SET studio_id = ? WHERE id = ?').run(s.id, v2);  // put back in
+  assert.deepStrictEqual(shape(await listed()), [2, 1, 1]);
+});
+
+test('the list reads the studio index, not every file: plans use idx_media_studio_grid (built with the other library indexes)', () => {
+  const libraryIndex = require('../lib/library-index');
+  assert.ok(libraryIndex.INDEXES.some(([n]) => n === 'idx_media_studio_grid'));
+  assert.ok(libraryIndex.hasIndex(sql(), 'idx_media_studio_grid'));
+  const src = fs.readFileSync(path.join(__dirname, '..', 'lib', 'studios.js'), 'utf8');
+  // The exact statements fileStats() and firstFiles() run for the whole list.
+  const GRID = "('video', 'audio', 'image', 'gif', 'mix')";
+  const plans = [
+    `SELECT studio_id AS sid, COUNT(*) AS files, SUM(media_type = 'video') AS videos, SUM(media_type IN ('image', 'gif')) AS photos
+      FROM media WHERE studio_id IS NOT NULL AND +user_trashed = 0 AND +media_type IN ${GRID} GROUP BY studio_id`,
+    `SELECT m.studio_id AS sid, m.id, m.thumb_version FROM media m JOIN (SELECT studio_id, MIN(id) AS mid FROM media WHERE studio_id IS NOT NULL
+      AND +user_trashed = 0 AND +media_type IN ('video', 'image', 'gif') GROUP BY studio_id) f ON f.mid = m.id`,
+  ].map(q => sql().prepare(`EXPLAIN QUERY PLAN ${q}`).all().map(r => r.detail).join(' | '));
+  assert.ok(src.includes('AND +user_trashed = 0 AND +media_type IN ${GRID_SQL}'), 'fileStats keeps the planner hints');
+  assert.ok(src.includes("AND +user_trashed = 0\n      AND +media_type IN ('video', 'image', 'gif')") || src.includes("AND +user_trashed = 0\r\n      AND +media_type IN ('video', 'image', 'gif')"), 'firstFiles keeps the planner hints');
+  for (const p of plans) assert.match(p, /USING COVERING INDEX idx_media_studio_grid/, p);
+});

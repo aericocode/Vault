@@ -122,6 +122,9 @@ const StreamTags = (() => {
     st.loading = (async () => {
       try {
         await loadLanes();
+        // Every file's tags: after the first screen of pictures (the tags
+        // paint onto the tiles already drawn when they come).
+        if (typeof Library !== 'undefined' && Library.afterFirstPictures) await Library.afterFirstPictures();
         const all = await api('/api/stream-tags/assignments');
         st.byMedia = new Map();
         for (const [m, t] of all.rows || []) {

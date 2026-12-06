@@ -194,15 +194,25 @@
     return raw.replace(/^~\s*/, 'about ');
   }
 
-  async function loadServerSettings() {
+  /**
+   * downloadsAfterPictures (the page start): the model downloads answer is
+   * only read by Settings, so it is asked once the first screen of pictures
+   * is in (Library.afterFirstPictures) and the call does not wait for it.
+   */
+  async function loadServerSettings({ downloadsAfterPictures = false } = {}) {
     try {
       const resp = await fetch('/api/settings/app');
       if (!resp.ok) return false;      // 423 while locked, or an older server
       server = { ...server, ...(await resp.json()), reachable: true };
-      try {
-        const md = await fetch('/api/settings/model-downloads');
-        if (md.ok) modelDl = { ...modelDl, ...(await md.json()) };
-      } catch {}
+      const loadDownloads = async () => {
+        try {
+          const md = await fetch('/api/settings/model-downloads');
+          if (md.ok) modelDl = { ...modelDl, ...(await md.json()) };
+        } catch {}
+      };
+      if (downloadsAfterPictures && typeof Library !== 'undefined' && Library.afterFirstPictures) {
+        Library.afterFirstPictures().then(loadDownloads);
+      } else await loadDownloads();
       return true;
     } catch { return false; }
   }
@@ -5314,7 +5324,7 @@
     // Warm the server-owned cache so the first modal open shows real values
     // rather than the defaults. Best-effort — a locked vault answers 423.
     // The same answer carries the settings file copy (see "Lasting copy").
-    loadServerSettings().then(ok => { if (ok) syncFromServer(server); });
+    loadServerSettings({ downloadsAfterPictures: true }).then(ok => { if (ok) syncFromServer(server); });
   }
 
   if (document.readyState === 'loading') {
@@ -5329,5 +5339,9 @@
 
   // Same signal, different job: only ask about missing files once there IS a
   // library, so a locked vault or a failed load never shows the banner.
-  window.addEventListener('vault:library-loaded', () => checkMissingFiles(false), { once: true });
+  // After the first screen of pictures too: the banner can wait for them.
+  window.addEventListener('vault:library-loaded', () => {
+    const after = typeof Library !== 'undefined' && Library.afterFirstPictures ? Library.afterFirstPictures() : Promise.resolve();
+    after.then(() => checkMissingFiles(false));
+  }, { once: true });
 })();

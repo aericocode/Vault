@@ -838,10 +838,39 @@ const Library = (() => {
       }
       await new Promise(r => setTimeout(r, v ? 1000 : 1500));
     }
+    _bootState = state;
     _bootOpen();
     startPolling();
     return state;
   }
+
+  /* ── After the first screen of pictures ───────────────────────────────
+     The browser sends at most six requests to Vault at a time. Start-up
+     reads the grid does not need (studio names, face search status, the
+     database name, stream tags, model downloads, the missing files count)
+     wait until the first screen of thumbnails has loaded, so they never hold
+     a connection those pictures are queued behind. They go anyway after
+     FIRST_PICTURES_FALLBACK_MS, or at the first click or key press. Never
+     while the library is locked: the unlock reloads the page. */
+
+  const FIRST_PICTURES_FALLBACK_MS = 1500;
+  let _bootState = null;
+  let _firstPicturesOpen;
+  let _firstPicturesAsked = false;
+  const firstPictures = new Promise(r => { _firstPicturesOpen = r; });
+
+  /** Resolves once the first screen of pictures is in (or the fallback). */
+  function afterFirstPictures() { return firstPictures; }
+
+  /** The first screen of pictures loaded (cards.js), or the fallback ran out. */
+  function firstPicturesShown() {
+    if (_firstPicturesAsked) return;
+    _firstPicturesAsked = true;
+    bootGate.then(() => { if (_bootState !== 'locked') _firstPicturesOpen(); });
+  }
+
+  setTimeout(firstPicturesShown, FIRST_PICTURES_FALLBACK_MS);
+  for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, firstPicturesShown, { capture: true, once: true });
 
   /* ── Lock ───────────────────────────────────────────────────────────── */
 
@@ -916,6 +945,8 @@ const Library = (() => {
     row, rowByPath, eachCachedRow, fetchRows, needsFetch, rowsForRange, putRow, patchRow, forget, pin, isPinned,
     query, settled, queryOnce, setEmpty, firstPageShown, shuffle, idsSummary,
     refreshFacets, boot, resumeDeferred, ownWrite, clear,
+    afterFirstPictures, firstPicturesShown,
+    get firstPicturesDone() { return _firstPicturesAsked; },
     invalidateRows: markAllStale,
     /** A query failed for want of a server: re-run it once polling gets an answer. */
     noteServerLost() { _lostServer = true; setOffline(true); },

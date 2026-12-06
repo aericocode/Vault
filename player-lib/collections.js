@@ -216,7 +216,15 @@ async function loadCollections() {
   }
   renderCollectionHeader();
   renderCollectionsTabBar();
-  if (typeof renderResults === 'function') renderResults();
+  // The grid shows the list only on the Collections tab or inside an open
+  // collection; anywhere else (the Library at start) it has nothing to redraw.
+  const gridUsesList = (typeof currentTab !== 'undefined' && currentTab === 'collections') || activeCollectionId != null;
+  if (gridUsesList && typeof renderResults === 'function') renderResults();
+  else {
+    // What a grid render would have refreshed beside the tiles.
+    if (typeof renderSelectionBar === 'function') renderSelectionBar();
+    if (typeof dockAfterGridRender === 'function') dockAfterGridRender();
+  }
 }
 
 

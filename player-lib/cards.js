@@ -365,7 +365,9 @@ function renderResults() {
   if (!_inRenderCorrection) {
     _inRenderCorrection = true;
     try {
-      if (remeasureGridChrome()) renderResults();
+      // The new heights only redraw the page when they change how many tiles
+      // fit; otherwise the tiles on screen just take the new row height.
+      if (remeasureGridChrome() && updateGridLayout()) renderResults();
       fitRowHeight();
     } finally {
       _inRenderCorrection = false;
@@ -415,6 +417,29 @@ function markFirstTiles(n) {
   if (_firstTilesMarked || !n) return;
   _firstTilesMarked = true;
   try { performance.mark('vault-first-tiles'); } catch {}
+  watchFirstPictures();
+}
+
+/* Tell Library once every thumbnail on the first screen has loaded (or
+   failed, or was hidden for having none), so the start-up reads that waited
+   for them go out (Library.afterFirstPictures). Checked every 50 ms: an
+   encrypted library's pictures arrive as blobs set later, which no load
+   listener on the markup would see. Library's own fallback covers the rest. */
+function watchFirstPictures() {
+  if (typeof Library.firstPicturesShown !== 'function') return;
+  const grid = document.getElementById('resultsGrid');
+  const shown = (img) => !img.isConnected || img.style.display === 'none' || (!!img.getAttribute('src') && img.complete);
+  const check = () => {
+    if (Library.firstPicturesDone) return;
+    const vh = window.innerHeight;
+    const imgs = grid ? [...grid.querySelectorAll('.media-tile img.tile-img')].filter((img) => {
+      const r = img.getBoundingClientRect();
+      return r.width > 0 && r.bottom > 0 && r.top < vh;
+    }) : [];
+    if (imgs.every(shown)) Library.firstPicturesShown();
+    else setTimeout(check, 50);
+  };
+  check();
 }
 
 let _fillToken = 0;
@@ -453,12 +478,27 @@ function fillRowsThen(start, end, then, attempt = 0) {
   }, () => { if (token === _fillToken) retry(); });
 }
 
+let _startPrefetched = false;
 window.addEventListener('vault:results-counted', (e) => {
   // The exact count is in: the pager and Select all can say it now. If the
   // list was computed against newer data, the tiles on screen re-read too.
-  if (libraryLayoutMode() === 'continuous') renderContinuous();
-  else if ((e.detail && e.detail.versionChanged) || Library.length() === 0) renderResults();
-  else renderPagination();
+  const versionChanged = !!(e.detail && e.detail.versionChanged);
+  if (libraryLayoutMode() === 'continuous') {
+    // The list's full length sizes the scroll area; the rows already drawn
+    // stay unless the data under them changed.
+    _continuousKeepRows = !versionChanged;
+    try { renderContinuous(); } finally { _continuousKeepRows = false; }
+  } else if (versionChanged || Library.length() === 0) renderResults();
+  else {
+    renderPagination();
+    // At start the page was drawn before the full list was here, when only
+    // the first answer's files could be warmed; the redraws that used to
+    // follow warmed the pages ahead, so do that once now.
+    if (!_startPrefetched && gridShowsPageTiles()) {
+      _startPrefetched = true;
+      prefetchAdjacentPages();
+    }
+  }
   if (typeof renderSelectionBar === 'function') renderSelectionBar();
 });
 window.addEventListener('vault:counting', () => {
@@ -697,7 +737,9 @@ function renderContinuous() {
 
   // Rebuild the skeleton only when its shape changed; scrolling replaces the
   // rows inside it and nothing else, which is the whole point of the spacer.
-  const shape = `${cols}|${totalRows}|${Math.round(stride)}|${collCards.length}`;
+  // (The row count is not part of it: the spacer's height follows below, so
+  // the full count arriving after the first answer keeps the rows drawn.)
+  const shape = `${cols}|${Math.round(stride)}|${collCards.length}`;
   let virt = grid.querySelector('.grid-virt');
   if (!virt || grid.dataset.gridShape !== shape) {
     grid.innerHTML =
@@ -709,9 +751,10 @@ function renderContinuous() {
   virt.style.height = `${Math.max(0, totalRows * stride - GRID_GAP)}px`;
 
   contState = { cols, stride, totalRows, first: -1, last: -1 };
-  // A new result, sort or filter draws every row afresh; only a scroll keeps
-  // the rows it already has (renderContinuousWindow).
-  virt.textContent = '';
+  // A new result, sort or filter draws every row afresh; a scroll, and a
+  // relayout that changed nothing the rows show, keep the rows they already
+  // have (renderContinuousWindow redraws only rows whose markup differs).
+  if (!_continuousKeepRows) virt.textContent = '';
   renderContinuousWindow();
 
   renderPagination();
@@ -902,6 +945,7 @@ function libraryLayoutKey() {
 }
 
 let _relayoutWhenShown = false;
+let _continuousKeepRows = false;
 
 function relayoutLibrary(force) {
   // Another tab (Editor, Games, Wall) is showing: nothing can be measured,
@@ -915,13 +959,34 @@ function relayoutLibrary(force) {
   if (!force && !_relayoutWhenShown && key === _lastLayoutKey) return;
   _relayoutWhenShown = false;
   _lastLayoutKey = key;
+  const mode = libraryLayoutMode();
+  // A bar above the grid or the window changing size: the page keeps its
+  // tiles when the same number still fits, and only takes the new sizes
+  // (no redraw, so no flicker while the page starts and its bars settle).
+  if (!force && mode === 'pages' && gridShowsPageTiles() && !updateGridLayout()) {
+    fitRowHeight();
+    _lastLayoutKey = libraryLayoutKey();
+    updateScrollTopPill();
+    return;
+  }
   // A bar above the grid changing height moves every row; hold the tile the
   // user was looking at rather than let the list slide under them.
-  const keep = libraryLayoutMode() === 'continuous' ? continuousAnchorOffset() : null;
-  renderResults();
+  const keep = mode === 'continuous' ? continuousAnchorOffset() : null;
+  // Continuous: the rows that are still right stay (renderContinuous).
+  _continuousKeepRows = !force && mode === 'continuous';
+  try { renderResults(); } finally { _continuousKeepRows = false; }
   if (keep) restoreContinuousAnchor(keep);
   _lastLayoutKey = libraryLayoutKey();
   updateScrollTopPill();   // a mode switch decides whether the pill exists at all
+}
+
+/** The grid holds a page of tiles drawn in pages mode (not the table, an empty state or continuous rows). */
+function gridShowsPageTiles() {
+  const grid = document.getElementById('resultsGrid');
+  if (!grid || !grid.classList.contains('grid-pages')) return false;
+  if (grid.classList.contains('grid-continuous') || grid.classList.contains('grid-table') || grid.classList.contains('results-empty')) return false;
+  if (typeof tableViewActive === 'function' && tableViewActive()) return false;
+  return !!grid.querySelector('.media-tile');
 }
 
 // Settings calls this when the layout mode or card size changes.
