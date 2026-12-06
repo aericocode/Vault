@@ -788,6 +788,9 @@ function viewFiltersSpec(filters, collectionOpen) {
  * controls), its sort, no collection, and its focus and audio similarity.
  * The Wall's "Current library filter" source asks for that.
  */
+/** The search text "Only match the text" was chosen for (renderSearchNote), or null. */
+let _onlyTextFor = null;
+
 function currentQuerySpec(opts) {
   const library = !!(opts && opts.library);
   const libraryHere = SearchScopes.key === 'library';
@@ -820,6 +823,9 @@ function currentQuerySpec(opts) {
     // anchor itself), ranked most-similar first; filters still apply.
     rankedIds: null,
   };
+  // "Only match the text" (renderSearchNote): only sent while it is on, so
+  // every other spec is the same as before.
+  if (typeof _onlyTextFor !== 'undefined' && _onlyTextFor !== null && spec.search.text && spec.search.text === _onlyTextFor) spec.search.onlyText = true;
   if (typeof audioSimScores !== 'undefined' && audioSimScores && overrides) {
     spec.rankedIds = [{ id: audioSimAnchorId, score: 2 }];
     for (const [id, score] of audioSimScores) if (id !== audioSimAnchorId) spec.rankedIds.push({ id, score });
@@ -1112,16 +1118,50 @@ function renderSearchNote() {
   let cls = '';
   const idx = Library.index;
   const terms = (Library.search && Library.search.mode === 'fuzzy' && Library.search.closeTerms) || [];
+  const names = Library.search && Library.search.names;
   if (_searchError) {
     cls = 'err';
     html = escapeHtml(_searchError);
-  } else if (terms.length) {
-    html = '<span>Close names and tags:</span>' +
-      terms.map(t => `<span class="search-note-tag">${escapeHtml(t)}</span>`).join('');
+  } else {
+    if (names) html += searchNamesNoteHtml(names, escapeHtml);
+    if (terms.length) {
+      html += '<span>Close names and tags:</span>' +
+        terms.map(t => `<span class="search-note-tag">${escapeHtml(t)}</span>`).join('');
+    }
   }
   el.className = `search-note${cls ? ' ' + cls : ''}`;
   el.innerHTML = html;
   el.style.display = html ? '' : 'none';
+  el.onclick = onSearchNoteClick;
+}
+
+/* ── A search that names a person or studio ──────────────────────────────
+   The server also shows their files and the files named with their other
+   names (lib/library-query.js nameWiden) and says so in search.names. The
+   line says who, and offers "Only match the text" for this search text;
+   _onlyTextFor holds that text, and currentQuerySpec sends onlyText while
+   the box still says exactly it (declared above currentQuerySpec). Names
+   are user or pack text: escaped. */
+
+function searchNamesNoteHtml(names, esc) {
+  const list = (names && names.matches) || [];
+  if (!list.length) return '';
+  const parts = list.map(m => (m.kind === 'studio' ? 'from ' : 'with ') + esc(m.name) + (m.kind === 'studio' ? ' (studio)' : ' (person)'));
+  const who = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0];
+  if (names.on) {
+    return `<span>Also showing files ${who}.</span>`
+      + '<button type="button" class="search-note-btn" data-names="off">Only match the text</button>';
+  }
+  return '<span>Only matching the text.</span>'
+    + `<button type="button" class="search-note-btn" data-names="on">Also show files ${who}</button>`;
+}
+
+function onSearchNoteClick(e) {
+  const btn = e.target && e.target.closest && e.target.closest('[data-names]');
+  if (!btn) return;
+  const input = document.getElementById('searchInput');
+  _onlyTextFor = btn.dataset.names === 'off' && input ? input.value.trim() : null;
+  applyFilters();
 }
 
 window.addEventListener('vault:index-progress', () => {

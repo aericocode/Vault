@@ -39,6 +39,9 @@ const { stubKeeperEmbedding } = require('../lib/faces/stub');
 const peoplepack = require('../lib/peoplepack');
 const exporter = require('../lib/peoplepack/export');
 const importer = require('../lib/peoplepack/import');
+// Questions only ("Name sure matches" off): the mode these tests were written for.
+// test/peoplepack-namesure.test.js covers the setting on (its default).
+const applyQ = (p, c = {}, o) => importer.apply(p, { nameSureMatches: false, ...c }, o);
 const otherModel = require('../lib/peoplepack/other-model');
 const secureAssets = require('../lib/secure-assets');
 const vault = require('../lib/vault');
@@ -578,9 +581,11 @@ test('round trip: both models out of an IR-50 library, into an IR-101 library: t
   const opened = await peoplepack.openPack(file, PW);
   const pv = importer.preview(opened);
   assert.strictEqual(pv.counts.fingerprints.peopleForMyModel, 1);
-  importer.apply(opened, {}, { preview: pv });
+  applyQ(opened, {}, { preview: pv });
   const anaHere = one("SELECT id FROM face_people WHERE name = 'Ana'").id;
   assert.ok(one('SELECT COUNT(*) AS n FROM face_pack_refs WHERE person_id = ? AND model = ?', anaHere, IR101).n > 0);
+  // Adding checks nothing; the user's "Check fingerprints" step makes the Best fingerprint take part.
+  require('../lib/peoplepack/fp-check').checkNow();
   store.bumpPeople();
   await svc.sortPeopleNow();
   const pair = one('SELECT * FROM face_person_suggestions WHERE a = ? AND b = ?', Math.min(unnamed, anaHere), Math.max(unnamed, anaHere));

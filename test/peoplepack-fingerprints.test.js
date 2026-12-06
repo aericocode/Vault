@@ -32,6 +32,10 @@ const packRefs = require('../lib/faces/pack-refs');
 const peoplepack = require('../lib/peoplepack');
 const exporter = require('../lib/peoplepack/export');
 const importer = require('../lib/peoplepack/import');
+// Questions only ("Name sure matches" off): the mode these tests were written for.
+// test/peoplepack-namesure.test.js covers the setting on (its default).
+const applyQ = (p, c = {}, o) => importer.apply(p, { nameSureMatches: false, ...c }, o);
+const fpCheck = require('../lib/peoplepack/fp-check');
 const { peopleThresholds } = require('../lib/faces/thresholds');
 const { createFakes } = require('./helpers/faces-fakes');
 
@@ -105,6 +109,12 @@ const clusterOf = (g) => one('SELECT cluster_id FROM face_groups WHERE id = ?', 
 const pairOf = (a, b) => one('SELECT * FROM face_person_suggestions WHERE a = ? AND b = ?', Math.min(a, b), Math.max(a, b));
 const refsOf = (pid) => one('SELECT COUNT(*) AS n FROM face_pack_refs WHERE person_id = ?', pid).n;
 async function sort() { store.bumpPeople(); await svc.sortPeopleNow(); }
+/** Add a pack, then the user's own "Check fingerprints" step (adding never checks by itself). */
+function applyChecked(p, choices = {}, opts = {}) {
+  const r = applyQ(p, choices, opts);
+  if (r.packId != null) fpCheck.checkNow({ packId: r.packId });
+  return r;
+}
 
 function wipe() {
   for (const t of ['face_groups', 'face_vectors', 'face_people', 'face_person_suggestions', 'face_pair_decisions', 'face_person_rejects',
@@ -123,7 +133,7 @@ test.after(() => { svc._sorter.cancel(); });
 
 test('a person known only from a pack never takes a face by itself, even at 0.99; the face becomes a question', async () => {
   wipe();
-  const res = importer.apply(pack([['Zed', [{ vector: ID[0] }]]]), {});
+  const res = applyChecked(pack([['Zed', [{ vector: ID[0] }]]]), {});
   assert.strictEqual(res.counts.fingerprints, 1);
   assert.strictEqual(res.counts.fingerprintPeople, 1);
   const zed = idOf('Zed');
@@ -145,7 +155,7 @@ test('a person known only from a pack never takes a face by itself, even at 0.99
 
 test('Yes merges into the pack person, who keeps the refs; No is remembered', async () => {
   wipe();
-  importer.apply(pack([['Yan', [{ vector: ID[1] }]], ['Nia', [{ vector: ID[2] }]]]), {});
+  applyChecked(pack([['Yan', [{ vector: ID[1] }]], ['Nia', [{ vector: ID[2] }]]]), {});
   const yan = idOf('Yan'), nia = idOf('Nia');
   const gy = addFace(like(ID[1], 0.95, seed++));
   const gn = addFace(like(ID[2], 0.95, seed++));
@@ -170,7 +180,7 @@ test('a named person with faces and refs: the join centroid ignores refs, the qu
   addFace(like(ID[3], 0.9, seed++), { cluster: kai });
   // Same name but the faces disagree: the default is skip, so link on purpose.
   assert.strictEqual(importer.preview(pack([['Kai', [{ vector: ID[4] }]]])).people[0].reason, 'faces-disagree');
-  importer.apply(pack([['Kai', [{ vector: ID[4] }]]]), { people: { 0: { action: 'link', id: kai } } });
+  applyChecked(pack([['Kai', [{ vector: ID[4] }]]]), { people: { 0: { action: 'link', id: kai } } });
   assert.strictEqual(refsOf(kai), 1);
   // A face like the REFS (not Kai's own face) never joins Kai...
   const g = addFace(like(ID[4], 0.99, seed++));
@@ -182,7 +192,7 @@ test('a named person with faces and refs: the join centroid ignores refs, the qu
 
 test('refs of the other model are ignored until the faces are in that model', async () => {
   wipe();
-  importer.apply(pack([['Ria', [{ model: IR101, vector: ID[5] }]]]), {});
+  applyChecked(pack([['Ria', [{ model: IR101, vector: ID[5] }]]]), {});
   const ria = idOf('Ria');
   const g = addFace(like(ID[5], 0.99, seed++));
   await sort();
@@ -194,12 +204,14 @@ test('refs of the other model are ignored until the faces are in that model', as
   // Not checked yet (the library is not on that model): kept, never compared.
   assert.strictEqual(one("SELECT COUNT(*) AS n FROM face_pack_refs WHERE person_id = ? AND set_aside = 'pending'", ria).n, 1);
   // The face is now in IR-101 (as the switch leaves it) and the library uses
-  // IR-101: the hub check runs on the next rebuild and the refs take part.
+  // IR-101: a rebuild still checks nothing; the user's check does, and the refs take part.
   sql().prepare("UPDATE face_groups SET model = 'stub-ir101' WHERE id = ?").run(g);
   sql().prepare("UPDATE media SET faces_model = 'stub-ir101' WHERE id = (SELECT media_id FROM face_groups WHERE id = ?)").run(g);
   packRefs._setFaceStateForTest(() => ({ on: true, model: 'stub-ir101' }));
   try {
     await sort();
+    assert.strictEqual(one('SELECT set_aside FROM face_pack_refs WHERE person_id = ?', ria).set_aside, 'pending');
+    fpCheck.checkNow();
     const u2 = clusterOf(g);
     assert.strictEqual(one('SELECT set_aside FROM face_pack_refs WHERE person_id = ?', ria).set_aside, null);
     await svc.sortPeopleNow();
@@ -210,7 +222,7 @@ test('refs of the other model are ignored until the faces are in that model', as
 test('Take out removes the refs and their open questions and keeps answered ones; remove all; delete all face data', async () => {
   wipe();
   const tia = person('Tia'), uma = person('Uma');
-  const first = importer.apply(pack([['Tia', [{ vector: ID[6] }]], ['Uma', [{ vector: ID[7] }]]], 'First'), {});
+  const first = applyChecked(pack([['Tia', [{ vector: ID[6] }]], ['Uma', [{ vector: ID[7] }]]], 'First'), {});
   const gt = addFace(like(ID[6], 0.95, seed++));
   const gu = addFace(like(ID[7], 0.95, seed++));
   await sort();
@@ -229,8 +241,8 @@ test('Take out removes the refs and their open questions and keeps answered ones
   assert.ok(!pairOf(ut, tia), 'the question came back without refs');
   assert.deepStrictEqual([idOf('Tia'), idOf('Uma')], [tia, uma]);   // the receiver's own people stay
 
-  importer.apply(pack([['Tia', [{ vector: ID[6] }]]], 'Second'), {});
-  importer.apply(pack([['Uma', [{ vector: ID[7] }]]], 'Third'), {});
+  applyChecked(pack([['Tia', [{ vector: ID[6] }]]], 'Second'), {});
+  applyChecked(pack([['Uma', [{ vector: ID[7] }]]], 'Third'), {});
   await svc.sortPeopleNow();
   assert.ok(pairOf(ut, tia));
   const all = importer.removeAllFingerprints();
@@ -239,7 +251,7 @@ test('Take out removes the refs and their open questions and keeps answered ones
   assert.ok(!pairOf(ut, tia));
   assert.strictEqual(importer.listPacks().packs.length, 2);   // names stay; only fingerprints went
 
-  importer.apply(pack([['Tia', [{ vector: ID[8] }]]], 'Fourth'), {});
+  applyChecked(pack([['Tia', [{ vector: ID[8] }]]], 'Fourth'), {});
   assert.ok(one('SELECT COUNT(*) AS n FROM face_pack_refs').n > 0);
   await svc.deleteAll();
   assert.strictEqual(one('SELECT COUNT(*) AS n FROM face_pack_refs').n, 0);
@@ -248,19 +260,19 @@ test('Take out removes the refs and their open questions and keeps answered ones
 test('the same pack twice stores nothing new; skipped people and keepFingerprints false get no refs', async () => {
   wipe();
   const p = pack([['Ada', [{ vector: ID[0] }]], ['Ben', [{ vector: ID[1] }]]]);
-  const a = importer.apply(p, { people: { 1: { action: 'skip' } } });
+  const a = applyChecked(p, { people: { 1: { action: 'skip' } } });
   assert.strictEqual(a.counts.fingerprints, 1);
   assert.strictEqual(one('SELECT COUNT(*) AS n FROM face_pack_refs').n, 1);
-  const again = importer.apply(p, { people: { 1: { action: 'skip' } } });
+  const again = applyChecked(p, { people: { 1: { action: 'skip' } } });
   assert.strictEqual(again.packId, null);
   assert.strictEqual(again.counts.fingerprints, 0);
-  const none = importer.apply(pack([['Cal', [{ vector: ID[2] }]]]), { keepFingerprints: false });
+  const none = applyChecked(pack([['Cal', [{ vector: ID[2] }]]]), { keepFingerprints: false });
   assert.strictEqual(none.counts.fingerprints, 0);
   assert.strictEqual(refsOf(idOf('Cal')), 0);
-  assert.throws(() => importer.apply(p, { keepFingerprints: 'yes' }), { code: 'BAD_CHOICE' });
+  assert.throws(() => applyChecked(p, { keepFingerprints: 'yes' }), { code: 'BAD_CHOICE' });
 });
 
-test('importing with face search off keeps the refs; they start working once it is on', async () => {
+test('importing with face search off keeps the refs; they start working once it is on and checked', async () => {
   wipe();
   svc.updateSettings({ enabled: false });
   try {
@@ -269,11 +281,14 @@ test('importing with face search off keeps the refs; they start working once it 
     assert.strictEqual(pv.faces.compared, false);
     assert.match(pv.faces.note, /Face search is off/);
     assert.strictEqual(pv.counts.fingerprints.inPack, 1);
-    importer.apply(p, {});
+    applyQ(p, {});
     assert.strictEqual(refsOf(idOf('Oli')), 1);
+    assert.strictEqual(fpCheck.refusal().code, 'FACES_OFF');
   } finally {
     svc.updateSettings({ enabled: true });
   }
+  assert.strictEqual(fpCheck.refusal(), null);
+  fpCheck.checkNow();
   const g = addFace(like(ID[9], 0.95, seed++));
   await sort();
   assert.ok(pairOf(clusterOf(g), idOf('Oli')));
@@ -401,7 +416,7 @@ test('round trip: export, seal, open, preview on a second library shows faceMatc
   assert.ok(row('Sol').fingerprint.forMyModel);
 
   // Apply with the defaults: Sol's refs go to Robin, Dee is skipped (no refs), Sia is added with refs.
-  const res = importer.apply(opened, {}, { preview: pv });
+  const res = applyChecked(opened, {}, { preview: pv });
   assert.strictEqual(refsOf(robin) > 0, true);
   assert.strictEqual(refsOf(deeHere), 0);
   assert.ok(refsOf(idOf('Sia')) > 0);

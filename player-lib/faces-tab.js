@@ -153,6 +153,7 @@ function facesTabEnter() {
 function facesTabLeave() {
   if (FT.personId != null && typeof selectedIds !== 'undefined' && selectedIds.size && typeof clearSelection === 'function') clearSelection();
   ftCloseNaming();
+  ftCloseWaiting();
   ftUnpin();
   ftClosePops();
   if (typeof stClosePops === 'function') stClosePops();
@@ -312,7 +313,9 @@ function ftOffHtml() {
 
 /** The Off card with the People | Studios switch above it. */
 function ftOffViewHtml() {
-  return `<div class="ft-mode-row">${ftModeSegHtml()}</div>${ftOffHtml()}`;
+  // Names waiting for a face work with face search off too (plain rows).
+  const wait = ftWaitingPillHtml();
+  return `<div class="ft-mode-row">${ftModeSegHtml()}</div><div class="ft-row ft-wait-row ft-wait-off"${wait ? '' : ' hidden'}>${wait}</div>${ftOffHtml()}`;
 }
 
 /** Settings > Face search, then the same switch + consent flow as the toggle. */
@@ -337,6 +340,7 @@ function ftRenderHome() {
   if (!facesReady()) {
     view.innerHTML = ftOffViewHtml();
     ftPaintSelBar();
+    ftLoadWaitingCount(true);
     return;
   }
   if (!view.querySelector('.ft-home')) {
@@ -354,6 +358,7 @@ function ftRenderHome() {
             <button class="ft-btn ghost ft-btn-md" type="button" data-ft-share aria-haspopup="menu">Share people${facesIcon('caret', 'ft-caret') || ' ▾'}</button>
           </div>
           <div class="ft-row ft-chips" id="ftChips" role="group" aria-label="Show"></div>
+          <div class="ft-row ft-wait-row" hidden></div>
           <div class="ft-checking" id="ftStrip" hidden></div>
         </section>
         <section class="ft-review" id="ftReview" aria-label="Same person?" hidden></section>
@@ -369,6 +374,7 @@ function ftRenderHome() {
   ftPaintGrid();
   ftLoadPeople();
   ftLoadReview();
+  ftLoadWaitingCount(true);
   ftPoll();   // back on the home (e.g. from a person page): status checks resume
 }
 
@@ -489,6 +495,7 @@ async function ftLoadPeople() {
   ftPaintGrid();
   ftPaintSelBar();
   facesHeaderCount();
+  ftLoadWaitingCount();
 }
 
 /** "18 people" in the header while the tab is showing; database.js asks first. */
@@ -651,6 +658,27 @@ function ftFromPack(p) {
   return !!(p && p.name && !p.files && typeof peoplepackFromPack === 'function' && peoplepackFromPack(p.id));
 }
 const FT_FROM_PACK_HTML = '<div class="pp-from-pack" title="Known from a people pack. No faces of their own yet.">From a people pack</div>';
+
+/**
+ * Faces of this person a people pack named by itself ("Name sure matches",
+ * lib/faces/pack-auto.js; GET /api/faces/people/:id packNamed): one quiet
+ * line with the way to the pack's Undo in Settings, or ''.
+ */
+function ftPackNamedHtml(p) {
+  const n = p && Number.isInteger(p.packNamed) ? p.packNamed : 0;
+  if (n <= 0) return '';
+  return `<div class="pp-named-line">${n === 1 ? '1 face here was' : `${n.toLocaleString()} faces here were`} named by a people pack. <button type="button" class="ft-link" data-ft-packnamed>People packs in Settings</button></div>`;
+}
+
+/** Open Settings, Private sharing, at the People packs card. */
+function ftOpenPackSettings() {
+  if (typeof window.vaultOpenSettings !== 'function') return;
+  window.vaultOpenSettings('sharing');
+  setTimeout(() => {
+    const card = document.getElementById('ppCard');
+    if (card && card.scrollIntoView) card.scrollIntoView({ block: 'start' });
+  }, 60);
+}
 
 /** Pairs or a page with such a person: fetch who they are once, then draw again. */
 function ftWantPackPeople(people, repaint) {
@@ -1549,6 +1577,7 @@ async function ftLoadPerson() {
     if (!FT.counts) ftLoadPeople();   // the header's people count (opened straight into a person)
     if (!FT.might || FT.might.personId !== id) ftLoadMight();
     if (!FT.check || FT.check.personId !== id) ftLoadCheck();
+    if (!FT.namedAlso || FT.namedAlso.personId !== id) ftLoadNamedAlso(id);
     FT.fileIds = (files.ids || []);
     FT.fileInfo = files.files || {};
     ftPaintPerson();
@@ -1614,6 +1643,8 @@ function ftPaintPerson() {
         </div>
         <div class="ft-stats"><span class="ft-stats-full">${ftEsc(stats.join(' · '))}</span><span class="ft-stats-short" title="${ftEsc(stats.join(' · '))}" aria-label="${ftEsc(stats.join(' · '))}">${ftEsc([stats[0], ...(t ? [`${t} on screen`] : [])].join(' · '))}</span></div>
         ${ftFromPack(p) ? FT_FROM_PACK_HTML : ''}
+        ${ftPackNamedHtml(p)}
+        <div class="ft-named-also" id="ftNamedAlso"${ftNamedAlsoHtml() ? '' : ' hidden'}>${ftNamedAlsoHtml()}</div>
         <div class="ft-acts">
           <button class="ft-btn ft-btn-md" type="button" data-ft-play="0">${facesIcon('play', 'ft-bico') || '▶'} Play all</button>
           <button class="ft-btn ghost ft-btn-md ft-dots" type="button" data-ft-play="1" aria-label="Shuffle" title="Shuffle">${facesIcon('shuffle') || 'Shuffle'}</button>
@@ -2644,6 +2675,344 @@ function facesStartAt(el) {
   return true;
 }
 
+/* ── Names waiting for a face (lib/faces/name-match.js) ────────────────── */
+/*
+ * People Vault has a name for but no face yet (names from a people pack,
+ * names kept after their files went). A quiet pill on the Faces home (and
+ * under the Off card: this works with face search off) opens a dialog that
+ * lists them, most named in files first, with where each name shows up in
+ * file and folder names and, with face search on, who it could be. Nothing
+ * is named until the user clicks This is them and says yes.
+ * Server: /api/faces/names/* (server/faces-routes.js).
+ */
+
+const FT_WAIT_PAGE = 30;
+const FT_WAIT = { all: 0, q: '', rows: [], total: 0, seq: 0, open: false, timer: null, opener: null, needFaces: false, match: null, fp: 0 };
+
+/**
+ * The pills: "Names waiting for a face (N)", and "N fingerprints waiting"
+ * (face fingerprints from people packs nobody has checked yet: it opens
+ * Check fingerprints, player-lib/peoplepack.js), each only when there are some.
+ */
+function ftWaitingPillHtml() {
+  const n = FT_WAIT.all;
+  const fp = FT_WAIT.fp;
+  const names = n > 0 ? `<button class="ft-pill ft-wait-pill" type="button" data-ft-waiting aria-haspopup="dialog">Names waiting for a face <b>${Number(n).toLocaleString()}</b></button>` : '';
+  const fps = fp > 0 && typeof peoplepackOpenFpCheck === 'function'
+    ? `<button class="ft-pill ft-wait-pill ft-fpwait-pill" type="button" data-ft-fpwait aria-haspopup="dialog"><b>${Number(fp).toLocaleString()}</b> ${fp === 1 ? 'fingerprint' : 'fingerprints'} waiting</button>` : '';
+  return names + fps;
+}
+
+function ftPaintWaitingPill() {
+  document.querySelectorAll('#facesView .ft-wait-row').forEach((el) => {
+    const html = ftWaitingPillHtml();
+    el.hidden = !html;
+    if (el.innerHTML !== html) el.innerHTML = html;
+  });
+}
+
+let ftWaitCountAt = 0;
+/** The count for the pill (cheap: no rows). */
+async function ftLoadWaitingCount(force) {
+  if (!ftOnTab() || FT.mode !== 'people') return;
+  if (!force && Date.now() - ftWaitCountAt < 3000) { ftPaintWaitingPill(); return; }
+  ftWaitCountAt = Date.now();
+  try {
+    const r = await facesApi('/api/faces/names/waiting?limit=0', { background: true });
+    FT_WAIT.all = Number(r.all) || 0;
+  } catch { return; }
+  // Fingerprints from people packs that wait for Check fingerprints (a read: it starts nothing).
+  try {
+    const c = await facesApi('/api/peoplepacks/fingerprints/check', { background: true });
+    FT_WAIT.fp = c && !c.running ? Number(c.waiting) || 0 : 0;
+  } catch { FT_WAIT.fp = 0; }
+  ftPaintWaitingPill();
+}
+
+function ftWaitNamedHtml(p) {
+  const n = p.named;
+  if (!n) return '<div class="ft-wait-line ft-muted">Looking for this name in your file and folder names.</div>';
+  const common = (n.tooCommon || []).length
+    ? `<div class="ft-wait-line ft-muted">Left out as too common: ${n.tooCommon.map(ftEsc).join(', ')}</div>` : '';
+  if (!n.count) return `<div class="ft-wait-line ft-muted">Not in any file or folder name.</div>${common}`;
+  return `<div class="ft-wait-line">Named in <b>${ftPlural(n.count, 'file', 'files')}</b>
+    <button type="button" class="ft-link" data-ft-wfiles="${p.id}">Show files</button></div>${common}`;
+}
+
+function ftWaitCandHtml(p) {
+  if (FT_WAIT.needFaces) return p.named && p.named.count ? '<div class="ft-wait-line ft-muted">Turn on face search to see who this could be.</div>' : '';
+  const c = p.candidates || [];
+  if (!c.length) return '';
+  const n = p.named ? Math.min(p.named.count, (p.named.ids || []).length) : 0;
+  return `<div class="ft-wait-could"><div class="ft-wait-line">Could be</div><div class="ft-wait-cands">${c.map(x => `
+    <div class="ft-wait-cand">
+      ${ftCropImg(x.coverUrl, 'ft-wait-crop')}
+      <div class="ft-wait-cinfo">
+        <span class="ft-wait-csub">In ${Number(x.inFiles).toLocaleString()} of ${Number(n).toLocaleString()} of these files</span>
+        <span class="ft-wait-cbtns">
+          <button type="button" class="ft-btn ft-btn-md" data-ft-wthis="${p.id}" data-ft-wperson="${x.personId}">This is them</button>
+          ${typeof facesOpenPerson === 'function' && !(typeof vaultTabBlocked === 'function' && vaultTabBlocked('faces')) ? `<button type="button" class="ft-link" data-ft-wopen="${x.personId}">Open</button>` : ''}
+        </span>
+      </div>
+    </div>`).join('')}</div></div>`;
+}
+
+/** Faces only in hidden or trashed files: Remove and This is them would both be refused. */
+const FT_WAIT_HIDDEN_FACES = '<div class="ft-wait-line ft-muted ft-wait-hiddenfaces">This name has faces only in hidden or trashed files.</div>';
+
+function ftWaitRowHtml(p) {
+  const also = (p.aliases || []).length ? `<div class="ft-wait-also">Also called ${p.aliases.map(ftEsc).join(', ')}</div>` : '';
+  return `<li class="ft-wait-item" data-ft-wrow="${p.id}">
+    <div class="ft-wait-head">
+      ${p.coverUrl ? ftCropImg(p.coverUrl, 'ft-wait-pic') : ''}
+      <span class="ft-wait-name ft-pm-name">${ftEsc(p.name)}</span>
+      ${p.fromPack ? '<span class="pp-from-pack ft-wait-pack">From a people pack</span>' : ''}
+      ${p.hiddenFaces ? '' : `<button type="button" class="ft-link ft-wait-remove" data-ft-wremove="${p.id}">Remove this name</button>`}
+    </div>
+    ${also}
+    ${ftWaitNamedHtml(p)}
+    ${p.hiddenFaces ? FT_WAIT_HIDDEN_FACES : ftWaitCandHtml(p)}
+  </li>`;
+}
+
+function ftWaitStatusHtml() {
+  const m = FT_WAIT.match || {};
+  if (m.running) {
+    if (m.message) return m.message;   // paused while something plays
+    const of = m.total ? ` ${Number(m.done).toLocaleString()} of ${Number(m.total).toLocaleString()} files.` : '';
+    return `Looking for these names in your file and folder names.${of}`;
+  }
+  if (m.stale) return 'Your library or names changed since Vault last looked, so these counts may be out of date.';
+  return '';
+}
+
+function ftPaintWaitStatus() {
+  const el = document.getElementById('ftWaitStatus');
+  if (!el) return;
+  const t = ftWaitStatusHtml();
+  el.hidden = !t;
+  el.textContent = t;
+  // Look again: a stale result is shown as it is; the user starts a new look.
+  const again = document.getElementById('ftWaitAgain');
+  if (again) {
+    const m = FT_WAIT.match || {};
+    const show = !!m.stale && !m.running;
+    if (!show && again === document.activeElement) document.getElementById('ftWaitSearch')?.focus();
+    again.hidden = !show;
+  }
+}
+
+/** Look again: a new pass over the file and folder names, as asked. */
+async function ftWaitLookAgain() {
+  let st;
+  try { st = await facesApi('/api/faces/names/run', { method: 'POST' }); }
+  catch (err) { facesToastError(err); return; }
+  if (!FT_WAIT.open) return;
+  FT_WAIT.match = st;
+  ftPaintWaitStatus();
+  ftWaitFollow();
+}
+
+/** Load a page: from the top (reset) or the next page (Show more). */
+async function ftLoadWaiting(reset) {
+  const seq = ++FT_WAIT.seq;
+  const offset = reset ? 0 : FT_WAIT.rows.length;
+  const qs = new URLSearchParams({ q: FT_WAIT.q, offset: String(offset), limit: String(FT_WAIT_PAGE) });
+  let r;
+  try { r = await facesApi(`/api/faces/names/waiting?${qs}`, { background: true }); }
+  catch (err) { if (seq === FT_WAIT.seq) facesToastError(err); return; }
+  if (seq !== FT_WAIT.seq || !FT_WAIT.open) return;
+  FT_WAIT.all = Number(r.all) || 0;
+  FT_WAIT.total = Number(r.total) || 0;
+  FT_WAIT.needFaces = !!r.candidatesNeedFaces;
+  FT_WAIT.match = r.match || null;
+  const list = document.getElementById('ftWaitList');
+  if (!list) return;
+  const rows = r.people || [];
+  if (reset) { FT_WAIT.rows = rows; list.innerHTML = rows.map(ftWaitRowHtml).join(''); }
+  else { FT_WAIT.rows = FT_WAIT.rows.concat(rows); list.insertAdjacentHTML('beforeend', rows.map(ftWaitRowHtml).join('')); }
+  const empty = document.getElementById('ftWaitEmpty');
+  if (empty) {
+    empty.hidden = FT_WAIT.rows.length > 0;
+    empty.textContent = FT_WAIT.q ? `No waiting name matches "${FT_WAIT.q}".` : 'Every name has a face.';
+  }
+  const more = document.getElementById('ftWaitMore');
+  if (more) more.hidden = FT_WAIT.rows.length >= FT_WAIT.total;
+  const count = document.getElementById('ftWaitCount');
+  if (count) count.textContent = FT_WAIT.q ? `${Number(FT_WAIT.total).toLocaleString()} of ${Number(FT_WAIT.all).toLocaleString()}` : Number(FT_WAIT.all).toLocaleString();
+  ftPaintWaitStatus();
+  ftPaintWaitingPill();
+  ftWaitFollow();
+}
+
+/** While the name pass runs, follow it; when it ends, the counts come in. */
+function ftWaitFollow() {
+  clearTimeout(FT_WAIT.timer);
+  FT_WAIT.timer = null;
+  const m = FT_WAIT.match;
+  if (!FT_WAIT.open || !m || !m.running) return;   // a stale result waits for Look again
+  FT_WAIT.timer = setTimeout(async () => {
+    FT_WAIT.timer = null;
+    if (!FT_WAIT.open) return;
+    let st;
+    try { st = await facesApi('/api/faces/names/status', { background: true }); } catch { return; }
+    if (!FT_WAIT.open) return;
+    const was = FT_WAIT.match;
+    FT_WAIT.match = st;
+    if (was && was.running && !st.running) ftLoadWaiting(true);
+    else { ftPaintWaitStatus(); ftWaitFollow(); }
+  }, 1500);
+}
+
+function ftOpenWaiting() {
+  if (typeof vaultTabBlocked === 'function' && vaultTabBlocked('faces')) return;
+  ftCloseWaiting();
+  FT_WAIT.open = true;
+  FT_WAIT.opener = document.activeElement;
+  FT_WAIT.rows = [];
+  const ov = document.createElement('div');
+  ov.className = 'ft-overlay';
+  ov.id = 'ftWaitDlg';
+  ov.innerHTML = `
+    <div class="ft-dlg ft-wait-dlg" role="dialog" aria-modal="true" aria-labelledby="ftWaitTitle">
+      <div class="ft-dlg-h"><h2 id="ftWaitTitle">Names waiting for a face</h2><span id="ftWaitCount"></span>
+        <button type="button" class="ft-x" data-ft-wclose aria-label="Close">${facesIcon('close') || '×'}</button></div>
+      <p class="ft-wait-intro">People you have a name for but no face yet, such as names from a people pack. Vault looks for each name and its other names in your file and folder names, so you can find them faster.</p>
+      <label class="ft-search ft-wait-search">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+        <input type="text" id="ftWaitSearch" placeholder="Search names" aria-label="Search waiting names" autocomplete="off">
+      </label>
+      <div class="ft-wait-statusrow"><div class="ft-wait-status" id="ftWaitStatus" role="status" hidden></div>
+        <button type="button" class="ft-btn ghost ft-btn-md" id="ftWaitAgain" hidden>Look again</button></div>
+      <ul class="ft-wait-list" id="ftWaitList"></ul>
+      <p class="ft-wait-empty ft-muted" id="ftWaitEmpty" hidden></p>
+      <div class="ft-wait-foot"><button type="button" class="ft-btn ghost ft-btn-md" id="ftWaitMore" hidden>Show more names</button></div>
+    </div>`;
+  ov.addEventListener('mousedown', (e) => { if (e.target === ov) ftCloseWaiting(); });
+  ov.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const f = [...ov.querySelectorAll('button:not(:disabled), input')].filter(x => !x.closest('[hidden]'));
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && (document.activeElement === first || !ov.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (document.activeElement === last || !ov.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
+  });
+  ov.querySelector('#ftWaitSearch').addEventListener('input', debounce((e) => {
+    FT_WAIT.q = String(e.target.value || '').trim();
+    ftLoadWaiting(true);
+  }, 200));
+  ov.querySelector('#ftWaitSearch').value = FT_WAIT.q;
+  ov.addEventListener('click', ftWaitClick);
+  document.body.appendChild(ov);
+  ov.querySelector('#ftWaitSearch').focus();
+  ftLoadWaiting(true);
+}
+
+function ftCloseWaiting() {
+  const ov = document.getElementById('ftWaitDlg');
+  FT_WAIT.open = false;
+  clearTimeout(FT_WAIT.timer);
+  FT_WAIT.timer = null;
+  if (!ov) return;
+  ov.remove();
+  const o = FT_WAIT.opener;
+  FT_WAIT.opener = null;
+  if (o && o.isConnected && typeof o.focus === 'function') o.focus();
+}
+
+const ftWaitRow = (id) => FT_WAIT.rows.find(r => r.id === id) || null;
+
+/** Show these files in the Library (its focus banner says how many and why). */
+function ftShowNamedFiles(ids, count, name, what) {
+  if (!ids || !ids.length || typeof setFocusIds !== 'function') { showToast('There are no files to show.'); return; }
+  const who = ftPrivate() || !name ? 'this name' : name;
+  setFocusIds(ids, `${what} ${who}`);
+  if (count > ids.length) showToast(`Showing the newest ${ids.length.toLocaleString()} of ${Number(count).toLocaleString()} files.`);
+}
+
+async function ftWaitClick(e) {
+  const t = e.target instanceof Element ? e.target : null;
+  if (!t) return;
+  if (t.closest('[data-ft-wclose]')) { ftCloseWaiting(); return; }
+  if (t.closest('#ftWaitMore')) { ftLoadWaiting(false); return; }
+  if (t.closest('#ftWaitAgain')) { ftWaitLookAgain(); return; }
+  const files = t.closest('[data-ft-wfiles]');
+  if (files) {
+    const p = ftWaitRow(Number(files.dataset.ftWfiles));
+    if (!p || !p.named) return;
+    ftCloseWaiting();
+    ftShowNamedFiles(p.named.ids, p.named.count, p.name, 'files named');
+    return;
+  }
+  const open = t.closest('[data-ft-wopen]');
+  if (open) { ftCloseWaiting(); facesOpenPerson(Number(open.dataset.ftWopen)); return; }
+  const thisBtn = t.closest('[data-ft-wthis]');
+  if (thisBtn) { ftWaitAssign(Number(thisBtn.dataset.ftWthis), Number(thisBtn.dataset.ftWperson)); return; }
+  const rm = t.closest('[data-ft-wremove]');
+  if (rm) ftWaitRemove(Number(rm.dataset.ftWremove));
+}
+
+/** "This is them": the waiting name goes to that face person (a rename), after a yes. */
+async function ftWaitAssign(id, personId) {
+  const p = ftWaitRow(id);
+  if (!p) return;
+  const nameHtml = `<b class="ft-pm-name">${ftEsc(p.name)}</b>`;
+  const ok = await facesAsk({
+    title: ftPrivate() ? 'Give this person the name?' : `Name this person ${p.name}?`,
+    html: `<p class="vault-modal-hint">This face person will be called ${nameHtml}. The name's other names, links and studios come along. This is a rename and has no Undo, but you can rename them, or take files out with Not this person, at any time.</p>`,
+    buttons: [{ label: 'Cancel', value: null }, { label: 'Yes, this is them', value: 'go', primary: true }],
+  });
+  if (!ok) return;
+  try { await ftApi(`/api/faces/names/${id}/assign`, { method: 'POST', json: { personId } }); }
+  catch (err) { facesToastError(err); return; }
+  showToast(ftPrivate() ? 'Named.' : `Named ${p.name}.`);
+  FT.faces.delete(personId);
+  if (FT_WAIT.open) ftLoadWaiting(true);
+  ftLoadWaitingCount(true);
+  if (facesReady()) { ftLoadPeople(); ftLoadReview(); }
+}
+
+/** "Remove this name": an empty person goes, after a yes. */
+async function ftWaitRemove(id) {
+  const p = ftWaitRow(id);
+  if (!p) return;
+  const ok = await facesAsk({
+    title: ftPrivate() ? 'Remove this name?' : `Remove ${p.name}?`,
+    html: `<p class="vault-modal-hint"><b class="ft-pm-name">${ftEsc(p.name)}</b> has no faces in Faces. The name, its other names, links, studios and any face fingerprints from a people pack are removed. This cannot be undone.</p>`,
+    buttons: [{ label: 'Cancel', value: null }, { label: 'Remove name', value: 'go', danger: true }],
+  });
+  if (!ok) return;
+  try { await facesApi(`/api/faces/names/${id}/remove`, { method: 'POST' }); }
+  catch (err) { facesToastError(err); return; }
+  showToast(ftPrivate() ? 'Name removed.' : `Removed ${p.name}.`);
+  FT_WAIT.rows = FT_WAIT.rows.filter(r => r.id !== id);
+  document.querySelector(`#ftWaitList [data-ft-wrow="${id}"]`)?.remove();
+  FT_WAIT.all = Math.max(0, FT_WAIT.all - 1);
+  FT_WAIT.total = Math.max(0, FT_WAIT.total - 1);
+  const count = document.getElementById('ftWaitCount');
+  if (count) count.textContent = Number(FT_WAIT.all).toLocaleString();
+  ftPaintWaitingPill();
+  document.getElementById('ftWaitSearch')?.focus();
+}
+
+/* Person page: "Also named in N files where Vault found no face of them". */
+async function ftLoadNamedAlso(id) {
+  FT.namedAlso = null;
+  let r;
+  try { r = await facesApi(`/api/faces/names/${id}`, { background: true }); } catch { return; }
+  if (FT.personId !== id) return;
+  FT.namedAlso = r && r.noFace && r.noFace.count ? { personId: id, ...r.noFace } : null;
+  const el = document.getElementById('ftNamedAlso');
+  if (el) { const html = ftNamedAlsoHtml(); el.hidden = !html; el.innerHTML = html; }
+}
+
+function ftNamedAlsoHtml() {
+  const a = FT.namedAlso;
+  if (!a || a.personId !== FT.personId || !a.count) return '';
+  const n = ftPlural(a.count, 'file', 'files');
+  return `Also named in <button type="button" class="ft-link" data-ft-namedalso>${a.atLeast ? 'at least ' : ''}${n}</button> where Vault found no face of them.`;
+}
+
 /* ── Events ────────────────────────────────────────────────────────────── */
 
 function ftWire() {
@@ -2663,6 +3032,13 @@ function ftWire() {
     const mode = t.closest('[data-ft-mode]');
     if (mode) { ftSetMode(mode.dataset.ftMode); return; }
     if (t.closest('[data-ft-turnon]')) { ftTurnOn(); return; }
+    if (t.closest('[data-ft-waiting]')) { ftOpenWaiting(); return; }
+    if (t.closest('[data-ft-fpwait]')) { if (typeof peoplepackOpenFpCheck === 'function') peoplepackOpenFpCheck(); return; }
+    if (t.closest('[data-ft-namedalso]')) {
+      const a = FT.namedAlso;
+      if (a && a.personId === FT.personId) ftShowNamedFiles(a.ids, a.count, FT.person && FT.person.name, 'files with no face of them named');
+      return;
+    }
     const filter = t.closest('[data-ft-filter]');
     if (filter) {
       FT.filter = filter.dataset.ftFilter;
@@ -2747,6 +3123,7 @@ function ftWire() {
     }
     const more = t.closest('[data-ft-more]');
     if (more) { e.stopPropagation(); ftMoreMenu(more); return; }
+    if (t.closest('[data-ft-packnamed]')) { ftOpenPackSettings(); return; }
     const cover = t.closest('[data-ft-cover]');
     if (cover) { ftChangePhoto(cover); return; }
     const rename = t.closest('[data-ft-rename]');
@@ -2829,6 +3206,12 @@ document.addEventListener('mousedown', (e) => {
 
 window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
+  if (document.getElementById('ftWaitDlg') && !document.getElementById('facesAsk')) {
+    ftCloseWaiting();
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    return;
+  }
   const dlg = document.getElementById('ftReviewDlg');
   if (dlg && FT.naming && dlg.contains(FT.naming.host)) ftCloseNaming();   // Esc closes the name field first
   else if (dlg) ftCloseReview();

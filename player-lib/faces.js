@@ -1662,7 +1662,26 @@ function facesSettingsParts() {
       desc: 'Removes every face Vault has found. Your photos and videos are not touched.',
       control: '<button class="settings-btn faces-danger" id="facesDeleteBtn" type="button">Delete</button>',
     }),
+    // A way across to Settings > Private sharing, where people packs live.
+    packsRow: settingsRowHtml({
+      title: 'People packs',
+      desc: 'Share names, studios and face fingerprints with a friend in one locked file, or open a pack someone gave you.',
+      control: '<button class="settings-btn settings-btn-quiet" id="facesPacksBtn" type="button">Open People packs</button>',
+    }),
   };
+}
+
+/** Settings > Private sharing, scrolled to the People packs card. */
+function facesOpenPeoplePacks() {
+  if (typeof window.vaultOpenSettings !== 'function') return;
+  window.vaultOpenSettings('sharing');
+  setTimeout(() => {
+    const card = document.getElementById('ppCard');
+    if (!card) return;
+    if (card.scrollIntoView) card.scrollIntoView({ block: 'start' });
+    const first = card.querySelector('button');
+    if (first) first.focus();
+  }, 60);
 }
 
 /** The whole Settings > Face search section (settings.js RENDERERS.faces). */
@@ -1680,6 +1699,7 @@ function facesSettingsHtml() {
         ${card({ title: 'Face model', sfind: 'facesModel', id: 'facesModelRows', hidden: true, body: P.models })}
         ${card({ title: 'Checking', body: P.checking })}
       </div>
+      ${card({ title: 'Sharing', id: 'facesPacksRow', body: P.packsRow })}
       ${card({ title: 'Face data', id: 'facesDeleteRow', hidden: true, body: P.deleteRow })}
     </div>`;
 }
@@ -2246,6 +2266,8 @@ function facesWireSettings() {
     facesRefreshStatus();
   });
   root.querySelector('#facesDeleteBtn').addEventListener('click', (e) => facesDeleteAll(e.currentTarget));
+  const packsBtn = root.querySelector('#facesPacksBtn');
+  if (packsBtn) packsBtn.addEventListener('click', facesOpenPeoplePacks);
   root.querySelectorAll('[data-faces-switch]').forEach(b => b.addEventListener('click', () => facesSwitchModel(b.dataset.facesSwitch, b)));
   root.querySelector('#facesSwitchDlBtn').addEventListener('click', (e) => facesDownloadKeeper(e.currentTarget.dataset.model));
   root.querySelector('#facesSwitchPauseBtn').addEventListener('click', (e) => facesSwitchPause(e.currentTarget));

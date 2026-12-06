@@ -127,8 +127,9 @@ test('candidates and a suggested password', async () => {
   const a = person('Anna', { aliases: 'Ann' });
   person('Hidden', { hidden: true });
   const c = await get('/api/peoplepacks/candidates');
-  assert.deepStrictEqual(c.body, { people: [{ id: a, name: 'Anna', aliases: 1, studios: 0, files: 0, fingerprint: false }],
-    fingerprints: { available: false, model: null, minFiles: 3, fileCap: 12, models: [], needsLibraryPassword: false } });
+  assert.deepStrictEqual(c.body, { people: [{ id: a, name: 'Anna', aliases: 1, studios: 0, files: 0, fingerprint: false, picture: false }],
+    fingerprints: { available: false, model: null, minFiles: 3, fileCap: 12, models: [], needsLibraryPassword: false },
+    pictures: { bytesEach: 27652, side: 96 } });
   const p = await get('/api/peoplepacks/password');
   assert.strictEqual(p.status, 200);
   assert.match(p.body.password, /^[A-Za-z0-9]{4}(-[A-Za-z0-9]{4}){5}$/);
@@ -140,7 +141,7 @@ test('export: saves where the window said, under a random .vaultpeople name; can
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const r = await exportTo(target, [a]);
   assert.strictEqual(r.status, 200, JSON.stringify(r.body));
-  assert.deepStrictEqual(r.body, { path: target, counts: { people: 1, studios: 0, memberships: 0, merged: 0, fingerprints: 0, fingerprintPeople: 0 } });
+  assert.deepStrictEqual(r.body, { path: target, counts: { people: 1, studios: 0, memberships: 0, merged: 0, fingerprints: 0, fingerprintPeople: 0, pictures: 0 } });
   const pack = await peoplepack.openPack(fs.readFileSync(target), PW);
   assert.deepStrictEqual(pack.people.map(p => p.name), ['Anna']);
   assert.strictEqual(pack.label, 'Mine');
@@ -288,7 +289,7 @@ test('pack list and Take out', async () => {
   assert.strictEqual(picker.body.counts.named, 0);
 
   const del = await call('DELETE', `/api/peoplepacks/${ap.body.packId}`);
-  assert.deepStrictEqual(del.body.counts, { people: { removed: 1, kept: 0 }, studios: { removed: 1, kept: 0 }, memberships: 1, details: { removed: 0, kept: 0 }, fingerprints: 0 });
+  assert.deepStrictEqual(del.body.counts, { people: { removed: 1, kept: 0 }, studios: { removed: 1, kept: 0 }, memberships: 1, details: { removed: 0, kept: 0 }, fingerprints: 0, pictures: 0 });
   assert.deepStrictEqual((await get('/api/peoplepacks')).body, { packs: [] });
   assert.deepStrictEqual((await call('DELETE', `/api/peoplepacks/${ap.body.packId}`)).status, 404);
   assert.deepStrictEqual((await post('/api/peoplepacks/abc/remove')).status, 400);
@@ -301,7 +302,9 @@ test('gates: every route refuses while locked; cross-site writes refused', async
       ['POST', '/api/peoplepacks/export', { personIds: [], password: PW }], ['POST', '/api/peoplepacks/import/upload', Buffer.from('x')],
       ['POST', '/api/peoplepacks/import/open', { token: 'x', password: PW }], ['POST', '/api/peoplepacks/import/apply', { token: 'x' }],
       ['POST', '/api/peoplepacks/import/cancel', { token: 'x' }], ['DELETE', '/api/peoplepacks/1'],
-      ['GET', '/api/peoplepacks/fingerprints'], ['DELETE', '/api/peoplepacks/fingerprints'], ['POST', '/api/peoplepacks/fingerprints/remove']]) {
+      ['GET', '/api/peoplepacks/fingerprints'], ['DELETE', '/api/peoplepacks/fingerprints'], ['POST', '/api/peoplepacks/fingerprints/remove'],
+      ['GET', '/api/peoplepacks/fingerprints/check'], ['POST', '/api/peoplepacks/fingerprints/check'],
+      ['POST', '/api/peoplepacks/fingerprints/check/pause'], ['POST', '/api/peoplepacks/fingerprints/check/cancel']]) {
       const r = await call(m, p, b);
       assert.deepStrictEqual([r.status, r.body.code], [423, 'VAULT_LOCKED'], `${m} ${p}`);
     }
@@ -310,6 +313,8 @@ test('gates: every route refuses while locked; cross-site writes refused', async
   assert.strictEqual(x.status, 403);
   const y = await call('DELETE', '/api/peoplepacks/fingerprints', undefined, { Origin: 'http://evil.example' });
   assert.strictEqual(y.status, 403);
+  const z = await call('POST', '/api/peoplepacks/fingerprints/check', {}, { Origin: 'http://evil.example' });
+  assert.strictEqual(z.status, 403);
 });
 
 test('fingerprints: kept on import even with face search off, listed per pack, removed all at once', async () => {
@@ -325,6 +330,23 @@ test('fingerprints: kept on import even with face search off, listed per pack, r
   assert.deepStrictEqual([bad.status, bad.body.code], [400, 'BAD_CHOICE']);
   const ap = await post('/api/peoplepacks/import/apply', { token: up.body.token, choices: {} });
   assert.strictEqual(ap.body.counts.fingerprints, 1);
+  // Added, not checked: it waits for Check fingerprints, which says plainly why it cannot run.
+  assert.strictEqual(ap.body.counts.fingerprintsWaiting, 1);
+  assert.ok(!('setAside' in ap.body.counts) && !('fingerprintsChecking' in ap.body.counts));
+  const st = await get('/api/peoplepacks/fingerprints/check');
+  assert.strictEqual(st.status, 200);
+  assert.deepStrictEqual(Object.keys(st.body).sort(), ['canStart', 'done', 'last', 'message', 'paused', 'questions', 'refusal', 'running',
+    'setAside', 'total', 'waiting', 'waitingHere']);
+  assert.deepStrictEqual([st.body.waiting, st.body.running, st.body.canStart], [1, false, false]);
+  const go = await post('/api/peoplepacks/fingerprints/check');
+  assert.strictEqual(go.status, 409);
+  assert.strictEqual(go.body.code, st.body.refusal.code);
+  assert.strictEqual(go.body.error, st.body.refusal.message);
+  assert.ok(/\.$/.test(go.body.error) && !/[—–]/.test(go.body.error));
+  for (const p of ['/api/peoplepacks/fingerprints/check/pause', '/api/peoplepacks/fingerprints/check/cancel']) {
+    const r = await post(p);
+    assert.deepStrictEqual([r.status, r.body.running], [200, false], p);
+  }
   const sum = await get('/api/peoplepacks/fingerprints');
   assert.deepStrictEqual(sum.body.packs.map(p => [p.id, p.label, p.fingerprints, p.people, p.models]),
     [[ap.body.packId, 'FP', 1, 1, { 'adaface-ir50-webface4m': 1 }]]);
@@ -398,4 +420,46 @@ test('export with fingerprints asks a password-protected library for its passwor
     gate._reset();
   }
   assert.ok(!logged.some(l => l.includes(LIB) || l.includes('nope ')), 'a library password reached the log');
+});
+
+test('Name sure matches: the switch and Undo these names over HTTP; the lock gate, cross-site writes and bad input', async () => {
+  clear();
+  const vec = new Float32Array(512); vec[5] = 1;
+  const file = await peoplepack.sealPack({ label: 'NS', people: [{ name: 'Nia Sure' }], studios: [], memberships: [],
+    vectors: [{ person: 0, model: 'adaface-ir50-webface4m', kind: 'mean', vector: vec }] }, PW);
+  const up = await call('POST', '/api/peoplepacks/import/upload', file);
+  await post('/api/peoplepacks/import/open', { token: up.body.token, password: PW });
+  const badChoice = await post('/api/peoplepacks/import/apply', { token: up.body.token, choices: { nameSureMatches: 'yes' } });
+  assert.deepStrictEqual([badChoice.status, badChoice.body.code], [400, 'BAD_CHOICE']);
+  const ap = await post('/api/peoplepacks/import/apply', { token: up.body.token, choices: { nameSureMatches: false } });
+  assert.strictEqual(ap.body.nameSure, false);
+  const id = ap.body.packId;
+  let row = (await get('/api/peoplepacks')).body.packs.find(p => p.id === id);
+  assert.deepStrictEqual([row.nameSure, row.named], [false, { faces: 0, people: 0 }]);
+  const on = await post(`/api/peoplepacks/${id}/name-sure`, { on: true });
+  assert.deepStrictEqual([on.status, on.body], [200, { id, nameSure: true }]);
+  row = (await get('/api/peoplepacks')).body.packs.find(p => p.id === id);
+  assert.strictEqual(row.nameSure, true);
+  for (const [p, b, status, code] of [[`/api/peoplepacks/${id}/name-sure`, { on: 'yes' }, 400, 'BAD_INPUT'],
+    [`/api/peoplepacks/${id}/name-sure`, {}, 400, 'BAD_INPUT'], ['/api/peoplepacks/abc/name-sure', { on: true }, 400, 'BAD_ID'],
+    ['/api/peoplepacks/999999/name-sure', { on: true }, 404, 'NOT_FOUND'], ['/api/peoplepacks/abc/undo-names', {}, 400, 'BAD_ID'],
+    ['/api/peoplepacks/999999/undo-names', {}, 404, 'NOT_FOUND']]) {
+    const r = await post(p, b);
+    assert.deepStrictEqual([r.status, r.body.code], [status, code], p);
+  }
+  const undo = await post(`/api/peoplepacks/${id}/undo-names`, {});
+  assert.deepStrictEqual([undo.status, undo.body], [200, { counts: { restored: 0, kept: 0 }, nameSure: false }]);
+  vault._locked = true;
+  try {
+    for (const p of [`/api/peoplepacks/${id}/name-sure`, `/api/peoplepacks/${id}/undo-names`]) {
+      const r = await post(p, { on: true });
+      assert.deepStrictEqual([r.status, r.body.code], [423, 'VAULT_LOCKED'], p);
+    }
+  } finally { vault._locked = false; }
+  for (const p of [`/api/peoplepacks/${id}/name-sure`, `/api/peoplepacks/${id}/undo-names`]) {
+    const r = await call('POST', p, { on: true }, { Origin: 'http://evil.example' });
+    assert.strictEqual(r.status, 403, p);
+  }
+  assert.strictEqual((await get('/api/peoplepacks')).body.packs.find(p => p.id === id).nameSure, false, 'a refused request changed it');
+  assert.strictEqual((await call('DELETE', `/api/peoplepacks/${id}`)).status, 200);
 });

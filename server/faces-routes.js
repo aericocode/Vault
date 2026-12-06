@@ -7,7 +7,8 @@
  * MIGRATE_BLOCKED_ROUTES there.
  *
  * Feature off -> every route except status, settings (the enable switch),
- * models/download (part of turning it on) and delete-all answers
+ * models/download (part of turning it on), delete-all and the names routes
+ * (/faces/names/*, all but assign) answers
  * 409 { code: 'FACES_OFF' }. Routes that need the engine or the current model
  * answer 409 { code: 'FACE_MODELS_MISSING', missing } until the models exist.
  */
@@ -189,6 +190,25 @@ function buildRouter() {
   router.get('/faces/review', on, h((req) => svc().reviewPairs(req.query || {})));
   router.post('/faces/review', on, h((req) => svc().answerReview(req.body || {})));
   router.post('/faces/review/answers', on, h((req) => svc().answerReviewMany(req.body || {})));
+
+  // Names in file and folder names (lib/faces/name-match.js). Names are plain
+  // rows, so these work with face search off; whatever reads face groups
+  // (candidates, "no face of them") is left out then, and "This is them"
+  // needs face search on.
+  router.get('/faces/names/waiting', h((req) => svc().waitingNames(req.query || {})));
+  router.get('/faces/names/status', h(() => svc().nameMatchStatus()));
+  router.post('/faces/names/run', h(() => svc().nameMatchRun()));
+  router.get('/faces/names/:id', idParam('id'), h((req) => svc().personNameMatches(req.faceId)));
+  // A face picture a people pack brought for this person (lib/faces/pack-pictures.js):
+  // a JPEG Vault's own encoder made from the pack's raw pixels. Never cached
+  // (it goes with Take out, a merge or a delete; Vault mode never caches images).
+  router.get('/faces/names/:id/picture', idParam('id'), h((req, res) => {
+    const buf = require('../lib/faces/pack-pictures').bytesFor(req.faceId);
+    if (!buf) throw Object.assign(new Error('no picture'), { status: 404, code: 'NO_PICTURE' });
+    sendJpeg(res, buf, 'no-store');
+  }));
+  router.post('/faces/names/:id/remove', idParam('id'), h((req) => svc().removeName(req.faceId)));
+  router.post('/faces/names/:id/assign', on, idParam('id'), h((req) => ({ person: svc().assignName(req.faceId, req.body || {}) })));
 
   router.post('/faces/delete-all', h(() => svc().deleteAll()));
 

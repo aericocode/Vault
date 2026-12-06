@@ -35,7 +35,11 @@ const candidates = require('../lib/faces/candidates');
 const packRefs = require('../lib/faces/pack-refs');
 const exporter = require('../lib/peoplepack/export');
 const importer = require('../lib/peoplepack/import');
+// Questions only ("Name sure matches" off): the mode these tests were written for.
+// test/peoplepack-namesure.test.js covers the setting on (its default).
+const applyQ = (p, c = {}, o) => importer.apply(p, { nameSureMatches: false, ...c }, o);
 const hub = require('../lib/peoplepack/hub-check');
+const fpCheck = require('../lib/peoplepack/fp-check');
 const { peopleThresholds } = require('../lib/faces/thresholds');
 const { createFakes } = require('./helpers/faces-fakes');
 
@@ -106,6 +110,15 @@ const clusterOf = (g) => one('SELECT cluster_id FROM face_groups WHERE id = ?', 
 const pairOf = (a, b) => one('SELECT * FROM face_person_suggestions WHERE a = ? AND b = ?', Math.min(a, b), Math.max(a, b));
 const asideOf = (pid) => all('SELECT DISTINCT set_aside AS s FROM face_pack_refs WHERE person_id = ? ORDER BY s', pid).map(r => r.s);
 async function sort() { store.bumpPeople(); await svc.sortPeopleNow(); }
+/**
+ * Add a pack, then the user's own "Check fingerprints" step straight
+ * through (adding a pack never checks by itself). check: the hub check's
+ * outcome for that pack (setAside, pending, activated).
+ */
+function applyChecked(p, choices = {}, opts = {}) {
+  const r = applyQ(p, choices, opts);
+  return { ...r, check: r.packId != null ? fpCheck.checkNow({ packId: r.packId }) : null };
+}
 
 function wipe() {
   for (const t of ['face_groups', 'face_vectors', 'face_people', 'face_person_suggestions', 'face_pair_decisions', 'face_person_rejects',
@@ -129,7 +142,7 @@ test.after(() => {
 
 test('merging a pack-only person into someone moves the refs but never their join centroid', async () => {
   wipe();
-  importer.apply(pack([['Zed', [{ vector: ID[0] }]]]), {});
+  applyChecked(pack([['Zed', [{ vector: ID[0] }]]]), {});
   const zed = idOf('Zed');
   const kai = person('Kai');
   addFace(like(ID[1], 0.9, seed++), { cluster: kai });
@@ -141,7 +154,7 @@ test('merging a pack-only person into someone moves the refs but never their joi
   assert.ok(pairOf(clusterOf(g), kai), 'the moved refs ask about it');
   // Into an unnamed person: the refs go quiet (only named people are compared).
   wipe();
-  importer.apply(pack([['Zia', [{ vector: ID[2] }]]]), {});
+  applyChecked(pack([['Zia', [{ vector: ID[2] }]]]), {});
   const zia = idOf('Zia');
   const u = person(null);
   addFace(like(ID[3], 0.9, seed++), { cluster: u });
@@ -157,7 +170,7 @@ test('a pack applied while the sorting job runs, and Take out while it runs: no 
   const g = addFace(like(ID[4], 0.99, seed++));
   store.bumpPeople();
   const running = svc.sortPeopleNow();
-  const res = importer.apply(pack([['Ivo', [{ vector: ID[4] }]]]), {});
+  const res = applyChecked(pack([['Ivo', [{ vector: ID[4] }]]]), {});
   assert.strictEqual(res.counts.fingerprints, 1);
   await running;
   await svc.sortPeopleNow();
@@ -176,8 +189,8 @@ test('a pack applied while the sorting job runs, and Take out while it runs: no 
 
 test('refs in both models: only the model the faces are in is compared, and only after its check', async () => {
   wipe();
-  const res = importer.apply(pack([['Bo', [{ vector: ID[5] }, { model: IR101, vector: ID[6] }]]]), {});
-  assert.strictEqual(res.counts.fingerprintsWaiting, 1, 'the IR-101 ref should wait for its model');
+  const res = applyChecked(pack([['Bo', [{ vector: ID[5] }, { model: IR101, vector: ID[6] }]]]), {});
+  assert.strictEqual(res.check.pending, 1, 'the IR-101 ref should wait for its model');
   const bo = idOf('Bo');
   assert.deepStrictEqual(asideOf(bo), [null, 'pending']);
   const g6 = addFace(like(ID[6], 0.99, seed++));   // like the IR-101 ref, but an IR-50 face
@@ -190,7 +203,7 @@ test('refs in both models: only the model the faces are in is compared, and only
 
 test('"Delete all face data" takes every ref, set aside or not, and a leftover re-score mark is harmless', async () => {
   wipe();
-  importer.apply(pack([['Cy', [{ vector: ID[7] }, { model: IR101, vector: ID[8] }]]]), {});
+  applyChecked(pack([['Cy', [{ vector: ID[7] }, { model: IR101, vector: ID[8] }]]]), {});
   assert.ok(one('SELECT value FROM face_meta WHERE key = ?', packRefs.RESCORE_KEY));
   await svc.deleteAll();
   assert.strictEqual(one('SELECT COUNT(*) AS n FROM face_pack_refs').n, 0);
@@ -206,10 +219,10 @@ test('hub: a vector close to more than 3 named people is set aside and never ask
   const hubVec = meanUnit([0, 1, 2, 3, 4].map(i => ID[i]));   // about 0.43 to each of the five
   for (const p of named) assert.ok(dot(hubVec, ID[named.indexOf(p)]) >= TH.suggest);
   const honest = like(ID[0], 0.97, seed++);
-  const res = importer.apply(pack([['Hub', [{ vector: hubVec }, { kind: 'sub-mean', vector: like(hubVec, 0.95, seed++) },
+  const res = applyChecked(pack([['Hub', [{ vector: hubVec }, { kind: 'sub-mean', vector: like(hubVec, 0.95, seed++) },
     { model: IR101, vector: randomUnit(seed++) }]], ['Hon', [{ vector: honest }]]]), {});
-  assert.deepStrictEqual(res.counts.setAside, { people: 1, fingerprints: 3 });   // every ref of that person from the pack
-  assert.strictEqual(res.counts.fingerprintsWaiting, 0);
+  assert.deepStrictEqual(res.check.setAside, { people: 1, fingerprints: 3 });   // every ref of that person from the pack
+  assert.strictEqual(res.check.pending, 0);
   assert.deepStrictEqual(asideOf(idOf('Hub')), ['hub']);
   assert.deepStrictEqual(asideOf(named[0]), [null]);   // Hon fits N0 and links to them by default
   // Never compared: a face right on the hub vector raises no question for Hub.
@@ -222,7 +235,6 @@ test('hub: a vector close to more than 3 named people is set aside and never ask
   assert.deepStrictEqual(sum.setAsidePersonIds, [idOf('Hub')]);
   assert.deepStrictEqual(sum.packs[0].setAside, { fingerprints: 3, people: 1 });
   assert.strictEqual(importer.listPacks().packs[0].fingerprintsSetAside, 3);
-  assert.deepStrictEqual(JSON.parse(one('SELECT counts FROM people_packs WHERE id = ?', res.packId).counts).setAside, { people: 1, fingerprints: 3 });
   // Take out removes the set-aside refs with the rest.
   importer.removePack(res.packId);
   assert.strictEqual(one('SELECT COUNT(*) AS n FROM face_pack_refs').n, 0);
@@ -232,14 +244,14 @@ test('hub: a vector close to more than 3 named people is set aside and never ask
   const base = ID[9];
   const look = [0, 1, 2, 3].map(i => { const p = person(`L${i}`); addFace(like(base, 0.6, seed++), { cluster: p }); return p; });
   sql().prepare('UPDATE face_people SET hidden = 1 WHERE id = ?').run(look[3]);   // hidden: never counts
-  let r = importer.apply(pack([['Three', [{ vector: base }]]]), {});
-  assert.deepStrictEqual(r.counts.setAside, { people: 0, fingerprints: 0 });
+  let r = applyChecked(pack([['Three', [{ vector: base }]]]), {});
+  assert.deepStrictEqual(r.check.setAside, { people: 0, fingerprints: 0 });
   sql().prepare('UPDATE face_people SET hidden = 0 WHERE id = ?').run(look[3]);
-  r = importer.apply(pack([['Four', [{ vector: like(base, 0.999, seed++) }]]]), {});
-  assert.deepStrictEqual(r.counts.setAside, { people: 1, fingerprints: 1 });
+  r = applyChecked(pack([['Four', [{ vector: like(base, 0.999, seed++) }]]]), {});
+  assert.deepStrictEqual(r.check.setAside, { people: 1, fingerprints: 1 });
   // The person the refs land on never counts against them (linking to one of the four keeps it at 3).
-  r = importer.apply(pack([['L0', [{ vector: like(base, 0.998, seed++) }]]]), {});
-  assert.deepStrictEqual(r.counts.setAside, { people: 0, fingerprints: 0 });
+  r = applyChecked(pack([['L0', [{ vector: like(base, 0.998, seed++) }]]]), {});
+  assert.deepStrictEqual(r.check.setAside, { people: 0, fingerprints: 0 });
   assert.deepStrictEqual(asideOf(look[0]), [null]);
 });
 
@@ -248,11 +260,11 @@ test('hub: more than max(50, 1% of face groups) people of any kind; one big hone
   const center = ID[20];
   const make = (n) => sql().transaction(() => { for (let i = 0; i < n; i++) addFace(like(center, 0.55, seed++), { cluster: person(null) }); })();
   make(50);
-  let r = importer.apply(pack([['Fifty', [{ vector: center }]]]), {});
-  assert.deepStrictEqual(r.counts.setAside, { people: 0, fingerprints: 0 }, '50 people (the floor) set it aside');
+  let r = applyChecked(pack([['Fifty', [{ vector: center }]]]), {});
+  assert.deepStrictEqual(r.check.setAside, { people: 0, fingerprints: 0 }, '50 people (the floor) set it aside');
   make(1);
-  r = importer.apply(pack([['FiftyOne', [{ vector: like(center, 0.999, seed++) }]]]), {});
-  assert.deepStrictEqual(r.counts.setAside, { people: 1, fingerprints: 1 });
+  r = applyChecked(pack([['FiftyOne', [{ vector: like(center, 0.999, seed++) }]]]), {});
+  assert.deepStrictEqual(r.check.setAside, { people: 1, fingerprints: 1 });
   // An honest performer with 300 faces in one person (far over 1% of the faces): kept.
   wipe();
   const big = person(null);
@@ -260,8 +272,8 @@ test('hub: more than max(50, 1% of face groups) people of any kind; one big hone
     for (let i = 0; i < 300; i++) addFace(like(ID[21], 0.8, seed++), { cluster: big });
     for (let i = 0; i < 200; i++) addFace(like(ID[22 + (i % 10)], 0.8, seed++), { cluster: person(null) });
   })();
-  r = importer.apply(pack([['Star', [{ vector: ID[21] }]]]), {});
-  assert.deepStrictEqual(r.counts.setAside, { people: 0, fingerprints: 0 });
+  r = applyChecked(pack([['Star', [{ vector: ID[21] }]]]), {});
+  assert.deepStrictEqual(r.check.setAside, { people: 0, fingerprints: 0 });
 });
 
 test('twins: two names with near-identical means are both set aside; two rows for one person are not', async () => {
@@ -270,9 +282,9 @@ test('twins: two names with near-identical means are both set aside; two rows fo
   assert.ok(dot(t1, t2) >= hub.TWIN_COS);
   const far1 = like(ID[31], 0.93, seed++), far2 = like(ID[31], 0.93, seed++);
   assert.ok(dot(far1, far2) < hub.TWIN_COS);
-  const r = importer.apply(pack([['Tom', [{ vector: t1 }]], ['Tim', [{ vector: t2 }]], ['Ana', [{ vector: far1 }]],
+  const r = applyChecked(pack([['Tom', [{ vector: t1 }]], ['Tim', [{ vector: t2 }]], ['Ana', [{ vector: far1 }]],
     ['Ane', [{ vector: far2 }]], ['Solo', [{ vector: ID[32] }]]]), {});
-  assert.deepStrictEqual(r.counts.setAside, { people: 2, fingerprints: 2 });
+  assert.deepStrictEqual(r.check.setAside, { people: 2, fingerprints: 2 });
   assert.deepStrictEqual([asideOf(idOf('Tom')), asideOf(idOf('Tim')), asideOf(idOf('Ana')), asideOf(idOf('Solo'))],
     [['twin'], ['twin'], [null], [null]]);
   // "Anna" and "Ann" in one pack, both linked to the receiver's Anna (who has Ann as another name): one person, not twins.
@@ -280,8 +292,8 @@ test('twins: two names with near-identical means are both set aside; two rows fo
   sql().prepare("INSERT INTO face_people (name, name_key, aliases, created_at, updated_at) VALUES ('Anna', 'anna', 'Ann', ?, ?)").run(T, T);
   const anna = idOf('Anna');
   const p = pack([['Anna', [{ vector: t1 }]], ['Ann', [{ vector: t2 }]]]);
-  const r2 = importer.apply(p, { people: { 0: { action: 'link', id: anna }, 1: { action: 'link', id: anna } } });
-  assert.deepStrictEqual(r2.counts.setAside, { people: 0, fingerprints: 0 });
+  const r2 = applyChecked(p, { people: { 0: { action: 'link', id: anna }, 1: { action: 'link', id: anna } } });
+  assert.deepStrictEqual(r2.check.setAside, { people: 0, fingerprints: 0 });
   assert.deepStrictEqual(asideOf(anna), [null]);
 });
 
@@ -292,7 +304,7 @@ test('twinsOf past the exact limit: the projection finds a planted pair and noth
   assert.deepStrictEqual([...hub.twinsOf(list)].sort((a, b) => a - b), [18, 1501]);
 });
 
-test('budget: refs past it stay pending, never compared, and the next rebuild checks them', async () => {
+test('budget: refs past it stay pending, never compared; no rebuild checks them, the user\'s step does', async () => {
   wipe();
   for (let i = 0; i < 5; i++) addFace(like(ID[i], 0.9, seed++), { cluster: person(`R${i}`) });
   const ins = sql().prepare("INSERT INTO face_pack_refs (pack_id, person_id, model, kind, vector, set_aside) VALUES (77, ?, ?, 'mean', ?, 'pending')");
@@ -300,14 +312,18 @@ test('budget: refs past it stay pending, never compared, and the next rebuild ch
   const out = hub.checkPending(sql(), { packId: 77, budget: 1 });   // one person per pass
   assert.strictEqual(out.activated.length, 1);
   assert.strictEqual(out.pending, 2);
-  // loadMeans never waits for a check and never reads a pending ref: it starts one in the background.
+  // loadMeans never reads a pending ref and starts no check; nor does a rebuild of the sorting job.
   const before = packRefs.loadMeans(sql());
   assert.deepStrictEqual([...before.get('stub-ir50').keys()], out.activated);
   await hub.idle();
+  await sort();
+  assert.strictEqual(one("SELECT COUNT(*) AS n FROM face_pack_refs WHERE set_aside = 'pending'").n, 2, 'something checked the refs by itself');
+  // "Check fingerprints" takes the rest, pass after pass.
+  fpCheck.checkNow({ packId: 77, budget: 1 });
   assert.strictEqual(one("SELECT COUNT(*) AS n FROM face_pack_refs WHERE set_aside = 'pending'").n, 0);
   const seen = packRefs.loadMeans(sql());
   assert.deepStrictEqual([...seen.get('stub-ir50').keys()].sort(), [...ids].sort());
-  assert.ok(packRefs.rescoreMark(sql()).ids.length >= 3, 'people whose refs started working are not marked for scoring');
+  assert.ok(packRefs.rescoreMark(sql()).ids.length >= 2, 'people whose refs started working are not marked for scoring');   // the first one was scored by the sort above
   // The async form runs passes until done, whatever the budget per pass.
   wipe();
   for (let i = 0; i < 3; i++) addFace(like(ID[i], 0.9, seed++), { cluster: person(`S${i}`) });
@@ -317,25 +333,31 @@ test('budget: refs past it stay pending, never compared, and the next rebuild ch
   assert.strictEqual(all2.pending, 0);
 });
 
-test('nothing is checked while a model switch is under way, or with no face model; checked later', async () => {
+test('nothing is checked while a model switch is under way, or with no face model; the user checks them later', async () => {
   wipe();
   addFace(like(ID[0], 0.9, seed++), { cluster: person('W0') });
   sql().prepare("INSERT INTO face_meta (key, value) VALUES ('model_switch', '{}')").run();
-  let r = importer.apply(pack([['Wai', [{ vector: ID[1] }]]]), {});
+  let r = applyChecked(pack([['Wai', [{ vector: ID[1] }]]]), {});
   assert.strictEqual(r.counts.fingerprintsWaiting, 1);
+  assert.strictEqual(r.check.pending, 1);
   assert.deepStrictEqual(asideOf(idOf('Wai')), ['pending']);
   assert.strictEqual(packRefs.loadMeans(sql()).size, 0, 'a pending ref was read');
   assert.strictEqual(importer.fingerprintsSummary().waiting, 1);
+  assert.strictEqual(fpCheck.refusal().code, 'SWITCHING');
   sql().prepare("DELETE FROM face_meta WHERE key = 'model_switch'").run();
   // No model at all (face search never set up): pending too.
   packRefs._setFaceStateForTest(() => ({ on: false, model: null }));
   try {
-    r = importer.apply(pack([['Nom', [{ vector: ID[2] }]]], 'Second'), {});
-    assert.strictEqual(r.counts.fingerprintsWaiting, 1);
-    assert.strictEqual(r.counts.setAside.people, 0);
+    r = applyChecked(pack([['Nom', [{ vector: ID[2] }]]], 'Second'), {});
+    assert.strictEqual(r.check.pending, 1);
+    assert.strictEqual(r.check.setAside.people, 0);
   } finally { packRefs._setFaceStateForTest(null); }
   const g = addFace(like(ID[1], 0.99, seed++));
   await sort();
+  // The sorting job's rebuild checks nothing by itself: still waiting, no question.
+  assert.deepStrictEqual([asideOf(idOf('Wai')), asideOf(idOf('Nom'))], [['pending'], ['pending']]);
+  assert.ok(!pairOf(clusterOf(g), idOf('Wai')), 'a waiting fingerprint made a question');
+  fpCheck.checkNow();
   assert.deepStrictEqual([asideOf(idOf('Wai')), asideOf(idOf('Nom'))], [[null], [null]]);
   await svc.sortPeopleNow();
   assert.ok(pairOf(clusterOf(g), idOf('Wai')));
@@ -354,18 +376,22 @@ test('twins: 10,000 means all near one vector are checked within the test budget
   assert.ok(stats.twinTests <= hub.TWIN_TEST_MAX, `${stats.twinTests} exact tests`);
   assert.ok(stats.twinUncleared > 0, 'set-up: the budget was never reached');
   assert.ok(twinMs < 15000, `the twin test took ${twinMs} ms`);
-  // The same through an import, checked in slices: every one of them set aside, nothing compared.
+  // The same through an import and "Check fingerprints" in slices: every one of them set aside, nothing compared.
   wipe();
   addFace(like(center, 0.9, seed++), { cluster: person(null) });
   const p = pack(vecs.map((vector, i) => [`H${i}`, [{ vector }]]), 'Crowd');
   t0 = Date.now();
-  const r = await importer.applyAsync(p, {}, { waitMs: 60000 });
+  const r = applyQ(p, {});
+  assert.strictEqual(r.counts.fingerprintsWaiting, 10000);
+  fpCheck.start();
+  await fpCheck.settled();
   const applyMs = Date.now() - t0;
-  assert.deepStrictEqual(r.counts.setAside, { people: 10000, fingerprints: 10000 });
-  assert.strictEqual(r.counts.fingerprintsWaiting, 0);
-  assert.strictEqual(r.counts.fingerprintsChecking, false);
+  const st = fpCheck.status();
+  assert.strictEqual(st.last.finished, true);
+  assert.deepStrictEqual(st.last.setAside, { people: 10000, fingerprints: 10000 });
+  assert.strictEqual(st.waiting, 0);
   assert.strictEqual(one('SELECT COUNT(*) AS n FROM face_pack_refs WHERE set_aside IS NULL OR set_aside = ?', 'pending').n, 0);
-  assert.ok(applyMs < 60000, `the import took ${applyMs} ms`);
+  assert.ok(applyMs < 60000, `the import and check took ${applyMs} ms`);
 });
 
 test('take out keeps a pack person the receiver answered No about; the same pack again links to them and the No holds', async () => {
@@ -374,7 +400,7 @@ test('take out keeps a pack person the receiver answered No about; the same pack
   const uB = person(null);
   addFace(like(ID[12], 0.95, seed++), { cluster: uB });
   addFace(like(ID[12], 0.95, seed++), { cluster: uB });
-  const first = importer.apply(p, {});
+  const first = applyChecked(p, {});
   assert.strictEqual(first.counts.people.added, 1);
   const dan = idOf('Dan');
   await sort();
@@ -394,7 +420,7 @@ test('take out keeps a pack person the receiver answered No about; the same pack
   const pv = importer.preview(p);
   assert.strictEqual(pv.people[0].status, 'have');
   assert.deepStrictEqual(pv.people[0].choice, { action: 'link', id: dan });
-  const again = importer.apply(p, {});
+  const again = applyChecked(p, {});
   assert.deepStrictEqual([again.counts.people.added, again.counts.people.linked], [0, 1]);
   assert.strictEqual(one('SELECT COUNT(*) AS n FROM face_pack_refs WHERE person_id = ? AND set_aside IS NULL', dan).n, 1);
   await sort();
@@ -406,7 +432,7 @@ test('take out keeps a pack person the receiver answered No about; the same pack
   const u2 = person(null);
   addFace(like(ID[13], 0.95, seed++), { cluster: u2 });
   const kept = all('SELECT id, name FROM face_people ORDER BY id');
-  const eve = importer.apply(pack([['Eve', [{ vector: ID[13] }]]], 'Eve pack'), {});
+  const eve = applyChecked(pack([['Eve', [{ vector: ID[13] }]]], 'Eve pack'), {});
   await sort();
   assert.ok(pairOf(u2, idOf('Eve')), 'set-up: the Eve / u2 question');
   const out2 = importer.removePack(eve.packId);
@@ -435,7 +461,7 @@ test('"Same person?" says from a pack only for refs that take part, never pendin
 
 /* ── Off the event loop ──────────────────────────────────────────────── */
 
-test('preview and the fingerprint check run in slices with the event loop turning between them; a late check says so', async (t) => {
+test('preview and the fingerprint check run in slices with the event loop turning between them', async (t) => {
   wipe();
   // A moderate library: 1,500 faces in 500 people (60 named), and a 150-person pack.
   sql().transaction(() => {
@@ -459,23 +485,22 @@ test('preview and the fingerprint check run in slices with the event loop turnin
     assert.ok(pvStats.slices >= 5, `preview ran in ${pvStats.slices} slices`);
     assert.ok(pvTicks >= pvStats.slices - 2, `the event loop turned ${pvTicks} times in ${pvStats.slices} slices`);
 
-    // Apply: the store is one short step; the check is sliced and, past the wait, reported as still going.
-    ticks = 0;
-    const stored = importer.applyStore(p, {}, { preview: pv });
+    // Apply: one short step that checks nothing. The check is the user's step, in slices.
+    const r = applyQ(p, {}, { preview: pv });
+    assert.strictEqual(r.counts.fingerprintsWaiting, 150);
     assert.strictEqual(one("SELECT COUNT(*) AS n FROM face_pack_refs WHERE set_aside = 'pending'").n, 150);
     assert.strictEqual(packRefs.holders().size, 0, 'an unchecked ref takes part');
-    const stats = {};
-    const r = await importer.finishApply(stored, { waitMs: 0, stats });
-    assert.strictEqual(r.counts.fingerprintsChecking, true);
-    assert.ok(r.counts.fingerprintsWaiting > 0 && r.counts.fingerprintsWaiting <= 150);
-    assert.deepStrictEqual(r.counts.setAside, { people: 0, fingerprints: 0 });
-    await hub.idle();
+    assert.strictEqual(fpCheck.status().running, false);
+    ticks = 0;
+    const st0 = fpCheck.start();
+    assert.strictEqual(st0.running, true);
+    assert.strictEqual(st0.total, 150);
+    await fpCheck.settled();
+    const stats = { slices: fpCheck.status().last.slices, longestMs: fpCheck.status().last.longestMs };
     assert.ok(stats.slices >= 5, `the check ran in ${stats.slices} slices`);
     assert.ok(ticks >= stats.slices - 2, `the event loop turned ${ticks} times in ${stats.slices} slices`);
     assert.strictEqual(one("SELECT COUNT(*) AS n FROM face_pack_refs WHERE set_aside = 'pending'").n, 0);
-    const saved = importer.listPacks().packs[0].counts;
-    assert.strictEqual(saved.fingerprintsChecking, false);
-    assert.strictEqual(saved.fingerprintsWaiting, 0);
+    assert.strictEqual(fpCheck.status().waiting, 0);
     t.diagnostic(`preview ${pvStats.slices} slices, longest ${pvStats.longestMs.toFixed(1)} ms; check ${stats.slices} slices, longest ${stats.longestMs.toFixed(1)} ms`);
   } finally {
     ticking = false;
@@ -522,7 +547,7 @@ test('a restart before the sorting job runs still scores a pack-only person (fac
   const g = addFace(like(ID[3], 0.99, seed++));
   await sort();
   const u = clusterOf(g);
-  importer.apply(pack([['Rex', [{ vector: ID[3] }]]]), {});
+  applyChecked(pack([['Rex', [{ vector: ID[3] }]]]), {});
   svc._sorter.suspend();   // the process "stops" before the job ran
   const rex = idOf('Rex');
   assert.ok(!pairOf(u, rex));
@@ -617,7 +642,7 @@ test('sender: people order is by name and sub-mean order varies; the same set of
 
 test('sender: a receiver never passes on imported refs; own faces only, and only under the 3-files rule', async () => {
   wipe();
-  importer.apply(pack([['Only', [{ vector: ID[8] }]], ['Mix', [{ vector: ID[9] }]], ['Few', [{ vector: ID[10] }]]]), {});
+  applyChecked(pack([['Only', [{ vector: ID[8] }]], ['Mix', [{ vector: ID[9] }]], ['Few', [{ vector: ID[10] }]]]), {});
   const only = idOf('Only'), mix = idOf('Mix'), few = idOf('Few');
   for (let f = 0; f < 4; f++) addFace(like(ID[11], 0.85, seed++), { cluster: mix });   // own faces of someone else entirely
   for (let f = 0; f < 2; f++) addFace(like(ID[10], 0.85, seed++), { cluster: few });

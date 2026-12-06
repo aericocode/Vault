@@ -125,7 +125,7 @@ const goodPack = () => ({
 
 test('round trip: encode then decode gives the cleaned pack in a fixed, frozen shape', () => {
   const got = schema.decode(schema.encode(goodPack()));
-  assert.deepStrictEqual(Object.keys(got), ['label', 'people', 'studios', 'memberships', 'vectors']);
+  assert.deepStrictEqual(Object.keys(got), ['label', 'people', 'studios', 'memberships', 'vectors', 'pictures']);
   assert.strictEqual(got.label, 'Weekend list');
   assert.deepStrictEqual(got.people[0], {
     name: 'Anna Example', aliases: ['Ann', 'A. Example'], urls: ['https://example.com/anna'],
@@ -190,7 +190,9 @@ test('sections: empty, cut, past the end, unknown, repeated, out of order, no ma
   refuses(Buffer.concat([section(1, m), Buffer.from([2, 0, 0])]), /cut short/);
   const past = section(1, m); past.writeUInt32BE(m.length + 1, 1);
   refuses(past, /past the end/);
-  refuses(Buffer.concat([section(1, m), section(3, Buffer.from('cover'))]), /unknown type 3/);
+  // Type 3 is face pictures now (test/peoplepack-pictures.test.js); 4 and up are unknown.
+  refuses(Buffer.concat([section(1, m), section(3, Buffer.from('cover'))]), /pictures: section length/);
+  refuses(Buffer.concat([section(1, m), section(4, Buffer.from('cover'))]), /unknown type 4/);
   refuses(Buffer.concat([section(1, m), section(0, Buffer.alloc(16))]), /unknown type 0/);
   refuses(Buffer.concat([section(1, m), section(1, m)]), /repeated/);
   refuses(Buffer.concat([section(2, record(0, 1, 0, unit(1))), section(1, m)]), /first/);

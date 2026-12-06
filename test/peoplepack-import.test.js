@@ -86,6 +86,7 @@ test('round trip: export, seal, open, preview, apply into an empty library; the 
   assert.deepStrictEqual(pv.counts, {
     people: { total: 2, new: 2, have: 0, look: 0 }, studios: { total: 1, new: 1, have: 0, look: 0 }, memberships: { total: 2, wouldAdd: 2 },
     fingerprints: { inPack: 0, forMyModel: 0, people: 0, peopleForMyModel: 0 }, faceMatches: 0, looksLikeUnnamed: 0,
+    pictures: { inPack: 0 },
   });
   assert.deepStrictEqual(pv.people.map(p => [p.name, p.status, p.choice.action]), [['Anna', 'new', 'new'], ['Bo', 'new', 'new']]);
 
@@ -95,7 +96,7 @@ test('round trip: export, seal, open, preview, apply into an empty library; the 
   assert.deepStrictEqual(res.counts, {
     people: { added: 2, linked: 0, renamed: 0, skipped: 0 }, studios: { added: 1, linked: 0, renamed: 0, skipped: 0 },
     memberships: 2, aliases: 0, links: 0, fields: 0, fingerprints: 0, fingerprintPeople: 0,
-    setAside: { people: 0, fingerprints: 0 }, fingerprintsWaiting: 0, fingerprintsChecking: false,
+    fingerprintsWaiting: 0, pictures: 0,
   });
   const [anna] = byName('Anna');
   assert.deepStrictEqual(
@@ -190,7 +191,7 @@ test('every choice; a linked row only gains, never loses or changes the receiver
   assert.deepStrictEqual(res.counts, {
     people: { added: 2, linked: 2, renamed: 1, skipped: 1 }, studios: { added: 0, linked: 2, renamed: 1, skipped: 1 },
     memberships: 3, aliases: 3, links: 2, fields: 0, fingerprints: 0, fingerprintPeople: 0,
-    setAside: { people: 0, fingerprints: 0 }, fingerprintsWaiting: 0, fingerprintsChecking: false,
+    fingerprintsWaiting: 0, pictures: 0,
   });
   const a = row(anna);
   assert.deepStrictEqual(
@@ -249,7 +250,7 @@ test('Take out: the library is exactly as before when nothing was touched', () =
   assert.notDeepStrictEqual(snapshot(), before);
   const out = importer.removePack(res.packId);
   assert.deepStrictEqual(out.counts, {
-    people: { removed: 1, kept: 0 }, studios: { removed: 1, kept: 0 }, memberships: 3, details: { removed: 11, kept: 0 }, fingerprints: 0,
+    people: { removed: 1, kept: 0 }, studios: { removed: 1, kept: 0 }, memberships: 3, details: { removed: 11, kept: 0 }, fingerprints: 0, pictures: 0,
   });
   assert.deepStrictEqual(snapshot(), before);
   assert.deepStrictEqual(importer.listPacks(), { packs: [] });
@@ -318,7 +319,7 @@ test('Take out keeps what the receiver edited, attached faces to, or used, and d
   sql().prepare("UPDATE face_people SET description = 'my own now' WHERE id = ?").run(anna);
   const out = importer.removePack(res.packId);
   assert.deepStrictEqual(out.counts, {
-    people: { removed: 1, kept: 3 }, studios: { removed: 1, kept: 1 }, memberships: 1, details: { removed: 1, kept: 1 }, fingerprints: 0,
+    people: { removed: 1, kept: 3 }, studios: { removed: 1, kept: 1 }, memberships: 1, details: { removed: 1, kept: 1 }, fingerprints: 0, pictures: 0,
   });
   assert.deepStrictEqual(sql().prepare('SELECT name FROM face_people ORDER BY id').pluck().all(), ['Anna', 'Eve', 'Fay', 'Gus']);
   assert.deepStrictEqual([row(anna).aliases, row(anna).description], [null, 'my own now']);

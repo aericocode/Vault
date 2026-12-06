@@ -3,8 +3,10 @@
    Names, other names, details, studios and who belongs to which, and (when
    ticked) face fingerprints: off by default, a notice and an "I understand"
    tick before saving, the library password again when the library has one.
-   Opening shows what the fingerprints would do; matches only ever arrive in
-   Faces as questions. The card can remove all imported fingerprints, and
+   Opening shows what the fingerprints would do; matches arrive in Faces as
+   questions, and with "Name sure matches" (on by default, per pack, owner
+   2026-12-05) the sure ones are named by themselves after Check
+   fingerprints, with Undo these names per pack. The card can remove all imported fingerprints, and
    Faces says "From a people pack" for someone known only from one
    (peoplepackFromPack).
 
@@ -183,7 +185,33 @@ function ppPackLine(p) {
   if (!people && studios) parts.push('no people');
   const what = parts.length ? parts.join(', ') : 'Other names and links only';
   const fp = ppNum(p && p.fingerprints);
-  return `Added ${ppDate(p && p.addedAt)}. ${what}.${fp ? ` ${ppPlural(fp, 'face fingerprint', 'face fingerprints')}.` : ''}`;
+  const pics = ppNum(c.pictures);
+  return `Added ${ppDate(p && p.addedAt)}. ${what}.${fp ? ` ${ppPlural(fp, 'face fingerprint', 'face fingerprints')}.` : ''}`
+    + (pics ? ` ${ppPlural(pics, 'face picture', 'face pictures')}.` : '');
+}
+
+/* FACE PICTURES (owner, 2026-12-05). A pack may carry a small face picture
+   per person (96 x 96 pixels, about 28 KB each in the file). Make a pack:
+   one tick, off by default, with the warning that it is a crop from one of
+   your files. Open a pack: the picture beside each person who has one and a
+   tick to keep them (on by default), used only for people with no face of
+   their own. Every image URL comes from the server (a picture token and a
+   row number, or a person id) and is checked against PP_PIC_URL before it
+   is drawn; nothing from a pack's text ever goes into one. */
+const PP_PIC_BYTES = 27652;                  // lib/peoplepack/schema.js PICTURE_RECORD
+const PP_PIC_URL = /^\/api\/(?:peoplepacks\/import\/picture\/[A-Za-z0-9_-]{16,64}\/\d{1,5}|faces\/names\/\d{1,10}\/picture\?v=\d{1,12})$/;
+
+/** A fixed-size picture beside a name (empty alt: the name is next to it), or ''. */
+function ppPicHtml(url) {
+  if (typeof url !== 'string' || !PP_PIC_URL.test(url)) return '';
+  return `<img class="pp-pic" src="${ppEsc(url)}" alt="" width="40" height="40" loading="lazy" decoding="async">`;
+}
+
+/** "about 2.8 MB" for n pictures, in the same units as the tick's "about 28 MB for every 1,000 people". */
+function ppPicSizeText(n) {
+  const b = ppNum(n) * PP_PIC_BYTES;
+  if (b >= 1e6) return `about ${(b / 1e6).toFixed(1)} MB`;
+  return `about ${Math.max(1, Math.round(b / 1e3))} KB`;
 }
 
 /* Imported fingerprints (GET /api/peoplepacks/fingerprints): the card's
@@ -199,7 +227,8 @@ function peoplepackLoadPackPeople({ fresh = false } = {}) {
   if (_ppFp && !fresh) return Promise.resolve(_ppFp);
   _ppFpLoading = ppApi('GET', '/api/peoplepacks/fingerprints', undefined, { background: true })
     .then((r) => {
-      _ppFp = { total: ppNum(r.total), people: ppNum(r.people), packs: Array.isArray(r.packs) ? r.packs : [] };
+      _ppFp = { total: ppNum(r.total), people: ppNum(r.people), packs: Array.isArray(r.packs) ? r.packs : [],
+        waiting: ppNum(r.waiting), setAside: { people: ppNum(r.setAside && r.setAside.people), fingerprints: ppNum(r.setAside && r.setAside.fingerprints) } };
       _ppFpIds = new Set((Array.isArray(r.personIds) ? r.personIds : []).map(Number));
       return _ppFp;
     })
@@ -241,9 +270,77 @@ function ppPackListHtml(packs, error = '') {
       <div class="pp-pack-text">
         <div class="pp-pack-name">${ppEsc(p.label)}</div>
         <div class="pp-pack-line">${ppEsc(ppPackLine(p))}</div>
+        ${ppNameSureRowHtml(p)}
       </div>
       <button type="button" class="settings-btn settings-btn-quiet" data-pp-takeout="${ppNum(p.id)}" aria-label="Take out ${ppEsc(p.label)}">Take out</button>
     </li>`).join('')}</ul>`;
+}
+
+/** "Named by this pack: 12 faces in 3 people", or ''. */
+function ppNamedLine(p) {
+  const n = (p && p.named) || {};
+  if (!ppNum(n.faces)) return '';
+  return `Named by this pack: ${ppPlural(n.faces, 'face', 'faces')} in ${ppPlural(n.people, 'person', 'people')}`;
+}
+
+/**
+ * A pack row's Name sure matches switch (only for a pack with fingerprints),
+ * and what it named with "Undo these names" (lib/faces/pack-auto.js).
+ */
+function ppNameSureRowHtml(p) {
+  if (!p || (!ppNum(p.fingerprints) && !ppNum(p.named && p.named.faces))) return '';
+  const id = ppNum(p.id);
+  const line = ppNamedLine(p);
+  const sw = ppNum(p.fingerprints)
+    ? `<label class="pp-ns-sw"><input type="checkbox" data-pp-nssw="${id}"${p.nameSure ? ' checked' : ''} aria-label="${ppEsc(`Name sure matches from ${p.label}`)}"><span class="settings-switch" aria-hidden="true"></span><span aria-hidden="true">Name sure matches</span></label>`
+    : '';
+  const undo = line
+    ? `<span class="pp-pack-line pp-ns-named">${ppEsc(line)}</span><button type="button" class="share-link-btn" data-pp-undonames="${id}" aria-label="${ppEsc(`Undo the names from ${p.label}`)}">Undo these names</button>`
+    : '';
+  return `<div class="pp-ns-row">${sw}${undo}</div>`;
+}
+
+const PP_UNDO_NAMES_MSG = 'Vault takes the faces this pack named by itself back out of those people. Faces you moved or confirmed one by one since stay where they are, and so do the names you gave. Name sure matches is switched off for this pack, so its matches only show up as Same person? questions from now on.';
+
+/** Ask, then undo what a pack named by itself. */
+async function ppUndoNames(id, btn) {
+  const pack = (_ppPacks || []).find(p => p.id === id);
+  const n = pack && pack.named ? ppNum(pack.named.faces) : 0;
+  if (btn) btn.disabled = true;
+  const ok = typeof vaultConfirm === 'function'
+    ? await vaultConfirm(PP_UNDO_NAMES_MSG, { title: `Undo ${n ? ppPlural(n, 'name', 'names') : 'the names'} from ${pack ? pack.label : 'this pack'}?`,
+      okLabel: 'Undo these names', cancelLabel: 'Keep them', danger: true })
+    : false;
+  if (btn && btn.isConnected) btn.disabled = false;
+  if (!ok) return;
+  try {
+    const r = await ppApi('POST', `/api/peoplepacks/${ppNum(id)}/undo-names`, {});
+    const c = (r && r.counts) || {};
+    ppToast(`Put back ${ppPlural(c.restored, 'face', 'faces')}.${ppNum(c.kept) ? ` Kept ${ppPlural(c.kept, 'face', 'faces')} you changed since.` : ''}`, 'success');
+  } catch (err) {
+    ppToast(err.message, 'error');
+  }
+  await ppRefreshList();
+  ppAfterLibraryChange();
+  const next = document.querySelector(`#ppCard [data-pp-nssw="${ppNum(id)}"]`) || document.querySelector('#ppCard [data-pp-act="open"]');
+  if (next && (!document.activeElement || document.activeElement === document.body)) shareFocus(next);
+}
+
+/** The switch: save it; on failure put it back as it was. */
+async function ppSetNameSure(id, input) {
+  const on = !!input.checked;
+  input.disabled = true;
+  try {
+    await ppApi('POST', `/api/peoplepacks/${ppNum(id)}/name-sure`, { on });
+    const pack = (_ppPacks || []).find(p => p.id === id);
+    if (pack) pack.nameSure = on;
+    ppToast(on ? 'Sure matches from this pack are named by themselves now.' : 'Matches from this pack are only asked about now. Faces it already named stay.', 'success');
+  } catch (err) {
+    input.checked = !on;
+    ppToast(err.message, 'error');
+  } finally {
+    if (input.isConnected) input.disabled = false;
+  }
 }
 
 /** The card (settings.js RENDERERS.sharing, after Share privately). */
@@ -260,6 +357,7 @@ function peoplepackSettingsHtml() {
         <h4 class="pp-added-h">Packs you added</h4>
         <div data-pp-list>${ppPackListHtml(_ppPacks, _ppListError)}</div>
         <p class="settings-note">Taking a pack out removes what it added. Names you gave and changes you made since then stay.</p>
+        <div data-pp-fpcrow>${ppFpcRowHtml()}</div>
         <div data-pp-fprow>${ppFpRowHtml(_ppFp)}</div>
       </div>`;
   return settingsCardHtml({ title: 'People packs', sfind: 'peoplePacks', id: 'ppCard', body });
@@ -270,10 +368,13 @@ function ppPaintList() {
   if (host) host.innerHTML = ppPackListHtml(_ppPacks, _ppListError);
   const fp = typeof document !== 'undefined' && document.querySelector('#ppCard [data-pp-fprow]');
   if (fp) fp.innerHTML = ppFpRowHtml(_ppFp);
+  const fpc = typeof document !== 'undefined' && document.querySelector('#ppCard [data-pp-fpcrow]');
+  if (fpc) fpc.innerHTML = ppFpcRowHtml();
 }
 
 async function ppRefreshList() {
   const fpDone = peoplepackLoadPackPeople({ fresh: true });
+  const fpcDone = ppFpcLoad({ paint: false });
   try {
     const r = await ppApi('GET', '/api/peoplepacks', undefined, { background: true });
     _ppPacks = Array.isArray(r.packs) ? r.packs : [];
@@ -282,10 +383,13 @@ async function ppRefreshList() {
     _ppListError = err.status === 423 ? '' : 'Vault could not list the packs you added. Open this page again to retry.';
   }
   await fpDone;
+  await fpcDone;
   ppPaintList();
+  ppFpcPaint();
+  ppFpcFollow();
 }
 
-const PP_FP_REMOVE_MSG = 'Vault removes every face fingerprint that came from a people pack. Names, other names and studios from packs stay, and so do questions you already answered in Faces. Questions only those fingerprints raised go away.';
+const PP_FP_REMOVE_MSG = 'Vault removes every face fingerprint that came from a people pack. Names, other names and studios from packs stay, and so do questions you already answered in Faces. Questions only those fingerprints raised go away. Faces a pack already named stay named: use Undo these names on the pack for those.';
 
 /** Ask, then remove every imported fingerprint. */
 async function ppRemoveAllFingerprints(btn) {
@@ -315,12 +419,18 @@ function peoplepackSettingsWire(root) {
   if (!root._ppWired) {
     root._ppWired = true;
     root.addEventListener('click', (e) => {
-      const b = e.target.closest && e.target.closest('[data-pp-act], [data-pp-takeout]');
+      const b = e.target.closest && e.target.closest('[data-pp-act], [data-pp-takeout], [data-pp-undonames]');
       if (!b || b.disabled || !b.closest('#ppCard')) return;
       if (b.dataset.ppAct === 'make') peoplepackOpenMake();
       else if (b.dataset.ppAct === 'open') peoplepackOpenImport();
       else if (b.dataset.ppAct === 'fpremove') ppRemoveAllFingerprints(b);
       else if (b.dataset.ppTakeout) ppTakeOut(Number(b.dataset.ppTakeout), b);
+      else if (b.dataset.ppUndonames) ppUndoNames(Number(b.dataset.ppUndonames), b);
+    });
+    root.addEventListener('change', (e) => {
+      const t = e.target;
+      if (!t || !t.matches || !t.matches('[data-pp-nssw]') || !t.closest('#ppCard')) return;
+      ppSetNameSure(Number(t.dataset.ppNssw), t);
     });
   }
   ppRefreshList();
@@ -343,7 +453,7 @@ function ppTakeOutWords(c = {}) {
   return s;
 }
 
-const PP_TAKEOUT_MSG = 'Vault removes the people and studios this pack added, the other names, links and details it filled in, and its face fingerprints. People and studios you used or changed since then stay, and so do names you gave.';
+const PP_TAKEOUT_MSG = 'Vault removes the people and studios this pack added, the other names, links and details it filled in, and its face fingerprints. People and studios you used or changed since then stay, and so do names you gave. Faces the pack named by itself go back to being unnamed, unless you changed them since.';
 
 /** Ask, then take a pack out. Resolves true when it went. */
 async function ppConfirmTakeOut(id, label) {
@@ -374,6 +484,201 @@ async function ppTakeOut(id, btn) {
   // The row went with its button: the focus goes to the next Take out, else to Open a pack.
   const next = document.querySelector('#ppCard [data-pp-takeout]') || document.querySelector('#ppCard [data-pp-act="open"]');
   if (next && (!document.activeElement || document.activeElement === document.body)) shareFocus(next);
+}
+
+/* ── Check fingerprints (lib/peoplepack/fp-check.js) ──────────────────── */
+/* Adding a pack never looks through your faces: its fingerprints wait,
+   never compared, until the user presses Check fingerprints. One control,
+   shown in three places: the Added step of Open a pack, the People packs
+   card in Settings, and a small window from the Faces home pill
+   (peoplepackOpenFpCheck). Each place is a [data-pp-fpc-host] element that
+   ppFpcPaint draws from the last status. Progress is followed only while a
+   place is on screen. Server: /api/peoplepacks/fingerprints/check. */
+const PP_FPC_POLL_MS = 1000;
+const PP_FPC_QUESTION_TRIES = 15;   // after a check: look for its questions this many times
+const PP_FPC_WHERE = 'You can check them later in Settings, Private sharing, under People packs, or from Faces.';
+let _ppFpc = null;        // the last GET /api/peoplepacks/fingerprints/check answer
+let _ppFpcErr = '';       // a refusal or an error: one plain sentence
+let _ppFpcTimer = null;
+let _ppFpcTries = 0;
+
+/** "Checked. ..." after a check ran to the end. questions: open questions now (the status's count). */
+function ppFpcDoneLine(last, questions = 0) {
+  const n = ppNum(last && last.setAside && last.setAside.people);
+  const named = (last && last.named) || {};
+  const nf = ppNum(named.faces);
+  const parts = [];
+  if (nf) {
+    // Name sure matches (lib/faces/pack-auto.js): what this check named by itself.
+    const q = ppNum(questions);
+    parts.push(`Named ${ppPlural(nf, 'face', 'faces')} in ${ppPlural(named.people, 'person', 'people')}.`
+      + (q ? ` ${q === 1 ? '1 more is waiting as a question' : `${q.toLocaleString()} more are waiting as questions`}.` : ''));
+    if (ppNum(named.capped)) parts.push('Some people matched more of your unnamed people than Vault names in one go, so the rest wait as questions.');
+    if (ppNum(named.sameFile)) parts.push('Some matches wait as questions because two faces in one file would have gone to the same person.');
+  }
+  // Unnamed people that matched one pack person but not each other: none of them was named.
+  const nd = ppNum(named.different);
+  if (nd) parts.push(nd === 1 ? '1 unnamed person looked like a different person and is waiting as a question.'
+    : `${nd.toLocaleString()} unnamed people looked like different people and are waiting as questions.`);
+  if (!n) return parts.length ? `Checked. None were set aside. ${parts.join(' ')}` : 'Checked. None were set aside. Matches show up in Faces as Same person? questions.';
+  return `Checked. ${n === 1 ? "1 person's fingerprints were" : `${n.toLocaleString()} people's fingerprints were`} set aside because they looked like too many different people. They are not used.${parts.length ? ` ${parts.join(' ')}` : ''}`;
+}
+
+/** The one line the control shows, plain words. */
+function ppFpcLine(s, err = '') {
+  if (err) return err;
+  if (!s) return '';
+  if (s.running) {
+    if (s.message) return s.message;
+    const of = ppNum(s.total) ? ` ${ppNum(s.done).toLocaleString()} of ${ppPlural(s.total, 'person', 'people')} done.` : '';
+    return `Checking the face fingerprints against the faces in your library.${of}`;
+  }
+  if (s.message) return s.message;   // stopped part way, say because face search went off
+  if (ppNum(s.waiting) > 0) {
+    return `${ppPlural(s.waiting, 'face fingerprint is', 'face fingerprints are')} waiting. Vault has not looked through your faces yet.`;
+  }
+  if (s.last && s.last.finished) return ppFpcDoneLine(s.last, s.questions);
+  return '';
+}
+
+/**
+ * The control: its line, a progress bar while it runs, and its buttons.
+ * kind: 'done' (the Added step: Check fingerprints now and Later), 'card'
+ * (Settings), 'modal' (from Faces). later: the user pressed Later.
+ */
+function ppFpcHtml(s, { kind = 'modal', later = false, err = '' } = {}) {
+  const card = kind === 'card';
+  const btn = card ? 'settings-btn' : 'vault-btn';
+  const primary = card ? 'settings-btn' : 'vault-btn vault-btn-primary';
+  const quiet = card ? 'settings-btn settings-btn-quiet' : 'vault-btn';
+  const btns = [];
+  if (s && s.running) {
+    btns.push(s.paused === 'you'
+      ? `<button type="button" class="${primary}" data-pp-fpc="start">Carry on</button>`
+      : `<button type="button" class="${quiet}" data-pp-fpc="pause">Pause</button>`);
+  } else if (s && ppNum(s.waiting) > 0 && !later) {
+    btns.push(`<button type="button" class="${primary}" data-pp-fpc="start">${kind === 'done' ? 'Check fingerprints now' : 'Check fingerprints'}</button>`);
+    if (kind === 'done') btns.push(`<button type="button" class="${btn}" data-pp-fpc="later">Later</button>`);
+  }
+  const total = s ? ppNum(s.total) : 0;
+  const pct = total > 0 ? Math.round((Math.min(ppNum(s.done), total) / total) * 100) : 0;
+  const bar = s && s.running && total > 0
+    ? `<div class="pp-bar" role="progressbar" aria-label="Face fingerprints checked" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>` : '';
+  const head = card ? `<div class="pp-pack-name">Face fingerprints waiting: ${ppNum(s && s.waiting).toLocaleString()}</div>` : '';
+  return `${head}<p class="pp-fpc-line" role="status" aria-live="polite">${ppEsc(ppFpcLine(s, err))}</p>${bar}${btns.length ? `<div class="pp-fpc-btns">${btns.join('')}</div>` : ''}`;
+}
+
+/** The Settings card's row: while fingerprints wait, a check runs, or one ran; with the set-aside count. */
+function ppFpcRowHtml() {
+  const s = _ppFpc;
+  const waiting = s ? ppNum(s.waiting) : ppNum(_ppFp && _ppFp.waiting);
+  if (!(waiting > 0 || (s && s.running) || (s && s.last))) return '';
+  const aside = ppNum(_ppFp && _ppFp.setAside && _ppFp.setAside.people);
+  const asideLine = aside && !(s && s.running)
+    ? `<div class="pp-pack-line">${ppEsc(`Set aside: ${ppPlural(aside, "person's fingerprints", "people's fingerprints")}, because they looked like too many different people. They are not used.`)}</div>` : '';
+  return `
+    <div class="pp-fprow pp-fpc-row">
+      <div class="pp-pack-text">
+        <div class="pp-fpc" data-pp-fpc-host="card">${ppFpcHtml(s || { waiting }, { kind: 'card', err: _ppFpcErr })}</div>
+        ${asideLine}
+      </div>
+    </div>`;
+}
+
+/** Draw every place the control shows; the focus stays on its button. */
+function ppFpcPaint() {
+  if (typeof document === 'undefined') return;
+  for (const host of document.querySelectorAll('[data-pp-fpc-host]')) {
+    const kind = host.dataset.ppFpcHost;
+    const hadFocus = host.contains(document.activeElement) && document.activeElement !== host;
+    host.innerHTML = ppFpcHtml(_ppFpc, { kind, later: host.dataset.later === '1', err: _ppFpcErr });
+    if (hadFocus) {
+      const b = host.querySelector('[data-pp-fpc]');
+      if (b) b.focus(); else { host.tabIndex = -1; host.focus(); }
+    }
+  }
+  if (_ppOpen) ppDoneAnswer(_ppOpen);
+}
+
+/** Fetch the status (and draw it, unless paint is false). */
+async function ppFpcLoad({ paint = true } = {}) {
+  try {
+    _ppFpc = await ppApi('GET', '/api/peoplepacks/fingerprints/check', undefined, { background: true });
+  } catch { /* keep the last one */ }
+  if (paint) { ppFpcPaint(); ppFpcFollow(); }
+  return _ppFpc;
+}
+
+/** While a check runs (and a little after, for its questions), poll; only while a place shows it. */
+function ppFpcFollow() {
+  clearTimeout(_ppFpcTimer);
+  _ppFpcTimer = null;
+  if (typeof document === 'undefined' || !document.querySelector('[data-pp-fpc-host]')) return;
+  const s = _ppFpc;
+  const lookForQuestions = s && !s.running && s.last && s.last.finished && !(ppNum(s.questions) > 0)
+    && _ppFpcTries > 0 && _ppOpen && _ppOpen.step === 'done';
+  if (!s || (!s.running && !lookForQuestions)) return;
+  _ppFpcTimer = setTimeout(async () => {
+    _ppFpcTimer = null;
+    const was = !!(_ppFpc && _ppFpc.running);
+    if (!was) _ppFpcTries--;
+    await ppFpcLoad({ paint: false });
+    if (was && _ppFpc && !_ppFpc.running) {
+      _ppFpcTries = PP_FPC_QUESTION_TRIES;   // the sorting job makes the questions now
+      ppRefreshList();
+      ppAfterLibraryChange();
+      if (typeof ftLoadWaitingCount === 'function') ftLoadWaitingCount(true);
+    }
+    ppFpcPaint();
+    ppFpcFollow();
+  }, PP_FPC_POLL_MS);
+}
+
+/** A button of the control: start (or carry on), pause, later. */
+async function ppFpcAct(act, host) {
+  if (act === 'later') {
+    if (host) host.dataset.later = '1';
+    ppFpcPaint();
+    const close = _ppOpen && !_ppOpen.m.closed ? _ppOpen.m.q('[data-pp-panel="done"] [data-pp-close]') : null;
+    if (close) shareFocus(close);
+    return;
+  }
+  _ppFpcErr = '';
+  try {
+    _ppFpc = await ppApi('POST', act === 'pause' ? '/api/peoplepacks/fingerprints/check/pause' : '/api/peoplepacks/fingerprints/check');
+  } catch (err) {
+    _ppFpcErr = err.message;
+  }
+  ppFpcPaint();
+  ppFpcFollow();
+}
+
+/** The small window the Faces home pill opens: the same control. */
+function peoplepackOpenFpCheck() {
+  const x = typeof vaultIcon === 'function' ? vaultIcon('close') : '';
+  const m = shareModal({ id: 'ppFpcDlg', labelledBy: 'ppFpcTitle', cls: 'pp-dlg pp-fpc-dlg', outside: true, html: `
+    <div class="share-head pp-head">
+      <div class="share-head-text"><h3 id="ppFpcTitle">Face fingerprints</h3></div>
+      <div class="pp-head-right"><button type="button" class="share-x" data-pp-fpc-close aria-label="Close" title="Close">${x || '&times;'}</button></div>
+    </div>
+    <p class="vault-modal-hint">Fingerprints from people packs wait until you check them. Checking compares each one with the faces in your library and sets aside any that look like too many different people. The rest can then raise Same person? questions in Faces. For packs where you chose Name sure matches, a face is named by itself only when the match is as strong as Vault needs for your own faces.</p>
+    <div class="share-box pp-fpc" data-pp-fpc-host="modal"></div>
+    <div class="vault-modal-actions"><button type="button" class="vault-btn" data-pp-fpc-close>Close</button></div>` });
+  m.box.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('[data-pp-fpc-close]')) m.close(); });
+  _ppFpcErr = '';
+  ppFpcPaint();
+  ppFpcLoad();
+  shareFocus(m.q('[data-pp-fpc]') || m.q('[data-pp-fpc-close]'));
+  return m;
+}
+
+// One listener for every place the control shows (the card, the windows).
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  document.addEventListener('click', (e) => {
+    const b = e.target && e.target.closest ? e.target.closest('[data-pp-fpc]') : null;
+    if (!b || b.disabled) return;
+    ppFpcAct(b.dataset.ppFpc, b.closest('[data-pp-fpc-host]'));
+  });
 }
 
 /* ── Entry points: Faces (Share people) and Studios (Share studios) ───── */
@@ -573,6 +878,28 @@ function ppChosenText(st) {
   return `${st.chosen.size.toLocaleString()} of ${total.toLocaleString()} chosen`;
 }
 
+/** Chosen people who have a face picture to give (candidates' picture flag). */
+function ppPicChosen(st) {
+  let n = 0;
+  for (const p of st.people || []) if (st.chosen.has(p.id) && p.picture === true) n++;
+  return n;
+}
+
+/** The line under the pictures tick: the added size for the current choice (only while ticked). */
+function ppPicSizeLine(st) {
+  if (!st.pictures) return '';
+  const n = ppPicChosen(st);
+  if (!n) return 'None of the chosen people have a face picture yet, so the pack gets none.';
+  return `Adds ${ppPicSizeText(n)} for ${ppPlural(n, 'picture', 'pictures')}.`;
+}
+
+function ppPicPaint(st) {
+  const el = st.m && st.m.q('[data-pp-pic-size]');
+  if (!el) return;
+  el.textContent = ppPicSizeLine(st);
+  el.hidden = !st.pictures;
+}
+
 /** The request body for POST /api/peoplepacks/export (password added by the caller). */
 function ppExportBody(st, { label = '', password = '', path, libraryPassword } = {}) {
   const ids = ppChosenIds(st);
@@ -580,7 +907,7 @@ function ppExportBody(st, { label = '', password = '', path, libraryPassword } =
   const fingerprints = ppFpOn(st) ? (codes.length ? codes : 'mine') : 'none';
   const body = {
     personIds: ids,
-    options: { details: !!st.details, studios: !!st.allStudios, label: String(label || '').trim(), fingerprints },
+    options: { details: !!st.details, studios: !!st.allStudios, label: String(label || '').trim(), fingerprints, pictures: !!st.pictures },
     password,
   };
   if (fingerprints !== 'none') {
@@ -615,7 +942,13 @@ function ppMakeSummary(st) {
       ? ` Face fingerprints for ${yes === n ? (n === 1 ? 'this person' : `all ${n.toLocaleString()}`) : `${yes.toLocaleString()} of them`}, for ${model}.${no ? ` ${ppPlural(no, 'person is', 'people are')} in too few files and ${no === 1 ? 'goes' : 'go'} in by name only.` : ''}`
       : ' None of these people are in enough files for a face fingerprint, so the pack holds names only.';
   }
-  return `${who}${details}. ${studios}${fp}`;
+  let pics = '';
+  if (st.pictures && n) {
+    const k = ppPicChosen(st);
+    pics = k ? ` A small face picture for ${k === n ? (n === 1 ? 'this person' : `all ${n.toLocaleString()}`) : `${k.toLocaleString()} of them`}, which adds ${ppPicSizeText(k)}.`
+      : ' None of these people have a face picture yet.';
+  }
+  return `${who}${details}. ${studios}${fp}${pics}`;
 }
 
 /** The lines after a pack was saved. */
@@ -639,6 +972,7 @@ function ppSavedLines(counts = {}) {
     }
     lines.push(`<li>${ppEsc(`${text}.`)}</li>`);
   }
+  if (ppNum(counts.pictures)) lines.push(`<li><b>${ppNum(counts.pictures).toLocaleString()}</b> ${ppNum(counts.pictures) === 1 ? 'face picture' : 'face pictures'}</li>`);
   if (ppNum(counts.merged) > 0) lines.push(`<li>${ppEsc(`${ppPlural(counts.merged, 'person', 'people')} with the same name ${ppNum(counts.merged) === 1 ? 'was' : 'were'} combined`)}</li>`);
   return lines.join('');
 }
@@ -674,6 +1008,8 @@ function ppMakeHtml(st) {
           <label class="share-tick"><input type="radio" name="ppStudios" value="mine" data-pp-studios${st.allStudios ? '' : ' checked'}><span>The studios of the people you chose</span></label>
           <label class="share-tick"><input type="radio" name="ppStudios" value="all" data-pp-studios${st.allStudios ? ' checked' : ''}><span>All my studios<small>Also studios none of these people belong to. With no people chosen, the pack holds only studios.</small></span></label>
         </fieldset>
+        <label class="share-tick"><input type="checkbox" data-pp-pictures${st.pictures ? ' checked' : ''} aria-describedby="ppPicHelp ppPicSize"><span>A small face picture of each person<small id="ppPicHelp">Taken from one of your files, so someone who has the same file could recognise it. Makes the pack bigger: about 28 MB for every 1,000 people.</small></span></label>
+        <p class="share-mut share-small pp-pic-size" id="ppPicSize" data-pp-pic-size aria-live="polite" hidden></p>
         <div data-pp-stage2-choose hidden></div>
       </div>
       <p class="share-mut share-small">Never in a pack: your files, file names, folders, notes, ratings, favorites, hidden people, or what you watched.</p>
@@ -1173,7 +1509,9 @@ function peoplepackOpenMake({ allStudios = false } = {}) {
     // Face fingerprints: off until ticked (spec section 5); fp is the candidates' fingerprints part.
     // fpChoice: 'mine' | 'other' | 'both', set when the candidates come (ppFpDefaultChoice).
     // prep: the other model's progress row; grant: the prepare's library password check (memory only).
-    fp: null, fingerprints: false, fpChoice: null, prep: null, prepKey: null, grant: null, polling: null };
+    fp: null, fingerprints: false, fpChoice: null, prep: null, prepKey: null, grant: null, polling: null,
+    // Face pictures: off until ticked (owner, 2026-12-05).
+    pictures: false };
   const close = () => {
     if (st.busy) return;
     // Closing gives the pack up: a re-read still running stops (what it read stays cached).
@@ -1195,7 +1533,9 @@ function peoplepackOpenMake({ allStudios = false } = {}) {
       if (t.checked) st.chosen.add(id); else st.chosen.delete(id);
       m.q('[data-pp-count]').textContent = ppChosenText(st);
       ppFpPaintLines(st);
+      ppPicPaint(st);
     } else if (t.matches('[data-pp-details]')) st.details = t.checked;
+    else if (t.matches('[data-pp-pictures]')) { st.pictures = t.checked; ppPicPaint(st); }
     else if (t.matches('[data-pp-studios]')) st.allStudios = t.value === 'all' && t.checked;
     else if (t.matches('[data-pp-fp-tick]')) {
       st.fingerprints = t.checked;
@@ -1215,6 +1555,7 @@ function peoplepackOpenMake({ allStudios = false } = {}) {
       for (const p of ppMakeShown(st)) { if (on) st.chosen.add(p.id); else st.chosen.delete(p.id); }
       ppMakePaintList(st);
       ppFpPaintLines(st);
+      ppPicPaint(st);
     } else if (t.matches('[data-pp-more]')) {
       st.shown += PP_LIST_STEP;
       const at = rows.querySelectorAll('.pp-row').length;
@@ -1409,7 +1750,35 @@ function ppBuildChoices(preview, values = {}) {
 
 /** The choices for Add to my library: the rows' choices, and whether to keep the fingerprints (default yes). */
 function ppApplyChoices(st) {
-  return { ...ppBuildChoices(st.preview, st.values), keepFingerprints: st.keepFp !== false };
+  return { ...ppBuildChoices(st.preview, st.values), keepFingerprints: st.keepFp !== false, keepPictures: st.keepPic !== false,
+    nameSureMatches: ppNameSureWhyNot(st) === '' && st.nameSure !== false };
+}
+
+/* NAME SURE MATCHES (owner, 2026-12-05; lib/faces/pack-auto.js). On by
+   default. With it on, a fingerprint that passed Check fingerprints names a
+   face by itself only at the bar Vault uses for its own faces; weaker
+   matches stay questions. Undo per pack in the Settings card. */
+const PP_NS_LINE = 'A face is named by itself only when the match is as strong as Vault needs for your own faces. Weaker matches are still asked. You can undo these later in Settings, Private sharing.';
+
+/** Why the tick cannot be used for this pack now ('' when it can). */
+function ppNameSureWhyNot(st) {
+  const pv = (st && st.preview) || {};
+  const c = (pv.counts && pv.counts.fingerprints) || {};
+  // Only when this Vault's face model is known and the pack has none for it.
+  // Face search off or no model yet: the choice is kept and works once the
+  // fingerprints are checked (the look step's note says why they were not compared).
+  if (!ppNum(c.inPack) || (pv.faces && pv.faces.model && !ppNum(c.forMyModel))) {
+    return 'This pack has no face fingerprints for the face model your Vault uses, so it cannot name anyone.';
+  }
+  if (st.keepFp === false) return 'Keep the face fingerprints to use this.';
+  return '';
+}
+
+/** The "Name sure matches for me" tick: on by default, off and greyed with a reason when it cannot work. */
+function ppNameSureTickHtml(st) {
+  const why = ppNameSureWhyNot(st);
+  const on = !why && st.nameSure !== false;
+  return `<label class="share-tick pp-ns-tick${why ? ' is-disabled' : ''}"><input type="checkbox" data-pp-namesure${on ? ' checked' : ''}${why ? ' disabled' : ''} aria-describedby="ppNsLine${why ? ' ppNsWhy' : ''}"><span>Name sure matches for me<small id="ppNsLine">${ppEsc(PP_NS_LINE)}</small>${why ? `<small class="pp-ns-why" id="ppNsWhy">${ppEsc(why)}</small>` : ''}</span></label>`;
 }
 
 /** What "You already have" would gain: other names, links and empty details filled. */
@@ -1459,31 +1828,21 @@ function ppAppliedLines(counts = {}) {
   if (ppNum(counts.memberships)) lines.push(`<li><b>${ppNum(counts.memberships).toLocaleString()}</b> ${ppNum(counts.memberships) === 1 ? 'studio membership' : 'studio memberships'}</li>`);
   const fp = ppNum(counts.fingerprints);
   if (fp) lines.push(`<li><b>${fp.toLocaleString()}</b> ${fp === 1 ? 'face fingerprint' : 'face fingerprints'}, kept apart from the faces Vault found in your own files</li>`);
-  // The check that sets aside look-alike fingerprints may still be running
-  // when apply answers (fingerprintsChecking); fingerprints not yet checked
-  // are never used. Without a check running, waiting ones need face search
-  // on and the matching face model.
-  const waiting = ppNum(counts.fingerprintsWaiting);
-  if (counts.fingerprintsChecking === true) {
-    lines.push(`<li>${ppEsc(waiting > 0
-      ? `Vault is still checking ${ppPlural(waiting, 'face fingerprint', 'face fingerprints')}. They are not used until the check is done.`
-      : 'Vault is still checking the face fingerprints. They are not used until the check is done.')}</li>`);
-  } else if (waiting > 0) {
-    lines.push(`<li>${ppEsc(`${ppPlural(waiting, 'face fingerprint waits', 'face fingerprints wait')} until Vault can compare them. That needs face search on and the matching face model.`)}</li>`);
-  }
-  const aside = counts.setAside || {};
-  if (ppNum(aside.people) > 0) {
-    const n = ppNum(aside.people);
-    lines.push(`<li>${ppEsc(`${n.toLocaleString()} ${n === 1 ? "person's fingerprints were" : "people's fingerprints were"} set aside because they looked like too many different people. They are not used.`)}</li>`);
-  }
+  const pics = ppNum(counts.pictures);
+  if (pics) lines.push(`<li><b>${pics.toLocaleString()}</b> ${pics === 1 ? 'face picture' : 'face pictures'}, for people who have no face of their own yet</li>`);
+  // Adding checks nothing: the fingerprints wait for Check fingerprints (the block under this list).
   const skipped = ppNum(p.skipped) + ppNum(s.skipped);
   if (skipped) lines.push(`<li>${ppEsc(`${skipped.toLocaleString()} skipped, as you chose`)}</li>`);
   return lines.join('');
 }
 
-/** Whether the added step offers "Answer in Faces": fingerprints kept, face search on, Faces tab shown. */
-function ppCanAnswerInFaces(counts = {}) {
-  if (!(ppNum(counts.fingerprints) - ppNum(counts.setAside && counts.setAside.fingerprints) > 0)) return false;
+/**
+ * Whether the added step offers "Answer in Faces": a fingerprint check has
+ * finished and there are questions it could have made, face search is on
+ * and the Faces tab is shown. check: GET /api/peoplepacks/fingerprints/check.
+ */
+function ppCanAnswerInFaces(check) {
+  if (!check || check.running || !check.last || !check.last.finished || !(ppNum(check.questions) > 0)) return false;
   if (typeof facesReady !== 'function' || !facesReady()) return false;
   return !(typeof vaultTabHidden === 'function' && vaultTabHidden('faces'));
 }
@@ -1549,7 +1908,9 @@ function ppOpenHtml() {
     </div>
     <div class="pp-panel" data-pp-panel="done" hidden>
       <div class="share-box"><ul class="pp-result" data-pp-applied></ul></div>
-      <p class="vault-modal-hint" data-pp-faces-note hidden>Matches wait for you in Faces as "Same person?" questions. New files are checked against these people as Vault finds faces in them.</p>
+      <div class="share-box pp-fpc" data-pp-fpc-host="done" hidden></div>
+      <p class="vault-modal-hint" data-pp-fpc-where hidden>${ppEsc(PP_FPC_WHERE)}</p>
+      <p class="vault-modal-hint" data-pp-faces-note hidden>After you run Check fingerprints, matches wait for you in Faces as "Same person?" questions. From then on, new files are checked against these people as Vault finds faces in them.</p>
       <p class="vault-modal-hint" data-pp-done-note>Changed your mind? Undo takes out everything this pack added. Later you can do the same in Settings, Private sharing, under Packs you added.</p>
       <div class="vault-modal-actions pp-actions-split">
         <button type="button" class="vault-btn" data-pp-undo>Undo</button>
@@ -1560,6 +1921,12 @@ function ppOpenHtml() {
     </div>`;
 }
 
+/** A row's picture from the pack (people only; a server-issued URL), else the initials badge. */
+function ppRowAvatar(row, kind) {
+  const pic = kind === 'people' && row.picture === true ? ppPicHtml(row.pictureUrl) : '';
+  return pic || `<span class="pp-av${kind === 'studios' ? ' pp-av-studio' : ''}" aria-hidden="true">${ppEsc(ppInitials(row.name))}</span>`;
+}
+
 function ppLookRowHtml(row, kind, st) {
   const v = st.values[kind].get(row.index) ?? ppDefaultValue(row);
   const opts = ppChoiceOptions(row, kind).map(o =>
@@ -1567,7 +1934,7 @@ function ppLookRowHtml(row, kind, st) {
   const what = kind === 'people' ? 'person' : 'studio';
   return `
     <div class="pp-row pp-look">
-      <span class="pp-av${kind === 'studios' ? ' pp-av-studio' : ''}" aria-hidden="true">${ppEsc(ppInitials(row.name))}</span>
+      ${ppRowAvatar(row, kind)}
       <div class="pp-row-text">
         <span class="pp-name">${ppEsc(row.name)}${kind === 'studios' ? ' <span class="pp-tag">Studio</span>' : ''}</span>
         <small>${ppEsc(ppWhyLine(row, kind))}</small>
@@ -1585,7 +1952,7 @@ function ppNewRowHtml(row, kind, st) {
     <div class="pp-row pp-new">
       <label class="pp-row-pick">
         <input type="checkbox" data-pp-tick="${kind}:${ppNum(row.index)}"${v === 'skip' ? '' : ' checked'}>
-        <span class="pp-av${kind === 'studios' ? ' pp-av-studio' : ''}" aria-hidden="true">${ppEsc(ppInitials(row.name))}</span>
+        ${ppRowAvatar(row, kind)}
         <span class="pp-row-text"><span class="pp-name">${ppEsc(row.name)}</span>${facts ? `<small>${ppEsc(facts)}</small>` : ''}</span>
       </label>
       ${ppDetailsHtml(row)}
@@ -1670,9 +2037,15 @@ function ppLookHtml(st) {
     h += '<p class="share-mut share-small">The pack also says who belongs to which studio. Those memberships are added for the people and studios you keep.</p>';
   }
   if (ppNum(pv.counts && pv.counts.fingerprints && pv.counts.fingerprints.inPack)) {
-    // Questions only (pick 4): Vault never names a face from a pack by itself.
+    // Keep them (questions), and "Name sure matches" (owner, 2026-12-05: on by default).
     h += `<div class="share-box pp-opts">
-        <label class="share-tick"><input type="checkbox" data-pp-keepfp${st.keepFp === false ? '' : ' checked'}><span>Keep the face fingerprints from this pack<small>Matches show up in Faces as questions. Vault never names a face from a pack by itself.</small></span></label>
+        <label class="share-tick"><input type="checkbox" data-pp-keepfp${st.keepFp === false ? '' : ' checked'}><span>Keep the face fingerprints from this pack<small>Matches show up in Faces as Same person? questions, unless you let Vault name the sure ones below.</small></span></label>
+        <div data-pp-nshost>${ppNameSureTickHtml(st)}</div>
+      </div>`;
+  }
+  if (ppNum(pv.counts && pv.counts.pictures && pv.counts.pictures.inPack)) {
+    h += `<div class="share-box pp-opts">
+        <label class="share-tick"><input type="checkbox" data-pp-keeppic${st.keepPic === false ? '' : ' checked'}><span>Keep the face pictures from this pack<small>Used only for people who have no face of their own yet.</small></span></label>
       </div>`;
   }
   return h;
@@ -1777,6 +2150,8 @@ async function ppOpenGo(st) {
 function ppLookStart(st) {
   st.values = { people: new Map(), studios: new Map() };
   st.keepFp = true;
+  st.keepPic = true;
+  st.nameSure = true;
   st.shown = {};
   st.members = ppMemberCounts(st.preview);
   st.m.q('[data-pp-look]').innerHTML = ppLookHtml(st);
@@ -1837,20 +2212,44 @@ async function ppApplyGo(st) {
   }
   st.token = null;   // the server dropped it
   st.applied = r;
+  m.q('[data-pp-faces-note]').textContent = r.nameSure
+    ? 'After you run Check fingerprints, sure matches are named by themselves and other matches wait for you in Faces as "Same person?" questions. From then on, new files are checked against these people as Vault finds faces in them.'
+    : 'After you run Check fingerprints, matches wait for you in Faces as "Same person?" questions. From then on, new files are checked against these people as Vault finds faces in them.';
   m.q('[data-pp-applied]').innerHTML = r.packId == null
     ? '<li>Nothing was added. Your library already has everything in this pack, or you skipped the rest.</li>'
     : ppAppliedLines(r.counts || {});
   m.q('[data-pp-undo]').hidden = r.packId == null;
   m.q('[data-pp-done-note]').hidden = r.packId == null;
-  const answer = r.packId != null && ppCanAnswerInFaces(r.counts || {});
+  // Nothing was compared: the fingerprints wait for Check fingerprints now or later.
+  const waiting = r.packId != null ? ppNum(r.counts && r.counts.fingerprintsWaiting) : 0;
+  const host = m.q('[data-pp-fpc-host="done"]');
+  host.hidden = !waiting;
+  host.dataset.later = '';
+  m.q('[data-pp-fpc-where]').hidden = !waiting;
+  if (waiting) { _ppFpc = { waiting, running: false, paused: null, done: 0, total: 0, last: null, questions: 0 }; _ppFpcErr = ''; }
   const closeBtn = m.q('[data-pp-panel="done"] [data-pp-close]');
-  m.q('[data-pp-answer]').hidden = !answer;
-  m.q('[data-pp-faces-note]').hidden = !answer;
-  closeBtn.classList.toggle('vault-btn-primary', !answer);
+  ppDoneAnswer(st);
   ppOpenSetStep(st, 'done');
-  shareFocus(answer ? m.q('[data-pp-answer]') : closeBtn);
+  ppFpcPaint();
+  shareFocus(waiting ? (host.querySelector('[data-pp-fpc="start"]') || closeBtn) : closeBtn);
   ppRefreshList();
   ppAfterLibraryChange();
+}
+
+/** The added step's Answer in Faces: only once a check finished and made questions. */
+function ppDoneAnswer(st) {
+  if (!st || !st.m || st.m.closed || st.step === 'open' || st.step === 'look') return;
+  const m = st.m;
+  const answer = !!(st.applied && st.applied.packId != null) && ppCanAnswerInFaces(_ppFpc);
+  const btn = m.q('[data-pp-answer]');
+  if (!btn) return;
+  const was = !btn.hidden;
+  btn.hidden = !answer;
+  m.q('[data-pp-faces-note]').hidden = !answer;
+  // One primary button: Answer in Faces, else Check fingerprints now while it is offered, else Close.
+  const checkOffered = !!m.q('[data-pp-fpc-host="done"]:not([hidden]) [data-pp-fpc="start"]');
+  m.q('[data-pp-panel="done"] [data-pp-close]').classList.toggle('vault-btn-primary', !answer && !checkOffered);
+  if (answer && !was && (!document.activeElement || document.activeElement === document.body)) shareFocus(btn);
 }
 
 async function ppUndoGo(st) {
@@ -1886,7 +2285,14 @@ function peoplepackOpenImport() {
   m.q('#ppOpenPass').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ppOpenGo(st); } });
   m.box.addEventListener('change', (e) => {
     const t = e.target;
-    if (t.matches && t.matches('[data-pp-keepfp]')) { st.keepFp = t.checked; return; }
+    if (t.matches && t.matches('[data-pp-keepfp]')) {
+      st.keepFp = t.checked;
+      const ns = m.q('[data-pp-nshost]');   // Name sure matches needs the fingerprints
+      if (ns) ns.innerHTML = ppNameSureTickHtml(st);
+      return;
+    }
+    if (t.matches && t.matches('[data-pp-namesure]')) { st.nameSure = t.checked; return; }
+    if (t.matches && t.matches('[data-pp-keeppic]')) { st.keepPic = t.checked; return; }
     const tick = t.closest && t.closest('[data-pp-tick]');
     const sel = t.closest && t.closest('[data-pp-choice]');
     const ref = (tick || sel) && (tick || sel).dataset[tick ? 'ppTick' : 'ppChoice'].split(':');
@@ -1925,5 +2331,5 @@ function peoplepackOpenImport() {
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { ppChoiceOptions, ppBuildChoices, ppApplyChoices, ppPackLine, ppTakeOutWords, ppExportBody, ppFpLookText,
-    ppExportErrorPlace, peoplepackSettingsHtml, peoplepackFromPack };
+    ppExportErrorPlace, peoplepackSettingsHtml, peoplepackFromPack, ppFpcHtml, ppFpcLine, ppFpcRowHtml, ppCanAnswerInFaces };
 }

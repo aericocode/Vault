@@ -291,6 +291,21 @@ test('regression: an unowned thumbnails folder gets no crop files (they could ne
   assert.ok(ownedDir.isOwned(thumbs));
 });
 
+test('regression: an unmarked thumbnails folder holding face-pictures/ (people pack pictures) is still adopted', () => {
+  const ownedDir = require('../lib/owned-dir');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-owned-thumbs-'));
+  try {
+    fs.mkdirSync(path.join(root, 'faces'));
+    fs.mkdirSync(path.join(root, 'face-pictures'));
+    fs.writeFileSync(path.join(root, '12.jpg'), 'x');
+    assert.ok(!ownedDir.isOwned(root));
+    assert.strictEqual(ownedDir.ensureManaged(root, 'thumbs'), true);
+    assert.ok(ownedDir.isOwned(root));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('regression: a delete nested in an outer transaction unlinks crops only after it commits, never on rollback', async () => {
   const d = db.get();
   const a = addMedia('image', 'nest-a.jpg');

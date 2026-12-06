@@ -14,11 +14,18 @@
  *   POST   /peoplepacks/export         build, lock, Save As
  *   POST   /peoplepacks/import/upload  raw file bytes -> { token }
  *   POST   /peoplepacks/import/open    { token, password } -> preview
+ *   GET    /peoplepacks/import/picture/:pictureToken/:index  one person's face picture (JPEG Vault encoded)
  *   POST   /peoplepacks/import/apply   { token, choices, label? }
  *   POST   /peoplepacks/import/cancel  { token }
  *   GET    /peoplepacks                imported packs
  *   GET    /peoplepacks/fingerprints   imported fingerprints, per pack (Settings card)
  *   DELETE /peoplepacks/fingerprints   remove all imported fingerprints (also POST /peoplepacks/fingerprints/remove)
+ *   GET    /peoplepacks/fingerprints/check         "Check fingerprints": waiting, progress, pause reason
+ *   POST   /peoplepacks/fingerprints/check         start it (or carry on after Pause); 409 + plain message when it cannot
+ *   POST   /peoplepacks/fingerprints/check/pause   hold it
+ *   POST   /peoplepacks/fingerprints/check/cancel  stop it (what is left keeps waiting)
+ *   POST   /peoplepacks/:id/name-sure  { on: boolean }: the pack's "Name sure matches" switch
+ *   POST   /peoplepacks/:id/undo-names put back the faces the pack named by itself, switch it off
  *   DELETE /peoplepacks/:id            take a pack out (also POST /peoplepacks/:id/remove)
  *
  * Opening is two steps so the password travels in a JSON body, never in a
@@ -36,6 +43,8 @@ const peoplepack = require('../lib/peoplepack');
 const exporter = require('../lib/peoplepack/export');
 const otherModel = require('../lib/peoplepack/other-model');
 const importer = require('../lib/peoplepack/import');
+const fpCheck = require('../lib/peoplepack/fp-check');
+const packAuto = require('../lib/faces/pack-auto');
 const names = require('../lib/share/names');
 const gate = require('../lib/share/gate');
 const fsBrowse = require('../lib/fs-browse');
@@ -379,12 +388,14 @@ function buildRouter({ saveDialog, pickCancel = 'PICK_CANCEL' } = {}) {
   router.post('/peoplepacks/prepare/cancel', h(() => ({ job: otherModel.cancel() })));
 
   /*
-   * { personIds, options: { details, studios, label, fingerprints: 'none' | [pack model code] ('mine', 'both' too) },
+   * { personIds, options: { details, studios, label, fingerprints: 'none' | [pack model code] ('mine', 'both' too), pictures?: boolean },
    *   password, libraryPassword? | fingerprintGrant?, path? }
    * -> { path, counts } | { canceled: true } | { fallback: true, ... } (off
    * Windows with no desktop dialog: the page opens Vault's own folder
    * browser, then sends the same body again with path).
    * counts.models: per face model { id, label, mine, people, none, unreadable }.
+   * counts.pictures: face pictures in the pack (options.pictures; 400 TOO_BIG
+   * when the chosen people with pictures would not fit one 256 MB file).
    * 409 NEED_PREPARE: fingerprints in the other model are not all read yet
    * (run prepare; export never re-reads files itself).
    * The pack is built and locked first, so a short password or an empty pack
@@ -424,7 +435,13 @@ function buildRouter({ saveDialog, pickCancel = 'PICK_CANCEL' } = {}) {
       studios: o.studios === undefined ? false : o.studios,
       label: o.label === undefined || o.label === '' ? null : o.label,
       fingerprints: o.fingerprints === undefined ? 'none' : o.fingerprints,
+      pictures: o.pictures === undefined ? false : o.pictures,
     });
+    // Face pictures (off unless asked): the size is checked first (400
+    // TOO_BIG before any crop is read), then the sender's own crops are
+    // decoded with the pinned decoder and go in as raw 96 x 96 RGB.
+    await exporter.addPictures(built, { isLocked: vaultLocked });
+    if (vaultLocked()) return res.status(423).json(LOCKED);
     const sealed = await peoplepack.sealPack(built.pack, password);
     if (vaultLocked()) return res.status(423).json(LOCKED);
     const counts = built.counts;
@@ -489,28 +506,67 @@ function buildRouter({ saveDialog, pickCancel = 'PICK_CANCEL' } = {}) {
     opened.previewing = importer.previewAsync(pack);
     opened.preview = await opened.previewing;
     if (vaultLocked()) { importer.dropPending(); const e = new Error('locked'); e.code = 'VAULT_LOCKED'; throw e; }
+    // Each person row with a picture gets its image URL: the picture token
+    // (good for nothing else) and the row's index, both server-issued.
+    for (const row of opened.preview.people) row.pictureUrl = row.picture ? importer.pictureUrl(opened, row.index) : null;
     return { token: b.token, preview: opened.preview };
   }));
 
   /*
-   * { token, choices: { people?, studios?, keepFingerprints? }, label? } -> { packId, label, counts }
-   * The names and the fingerprints (as 'pending', never compared) are stored
-   * at once and the pack is let go; the fingerprint check then runs in slices
-   * and the answer waits for it up to importer.APPLY_WAIT_MS. Still going:
-   * counts.fingerprintsChecking true (see lib/peoplepack/import.js finishApply).
+   * The look step's face pictures. A GET so the page can use a plain <img>:
+   * the token in the path is the open pack's picture token, which reads
+   * these pictures and nothing else (it cannot open, apply or cancel the
+   * pack), dies with the pack (15 minutes, lock, a new upload, apply) and is
+   * compared in constant time. The answer is always a JPEG Vault's own
+   * encoder made from the pack's raw pixels: image/jpeg, nosniff (global),
+   * never stored by the browser. The lock gate covers it like every /api
+   * route.
+   */
+  router.get('/peoplepacks/import/picture/:pictureToken/:index', h((req, res) => {
+    const index = /^\d{1,5}$/.test(String(req.params.index)) ? Number(req.params.index) : NaN;
+    if (!Number.isInteger(index)) throw bad('bad index', 'BAD_ID');
+    const jpeg = importer.pictureJpeg(String(req.params.pictureToken), index);
+    res.set('Content-Type', 'image/jpeg');
+    res.set('Cache-Control', 'no-store');
+    res.end(jpeg);
+  }));
+
+  /*
+   * { token, choices: { people?, studios?, keepFingerprints?, keepPictures? }, label? } -> { packId, label, counts }
+   * counts.pictures: face pictures stored (only for people with no face or picture of their own).
+   * The names, studios, memberships and the fingerprints (as 'pending',
+   * never compared) are stored in one transaction, the pack is let go, and
+   * the answer comes at once. Nothing starts in the background: the
+   * fingerprints wait (counts.fingerprintsWaiting) for "Check fingerprints"
+   * (/peoplepacks/fingerprints/check).
    */
   router.post('/peoplepacks/import/apply', h(async (req) => {
     const b = body(req);
-    let held = importer.pending(b.token);
+    const held = importer.pending(b.token);
     if (!held.pack) throw bad('Type the password for this people pack first.', 'NOT_OPEN');
-    let shown = held.preview;
-    if (!shown) {
-      shown = await (held.previewing || importer.previewAsync(held.pack));
-      held = importer.pending(b.token);   // dropped or replaced meanwhile: 410
+    // Claimed before the first await: a second click while this one waits is refused.
+    if (held.applying) {
+      throw Object.assign(new Error('This people pack is already being added.'), { status: 409, code: 'ALREADY_APPLYING' });
     }
-    const stored = importer.applyStore(held.pack, b.choices === undefined ? {} : b.choices, { label: b.label, preview: shown });
-    importer.dropPending(b.token);   // before any wait: a second click finds no pack
-    return importer.finishApply(stored);
+    held.applying = true;
+    // Dropped or replaced meanwhile (a lock, a new upload, Cancel): 410, nothing written.
+    const check = () => {
+      if (vaultLocked()) { importer.dropPending(); const e = new Error('locked'); e.code = 'VAULT_LOCKED'; throw e; }
+      if (importer.pending(b.token) !== held) throw Object.assign(new Error('This people pack is no longer open. Choose the file again.'), { status: 410, code: 'PACK_EXPIRED' });
+    };
+    try {
+      let shown = held.preview;
+      if (!shown) {
+        shown = await (held.previewing || importer.previewAsync(held.pack));
+        check();
+      }
+      // Face pictures are encoded first, in batches between turns of the event loop; then one transaction.
+      const out = await importer.applyAsync(held.pack, b.choices === undefined ? {} : b.choices, { label: b.label, preview: shown, check });
+      importer.dropPending(b.token);   // a second click finds no pack
+      return out;
+    } finally {
+      held.applying = false;   // a refusal (a bad choice, a name taken) leaves the pack open for another try
+    }
   }));
 
   router.post('/peoplepacks/import/cancel', h((req) => {
@@ -525,6 +581,26 @@ function buildRouter({ saveDialog, pickCancel = 'PICK_CANCEL' } = {}) {
   const removeAll = h(() => importer.removeAllFingerprints());
   router.delete('/peoplepacks/fingerprints', removeAll);
   router.post('/peoplepacks/fingerprints/remove', removeAll);
+
+  // "Check fingerprints" (lib/peoplepack/fp-check.js): only ever on these requests.
+  router.get('/peoplepacks/fingerprints/check', h(() => fpCheck.status()));
+  router.post('/peoplepacks/fingerprints/check', h(() => fpCheck.start()));
+  router.post('/peoplepacks/fingerprints/check/pause', h(() => fpCheck.pause()));
+  router.post('/peoplepacks/fingerprints/check/cancel', h(() => fpCheck.cancel()));
+
+  // "Name sure matches" (lib/faces/pack-auto.js): the pack's switch, and Undo these names.
+  router.post('/peoplepacks/:id/name-sure', h((req) => {
+    const id = parseId(req.params.id);
+    if (!id) throw bad('bad id', 'BAD_ID');
+    const on = body(req).on;
+    if (typeof on !== 'boolean') throw bad('on must be true or false', 'BAD_INPUT');
+    return packAuto.setNameSure(id, on);
+  }));
+  router.post('/peoplepacks/:id/undo-names', h((req) => {
+    const id = parseId(req.params.id);
+    if (!id) throw bad('bad id', 'BAD_ID');
+    return packAuto.undoNames(id);
+  }));
 
   const takeOut = h((req) => {
     const id = parseId(req.params.id);

@@ -57,6 +57,9 @@ label.pp-row, .pp-row-pick { cursor: pointer; }
   background: var(--accent-bg); color: var(--accent-fg); font-size: 0.72rem; font-weight: 600;
 }
 .pp-av-studio { border-radius: 8px; background: var(--bg-tertiary); color: var(--text-secondary); }
+/* A face picture from a pack (or the server), fixed small size beside the name. */
+.pp-pic { width: 40px; height: 40px; border-radius: 50%; flex: none; object-fit: cover; display: block; background: var(--bg-tertiary); }
+.pp-pic-size { margin: 2px 0 6px 28px; }
 .pp-row-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
 .pp-name { overflow-wrap: anywhere; color: var(--text-primary); }
 .pp-row-text small { font-size: 0.76rem; color: var(--text-secondary); overflow-wrap: anywhere; }
@@ -122,9 +125,30 @@ label.pp-row, .pp-row-pick { cursor: pointer; }
 .pp-fp-note { display: flex; flex-direction: column; gap: 8px; border-color: var(--accent); }
 .pp-fp-note p { margin: 0; line-height: 1.5; font-size: 0.86rem; }
 .pp-fp-line { margin: 0; }
+/* Check fingerprints: the Added step, the Settings card row, the window from Faces */
+.pp-fpc { display: flex; flex-direction: column; gap: 8px; }
+.pp-fpc[hidden] { display: none; }
+.pp-fpc-line { margin: 0; line-height: 1.5; font-size: 0.86rem; color: var(--text-primary); }
+.pp-fpc-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.pp-fpc-row .pp-pack-text { display: flex; flex-direction: column; gap: 6px; }
+.pp-fpc:focus { outline: none; }
 /* Faces: a person known only from a people pack (player-lib/faces-tab.js) */
 .pp-from-pack { font-size: 0.72rem; color: var(--text-secondary); overflow-wrap: anywhere; }
 .ft-f2 .pp-from-pack, .ft-col .pp-from-pack { text-align: center; }
+/* Name sure matches (lib/faces/pack-auto.js): the look step's tick, a pack row's switch and Undo, the person page line */
+.pp-ns-tick.is-disabled { opacity: 0.6; cursor: default; }
+.pp-ns-tick .pp-ns-why { color: var(--text-secondary); }
+.pp-ns-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 6px; }
+.pp-ns-sw { position: relative; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 0.8rem; color: var(--text-secondary); }
+.pp-ns-sw input[type="checkbox"] { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+.pp-ns-sw .settings-switch { margin-top: 0; transform: scale(0.8); }
+.pp-ns-sw input:checked + .settings-switch { background: var(--accent); border-color: var(--accent); }
+.pp-ns-sw input:checked + .settings-switch::after { transform: translateX(16px); background: var(--knob-on); }
+.pp-ns-sw input:focus-visible + .settings-switch { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pp-ns-sw input:disabled + .settings-switch { opacity: 0.5; }
+.pp-ns-named { white-space: normal; }
+.pp-named-line { font-size: 0.78rem; color: var(--text-secondary); margin-top: 2px; }
+.pp-named-line .ft-link { font-size: inherit; }
 
 @media (max-width: 560px) {
   .pp-tiles { grid-template-columns: 1fr; }

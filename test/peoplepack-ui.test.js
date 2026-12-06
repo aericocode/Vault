@@ -195,11 +195,11 @@ test('export: the body the page sends, with only the chosen people', () => {
   const { run } = load();
   const st = '({ people: [{ id: 1 }, { id: 2 }, { id: 3 }], chosen: new Set([1, 3]), details: true, allStudios: false })';
   assert.deepStrictEqual(plain(run(`ppExportBody(${st}, { label: '  Sam\\'s people ', password: 'pw-123456789012' })`)), {
-    personIds: [1, 3], options: { details: true, studios: false, label: "Sam's people", fingerprints: 'none' }, password: 'pw-123456789012',
+    personIds: [1, 3], options: { details: true, studios: false, label: "Sam's people", fingerprints: 'none', pictures: false }, password: 'pw-123456789012',
   });
   // A studios-only pack with All my studios, and the folder browser's path on the second try.
   assert.deepStrictEqual(plain(run(`ppExportBody({ people: [{ id: 1 }], chosen: new Set(), details: false, allStudios: true }, { password: 'x', path: '/home/u/a.vaultpeople' })`)), {
-    personIds: [], options: { details: false, studios: true, label: '', fingerprints: 'none' }, password: 'x', path: '/home/u/a.vaultpeople',
+    personIds: [], options: { details: false, studios: true, label: '', fingerprints: 'none', pictures: false }, password: 'x', path: '/home/u/a.vaultpeople',
   });
   assert.match(run('ppSavedLines({ people: 5, studios: 2, memberships: 3, merged: 2 })'), /2 people with the same name were combined/);
   assert.ok(!/combined/.test(run('ppSavedLines({ people: 5, studios: 2, memberships: 0, merged: 0 })')));
@@ -372,7 +372,7 @@ test('make, step 1: with the tick on, people in too few files say name only', ()
 test('make: the export body says which fingerprints, and the library password only goes with them', () => {
   const { run } = load();
   const off = plain(run(`ppExportBody(${makeState()}, { password: 'pw', libraryPassword: 'lib' })`));
-  assert.deepStrictEqual(off.options, { details: true, studios: false, label: '', fingerprints: 'none' });
+  assert.deepStrictEqual(off.options, { details: true, studios: false, label: '', fingerprints: 'none', pictures: false });
   assert.ok(!('libraryPassword' in off));
   const on = plain(run(`ppExportBody(${makeState(', fingerprints: true')}, { password: 'pw', libraryPassword: 'lib' })`));
   assert.deepStrictEqual(on.options.fingerprints, [STD]);
@@ -457,7 +457,8 @@ test('open, look: what the fingerprints are for, the look-alike tile, plain reas
   assert.match(html, /1 other name, 1 studio, 1 link, 2009 to 2017, fingerprints\. Looks like 2 of your unnamed people/);
   assert.match(html, /Same name, and the face matches where both have one\./);
   assert.match(html, /and their face fingerprints\./);
-  assert.match(html, /<input type="checkbox" data-pp-keepfp checked><span>Keep the face fingerprints from this pack<small>Matches show up in Faces as questions\. Vault never names a face from a pack by itself\.<\/small>/);
+  // Owner, 2026-12-05: "Name sure matches" reverses questions only (this line said "Vault never names a face from a pack by itself.").
+  assert.match(html, /<input type="checkbox" data-pp-keepfp checked><span>Keep the face fingerprints from this pack<small>Matches show up in Faces as Same person\? questions, unless you let Vault name the sure ones below\.<\/small>/);
   assert.ok(!/strong matches/i.test(read('peoplepack.js')), 'questions only: no "name strong matches"');
   // Faces disagree on an exact same name: only link or skip, skip by default.
   const opts = plain(run('ppChoiceOptions(__pv.people.find(r => r.index === 5), "people")'));
@@ -495,26 +496,83 @@ test('open, add: keep the fingerprints is sent, on unless unticked', () => {
   assert.strictEqual(keep(', keepFp: false'), false);
 });
 
-test('open, added: fingerprints kept apart, set aside ones, and Answer in Faces only when Faces can show them', () => {
+test('open, added: fingerprints kept apart and waiting; Answer in Faces only once a check finished and made questions', () => {
   const { run, ctx } = load();
-  const lines = run('ppAppliedLines({ people: { added: 2 }, studios: {}, fingerprints: 201, fingerprintPeople: 40, setAside: { people: 2, fingerprints: 8 } })');
+  const lines = run('ppAppliedLines({ people: { added: 2 }, studios: {}, fingerprints: 201, fingerprintPeople: 40, fingerprintsWaiting: 201 })');
   assert.match(lines, /<b>201<\/b> face fingerprints, kept apart from the faces Vault found in your own files/);
-  assert.match(lines, /2 people&#39;s fingerprints were set aside|2 people's fingerprints were set aside/);
-  assert.match(lines, /because they looked like too many different people\. They are not used\./);
-  assert.ok(!/set aside/.test(run('ppAppliedLines({ people: {}, studios: {}, fingerprints: 3, setAside: { people: 0, fingerprints: 0 } })')));
+  // Adding checks nothing, so the list never claims a check or a set-aside count.
+  assert.ok(!/set aside|checking|still/i.test(lines), lines);
   const can = (c) => run(`ppCanAnswerInFaces(${JSON.stringify(c)})`);
-  assert.strictEqual(can({ fingerprints: 5 }), false, 'face search off (no facesReady)');
+  const done = { running: false, waiting: 0, questions: 3, last: { finished: true, setAside: { people: 0, fingerprints: 0 } } };
+  assert.strictEqual(can(done), false, 'face search off (no facesReady)');
   ctx.facesReady = () => true;
-  assert.strictEqual(can({ fingerprints: 5 }), true);
-  assert.strictEqual(can({ fingerprints: 0 }), false, 'nothing kept');
-  assert.strictEqual(can({ fingerprints: 4, setAside: { people: 1, fingerprints: 4 } }), false, 'all of them set aside');
+  assert.strictEqual(can(done), true);
+  assert.strictEqual(can(null), false, 'no check yet');
+  assert.strictEqual(can({ ...done, last: null, waiting: 5 }), false, 'fingerprints only waiting');
+  assert.strictEqual(can({ ...done, running: true }), false, 'a check still running');
+  assert.strictEqual(can({ ...done, questions: 0 }), false, 'a check that made no questions');
+  assert.strictEqual(can({ ...done, last: { finished: false, stopped: 'canceled' } }), false, 'a stopped check');
   ctx.vaultTabHidden = (id) => id === 'faces';
-  assert.strictEqual(can({ fingerprints: 5 }), false, 'the Faces tab is hidden');
+  assert.strictEqual(can(done), false, 'the Faces tab is hidden');
   const html = run('ppOpenHtml()');
   assert.match(html, /<button type="button" class="vault-btn vault-btn-primary" data-pp-answer hidden>Answer in Faces<\/button>/);
+  assert.match(html, /<div class="share-box pp-fpc" data-pp-fpc-host="done" hidden><\/div>/);
+  assert.match(html, /You can check them later in Settings, Private sharing, under People packs, or from Faces\./);
   const src = read('peoplepack.js');
   assert.match(src, /async function ppAnswerInFaces\(st\) \{\s*if \(typeof vaultTabBlocked === 'function' && vaultTabBlocked\('faces'\)\) return;/);
   assert.match(src, /facesPairsReviewOpen\(null\)/, 'opens the Same person? review the way Review all does');
+});
+
+test('check fingerprints: the line, the buttons and the progress in every state, plain words, escaped', () => {
+  const { run, ctx } = load();
+  const html = (s, o = {}) => { ctx.__s = s; ctx.__o = o; return run('ppFpcHtml(__s, __o)'); };
+  const btns = (h) => [...h.matchAll(/data-pp-fpc="(\w+)"[^>]*>([^<]*)</g)].map(m => [m[1], m[2]]);
+  // Waiting, in the Added step: the calm line, Check fingerprints now and Later.
+  let h = html({ waiting: 12, running: false }, { kind: 'done' });
+  assert.match(h, /12 face fingerprints are waiting\. Vault has not looked through your faces yet\./);
+  assert.deepStrictEqual(btns(h), [['start', 'Check fingerprints now'], ['later', 'Later']]);
+  assert.match(h, /class="vault-btn vault-btn-primary" data-pp-fpc="start"/);
+  assert.ok(!/role="progressbar"/.test(h));
+  assert.match(html({ waiting: 1, running: false }, { kind: 'done' }), /1 face fingerprint is waiting\./);
+  // Later: the line stays, the buttons go.
+  assert.deepStrictEqual(btns(html({ waiting: 12, running: false }, { kind: 'done', later: true })), []);
+  // Running: progress, Pause.
+  h = html({ waiting: 12, running: true, paused: null, done: 3, total: 4 }, { kind: 'done' });
+  assert.match(h, /Checking the face fingerprints against the faces in your library\. 3 of 4 people done\./);
+  assert.match(h, /role="progressbar"[^>]*aria-valuenow="75"><i style="width:75%">/);
+  assert.deepStrictEqual(btns(h), [['pause', 'Pause']]);
+  // Paused by the user: one plain sentence, Carry on.
+  h = html({ waiting: 12, running: true, paused: 'you', message: 'Paused. Nothing is checked until you carry on.', done: 1, total: 4 });
+  assert.match(h, /Paused\. Nothing is checked until you carry on\./);
+  assert.deepStrictEqual(btns(h), [['start', 'Carry on']]);
+  // Paused for the Stage: the server's sentence, and Pause is still there.
+  h = html({ waiting: 12, running: true, paused: 'stage', message: 'Paused while the Stage is playing. It carries on by itself when the Stage stops.', done: 1, total: 4 });
+  assert.match(h, /Paused while the Stage is playing\. It carries on by itself when the Stage stops\./);
+  assert.deepStrictEqual(btns(h), [['pause', 'Pause']]);
+  // Refused: the server's sentence, escaped.
+  h = html({ waiting: 12, running: false }, { kind: 'modal', err: 'Face search is off <b>x</b>.' });
+  assert.match(h, /Face search is off &lt;b&gt;x&lt;\/b&gt;\./);
+  assert.deepStrictEqual(btns(h), [['start', 'Check fingerprints']]);
+  // Finished: what was set aside.
+  h = html({ waiting: 0, running: false, last: { finished: true, setAside: { people: 2, fingerprints: 8 } } });
+  assert.match(h, /Checked\. 2 people's fingerprints were set aside because they looked like too many different people\. They are not used\./);
+  assert.deepStrictEqual(btns(h), []);
+  assert.match(html({ waiting: 0, running: false, last: { finished: true, setAside: { people: 0 } } }), /Checked\. None were set aside\./);
+  // The Settings card: its row only while something waits, runs or ran; settings buttons; the set-aside count.
+  run('_ppFpc = null; _ppFp = { total: 0, people: 0, packs: [], waiting: 0, setAside: { people: 0, fingerprints: 0 } }');
+  assert.strictEqual(run('ppFpcRowHtml()'), '');
+  run("_ppFpc = { waiting: 7, running: false, last: null }; _ppFp = { total: 9, people: 3, packs: [], waiting: 7, setAside: { people: 1, fingerprints: 2 } }");
+  h = run('ppFpcRowHtml()');
+  assert.match(h, /Face fingerprints waiting: 7/);
+  assert.match(h, /<button type="button" class="settings-btn" data-pp-fpc="start">Check fingerprints<\/button>/);
+  assert.match(h, /Set aside: 1 person's fingerprints, because they looked like too many different people\./);
+  assert.match(run('peoplepackSettingsHtml()'), /data-pp-fpc-host="card"/);
+  // Plain words everywhere the control speaks: no long dashes, no look names.
+  const src = read('peoplepack.js');
+  const part = src.slice(src.indexOf('/* ── Check fingerprints'), src.indexOf('/* ── Entry points'));
+  assert.ok(part.length > 1000);
+  assert.ok(!/[\u2014\u2013]/.test(part), 'a long dash');
+  assert.ok(!/\b(Classic|Modern)\b/.test(part));
 });
 
 test('settings: fingerprint counts on packs, and Remove all imported fingerprints only when there are some', () => {
@@ -547,4 +605,95 @@ test('faces: someone known only from a pack reads "From a people pack" in pairs 
   assert.match(faces, /ft-stats-short[\s\S]{0,400}ftFromPack\(p\) \? FT_FROM_PACK_HTML/, 'the person page');
   assert.match(faces, /ftWantPackPeople\(\(FT\.review\.pairs \|\| \[\]\)\.flatMap/);
   assert.match(fs.readFileSync(path.join(ROOT, 'css', 'peoplepack.css'), 'utf8'), /\.pp-from-pack \{/);
+});
+
+/* ── Name sure matches (lib/faces/pack-auto.js, owner 2026-12-05) ──────── */
+
+test('Name sure matches: the look tick is on by default, greyed with a reason when it cannot work, and goes in the choices', () => {
+  const { run, ctx } = load();
+  ctx.__pv = fpPreview();
+  const html = lookOf(run);
+  assert.match(html, /<input type="checkbox" data-pp-namesure checked aria-describedby="ppNsLine"><span>Name sure matches for me<small id="ppNsLine">A face is named by itself only when the match is as strong as Vault needs for your own faces\. Weaker matches are still asked\. You can undo these later in Settings, Private sharing\.<\/small>/);
+  assert.strictEqual(plain(run('ppApplyChoices({ preview: __pv, values: { people: new Map(), studios: new Map() }, keepFp: true })')).nameSureMatches, true);
+  assert.strictEqual(plain(run('ppApplyChoices({ preview: __pv, values: { people: new Map(), studios: new Map() }, keepFp: true, nameSure: false })')).nameSureMatches, false);
+  // Fingerprints not kept: greyed, and not asked for.
+  const off = run('ppNameSureTickHtml({ preview: __pv, keepFp: false })');
+  assert.match(off, /data-pp-namesure disabled/);
+  assert.match(off, /Keep the face fingerprints to use this\./);
+  assert.strictEqual(plain(run('ppApplyChoices({ preview: __pv, values: { people: new Map(), studios: new Map() }, keepFp: false })')).nameSureMatches, false);
+  // No fingerprints for this Vault's face model: greyed with the reason.
+  ctx.__pv.counts.fingerprints.forMyModel = 0;
+  assert.ok(ctx.__pv.faces.model, 'set-up: the model is known');
+  const none = run('ppNameSureTickHtml({ preview: __pv, keepFp: true })');
+  assert.match(none, /data-pp-namesure disabled/);
+  assert.match(none, /This pack has no face fingerprints for the face model your Vault uses, so it cannot name anyone\./);
+  assert.strictEqual(plain(run('ppApplyChoices({ preview: __pv, values: { people: new Map(), studios: new Map() }, keepFp: true })')).nameSureMatches, false);
+  // Face search off (no model known yet): the choice stays on and is stored, for after the check.
+  ctx.__pv.faces = { searchOn: false, model: null, compared: false, note: 'Face search is off, so faces were not compared.', partial: false };
+  assert.match(run('ppNameSureTickHtml({ preview: __pv, keepFp: true })'), /data-pp-namesure checked aria-describedby="ppNsLine">/);
+  assert.strictEqual(plain(run('ppApplyChoices({ preview: __pv, values: { people: new Map(), studios: new Map() }, keepFp: true })')).nameSureMatches, true);
+});
+
+test('Name sure matches: the check result says what it named and what waits as questions', () => {
+  const { run } = load();
+  const line = (last, questions) => run(`ppFpcDoneLine(${JSON.stringify(last)}, ${questions})`);
+  assert.strictEqual(line({ finished: true, setAside: { people: 0 }, named: { faces: 12, people: 3 } }, 4),
+    'Checked. None were set aside. Named 12 faces in 3 people. 4 more are waiting as questions.');
+  assert.strictEqual(line({ finished: true, setAside: { people: 0 }, named: { faces: 1, people: 1 } }, 1),
+    'Checked. None were set aside. Named 1 face in 1 person. 1 more is waiting as a question.');
+  assert.strictEqual(line({ finished: true, setAside: { people: 0 }, named: { faces: 0, people: 0 } }, 2),
+    'Checked. None were set aside. Matches show up in Faces as Same person? questions.');
+  assert.match(line({ finished: true, setAside: { people: 2 }, named: { faces: 5, people: 1, capped: 3, sameFile: 1 } }, 0),
+    /set aside because they looked like too many different people\. They are not used\. Named 5 faces in 1 person\. Some people matched more of your unnamed people than Vault names in one go, so the rest wait as questions\. Some matches wait as questions because two faces in one file would have gone to the same person\.$/);
+  // Unnamed people that matched one pack person but not each other: none named, and said so.
+  assert.strictEqual(line({ finished: true, setAside: { people: 0 }, named: { faces: 0, people: 0, different: 20 } }, 20),
+    'Checked. None were set aside. 20 unnamed people looked like different people and are waiting as questions.');
+  assert.match(line({ finished: true, setAside: { people: 0 }, named: { faces: 2, people: 1, different: 1 } }, 1),
+    /Named 2 faces in 1 person\. 1 more is waiting as a question\. 1 unnamed person looked like a different person and is waiting as a question\.$/);
+  // After adding a pack: nothing is named or checked until Check fingerprints runs.
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'player-lib', 'peoplepack.js'), 'utf8');
+  assert.ok(!/'(Sure matches are named by themselves|Matches wait for you)/.test(src), 'the after-add line promises work that waits for the check');
+  assert.match(src, /After you run Check fingerprints, sure matches are named by themselves/);
+  // Through the control's own line, with the status's question count.
+  assert.match(run('ppFpcLine({ waiting: 0, running: false, questions: 2, last: { finished: true, setAside: { people: 0 }, named: { faces: 3, people: 1 } } })'),
+    /Named 3 faces in 1 person\. 2 more are waiting as questions\./);
+});
+
+test('Name sure matches: the pack row has the switch, the count and Undo these names; a hostile label is escaped', () => {
+  const { run } = load();
+  run(`_ppPacks = [
+    { id: 7, label: ${JSON.stringify(HOSTILE)}, addedAt: '2026-12-05T10:00:00Z', fingerprints: 4, nameSure: true, named: { faces: 12, people: 3 }, counts: { people: { added: 3 } } },
+    { id: 6, label: 'Quiet', addedAt: '2026-12-04T10:00:00Z', fingerprints: 2, nameSure: false, named: { faces: 0, people: 0 }, counts: { people: { added: 2 } } },
+    { id: 5, label: 'Names only', addedAt: '2026-12-03T10:00:00Z', fingerprints: 0, counts: { people: { added: 2 } } },
+  ]`);
+  const html = run('peoplepackSettingsHtml()');
+  assert.ok(!html.includes('<img src=x'), 'no raw markup from a label');
+  assert.match(html, /<input type="checkbox" data-pp-nssw="7" checked aria-label="Name sure matches from &lt;img src=x onerror=alert\(1\)&gt;&quot;Bad&quot;&amp;">/);
+  assert.match(html, /Named by this pack: 12 faces in 3 people<\/span><button type="button" class="share-link-btn" data-pp-undonames="7"/);
+  assert.match(html, />Undo these names<\/button>/);
+  assert.match(html, /<input type="checkbox" data-pp-nssw="6" aria-label="Name sure matches from Quiet">/);
+  assert.ok(!html.includes('data-pp-undonames="6"'), 'nothing named: no Undo');
+  assert.ok(!html.includes('data-pp-nssw="5"'), 'a pack with no fingerprints has no switch');
+});
+
+test('Name sure matches: the new words are plain (no em or en dashes, never Classic or Modern), and the person page line', () => {
+  const src = read('peoplepack.js');
+  const block = src.slice(src.indexOf('NAME SURE MATCHES'), src.indexOf('/** What "You already have" would gain'));
+  const words = [block, src.slice(src.indexOf('function ppNamedLine'), src.indexOf('/** Wire the card')),
+    src.slice(src.indexOf('function ppFpcDoneLine'), src.indexOf('/** The one line the control shows'))].join('\n');
+  for (const d of [String.fromCodePoint(0x2014), String.fromCodePoint(0x2013)]) assert.ok(!words.includes(d), 'a dash in the new words');
+  assert.ok(!/\b(Classic|Modern)\b/.test(words));
+  const ft = fs.readFileSync(path.join(LIB, 'faces-tab.js'), 'utf8');
+  const fn = ft.slice(ft.indexOf('function ftPackNamedHtml'), ft.indexOf('/** Open Settings, Private sharing'));
+  const ctx = {};
+  vm.createContext(ctx);
+  vm.runInContext(`${fn}; this.f = ftPackNamedHtml;`, ctx);
+  assert.strictEqual(ctx.f({ packNamed: 0 }), '');
+  assert.strictEqual(ctx.f({ packNamed: '3<b>' }), '', 'only a number is drawn');
+  assert.strictEqual(ctx.f({ packNamed: 1 }), '<div class="pp-named-line">1 face here was named by a people pack. <button type="button" class="ft-link" data-ft-packnamed>People packs in Settings</button></div>');
+  assert.match(ctx.f({ packNamed: 4 }), /^<div class="pp-named-line">4 faces here were named by a people pack\./);
+  // The page CSS uses existing variables only, and no accent-coloured text.
+  const css = fs.readFileSync(path.join(ROOT, 'css', 'peoplepack.css'), 'utf8');
+  const ns = css.slice(css.indexOf('/* Name sure matches'), css.indexOf('@media (max-width: 560px)'));
+  assert.ok(!/(^|[^-])color:\s*var\(--accent\)/.test(ns));
 });

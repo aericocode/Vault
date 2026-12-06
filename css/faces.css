@@ -364,3 +364,38 @@ body.layout-modern .faces-blink:hover .ft-pm-name { color: var(--m-text); text-d
 body.pm-names .faces-stuck-name { filter: blur(7px); pointer-events: none; user-select: none; }
 
 .faces-menu-item { justify-content: flex-start; }
+
+/* ── Names waiting for a face (player-lib/faces-tab.js, ftOpenWaiting) ── */
+.ft-wait-row { padding-top: 2px; }
+.ft-wait-off { padding: 0 0 8px; }
+.ft-pill.ft-wait-pill { padding: 5px 12px; font-size: 0.78rem; }
+.ft-wait-pill b { font-weight: 600; color: var(--text-primary); margin-left: 4px; }
+.ft-dlg.ft-wait-dlg { width: min(720px, 100%); height: min(760px, calc(100vh - 48px)); overflow: hidden; gap: 12px; }
+.ft-wait-intro { margin: 0; font-size: 0.82rem; color: var(--text-secondary); line-height: 1.45; }
+.ft-wait-search { flex: none; }
+.ft-wait-status { font-size: 0.78rem; color: var(--text-secondary); }
+.ft-wait-statusrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ft-wait-statusrow:has(.ft-wait-status[hidden]):has(#ftWaitAgain[hidden]) { display: none; }
+.ft-wait-list { list-style: none; margin: 0; padding: 0 4px 0 0; overflow-y: auto; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; contain: content; }
+.ft-wait-item { border: 1px solid var(--border); border-radius: 10px; background: var(--bg-tertiary); padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
+.ft-wait-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.ft-wait-name { font-weight: 600; font-size: 0.95rem; color: var(--text-primary); overflow-wrap: anywhere; }
+.ft-wait-remove { margin-left: auto; font-size: 0.75rem; }
+.ft-wait-also, .ft-wait-line { font-size: 0.8rem; color: var(--text-secondary); overflow-wrap: anywhere; }
+.ft-wait-line b { color: var(--text-primary); font-weight: 600; }
+.ft-wait-line .ft-link { margin-left: 6px; font-size: 0.8rem; }
+.ft-wait-could { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.ft-wait-cands { display: flex; flex-wrap: wrap; gap: 8px; }
+.ft-wait-cand { display: flex; align-items: center; gap: 10px; padding: 6px 10px 6px 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-secondary); }
+.ft-wait-head .ft-wait-pic { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; display: block; flex: none; align-self: center; background: var(--bg-tertiary); }
+.ft-wait-cand .ft-wait-crop { width: 56px; height: 56px; border-radius: 8px; object-fit: cover; display: block; flex: none; background: var(--bg-tertiary); }
+.ft-wait-cinfo { display: flex; flex-direction: column; gap: 6px; }
+.ft-wait-csub { font-size: 0.75rem; color: var(--text-secondary); }
+.ft-wait-cbtns { display: flex; align-items: center; gap: 10px; }
+.ft-wait-cbtns .ft-btn-md { padding: 5px 10px; font-size: 0.78rem; }
+.ft-wait-empty { margin: 0; font-size: 0.85rem; }
+.ft-wait-foot { display: flex; justify-content: center; flex: none; }
+.ft-wait-foot [hidden] { display: none; }
+.ft-named-also { font-size: 0.78rem; color: var(--text-secondary); margin: 2px 0 4px; }
+.ft-named-also .ft-link { font-size: 0.78rem; }
+.ft-wait-list .ft-link:focus-visible, .ft-wait-pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

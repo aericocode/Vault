@@ -63,8 +63,8 @@ test('candidates: named, not hidden people by name, with counts and no private f
   face(b, 'x.mp4'); face(b, 'y.mp4');
   const { people } = exporter.candidates();
   assert.deepStrictEqual(people, [
-    { id: a, name: 'Al', aliases: 0, studios: 0, files: 0, fingerprint: false },
-    { id: b, name: 'bea', aliases: 2, studios: 1, files: 2, fingerprint: false },
+    { id: a, name: 'Al', aliases: 0, studios: 0, files: 0, fingerprint: false, picture: false },
+    { id: b, name: 'bea', aliases: 2, studios: 1, files: 2, fingerprint: false, picture: false },
   ]);
 });
 
