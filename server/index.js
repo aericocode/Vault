@@ -29,6 +29,12 @@ const thumbSettings = require('../lib/thumb-settings');
 const trash = require('../lib/trash');
 const embeddings = require('../lib/embeddings');
 const vault = require('../lib/vault');
+// Startup trace (lib/startup-trace.js): off unless VAULT_STARTUP_TRACE is set.
+const startupTrace = require('../lib/startup-trace');
+if (startupTrace.on) {
+  vault.onChange((e) => startupTrace.vaultEvent(e));
+  startupTrace.wrapSecure(require('../lib/secure-assets'));
+}
 // Quiet start (lib/settle.js): heavy background work after a start or an
 // unlock waits until the first page of the library has been served, plus a
 // grace period, and runs one job at a time. A lock drops what is waiting.
@@ -58,6 +64,7 @@ const pkg = require('../package.json');
 const { ROOT } = require('../lib/approot');
 
 const app = express();
+if (startupTrace.on) app.use(startupTrace.middleware);
 
 // ── Framing and sniffing headers ────────────────────────────────────────────
 // On every response, refusals included, so it comes before anything that can
@@ -4683,6 +4690,7 @@ function start(args = process.argv.slice(2)) {
   // viewer shows the lock screen and unlocks with the passphrase) instead
   // of crashing. Any other init failure is still fatal.
   let bootedLocked = false;
+  startupTrace.mark('BOOT', 'library open start');
   try {
     db.init(config.paths.database, config.getDbPassword());
   } catch (err) {
@@ -4891,8 +4899,10 @@ function start(args = process.argv.slice(2)) {
   // Express 5 calls this on a failed listen too, with the error. Then nothing
   // here runs (no banner saying Vault is up): the 'error' handler below says
   // what went wrong.
+  startupTrace.begin({ locked: bootedLocked });
   const server = app.listen(port, host, (err) => {
     if (err) return;
+    startupTrace.mark('BOOT', 'listening');
     _bootMark('listen-ready');
     _bootReport();
     console.log('');
