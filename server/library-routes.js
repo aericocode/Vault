@@ -20,6 +20,7 @@ const libraryIndex = require('../lib/library-index');
 const libraryQuery = require('../lib/library-query');
 const libraryFacets = require('../lib/library-facets');
 const nameFuzzy = require('../lib/name-fuzzy');
+const settle = require('../lib/settle').instance;
 
 const QUERY_JSON_LIMIT = '64mb';
 const IDS_SUMMARY_LIMIT = '16mb';
@@ -181,19 +182,38 @@ function startIndexing(vault, { log = console.log } = {}) {
     if (vault && vault.isLocked()) return null;
     try { return database.get(); } catch { return null; }
   };
+  // Load the fuzzy vocabulary (in slices), not on the first search.
+  const prewarm = () => {
+    const ready = liveDb();
+    if (ready && libraryIndex.status(ready).state === 'ready') nameFuzzy.prewarm(ready);
+  };
   const run = () => {
     const db = liveDb();
     if (!db || !db.open) return;
     // A build stopped by a lock may still be winding down (it notices at its
     // next batch); try again shortly rather than skipping this unlock.
     if (libraryIndex.status(db).phase) return void setTimeout(run, 250);
-    libraryIndex.startBuild(liveDb, { log })
-      .catch(err => log(`[search-index] ${err.message}`))
-      .then(() => {
-        // Load the fuzzy vocabulary now (in slices), not on the first search.
-        const ready = liveDb();
-        if (ready && libraryIndex.status(ready).state === 'ready') nameFuzzy.prewarm(ready);
-      });
+    if (libraryIndex.buildReason(db)) {
+      // Not built (new library, schema bump, a build cut short): search waits
+      // for it, so it starts now, in its own short batches.
+      libraryIndex.startBuild(liveDb, { log })
+        .catch(err => log(`[search-index] ${err.message}`))
+        .then(prewarm);
+      return;
+    }
+    // Built: the drift check and the vocabulary wait until the library is on
+    // screen (lib/settle.js), and the check runs only when something could
+    // have drifted since the last clean pass (libraryIndex.repairDue).
+    settle.after('search-index', async ({ alive }) => {
+      const cur = liveDb();
+      if (!alive() || !cur || !cur.open) return;
+      if (libraryIndex.status(cur).phase) return;
+      if (libraryIndex.repairDue(cur)) {
+        await libraryIndex.startBuild(() => (alive() ? liveDb() : null), { log })
+          .catch(err => log(`[search-index] ${err.message}`));
+      }
+      if (alive()) prewarm();
+    });
   };
   if (vault) {
     vault.onChange((e) => {

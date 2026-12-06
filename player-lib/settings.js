@@ -3640,7 +3640,9 @@
     host.innerHTML = `
       ${warnIc ? `<span class="missing-banner-ic modern-only">${warnIc}</span>` : ''}
       <span class="missing-banner-text">
-        <b>${count.toLocaleString()}</b> of ${total.toLocaleString()} files are missing from disk. Did your library move?
+        ${total == null
+          ? `<b>${count.toLocaleString()}</b> files are missing from disk. Did your library move?`
+          : `<b>${count.toLocaleString()}</b> of ${total.toLocaleString()} files are missing from disk. Did your library move?`}
       </span>
       <button type="button" class="missing-banner-fix" id="missingBannerFix">Fix paths…</button>
       <button type="button" class="missing-banner-close" id="missingBannerClose" title="Hide for now" aria-label="Hide this notice">${x}</button>`;
@@ -3664,10 +3666,12 @@
       if (info.count !== null && !info.stale) renderMissingBanner(info.count, info.total);
       // The first request only kicks the walk off; give it a few seconds to
       // land rather than making the user reload. Bounded so a huge library
-      // that is still counting doesn't poll forever.
-      if (info.computing && _missingPolls < 20) {
+      // that is still counting doesn't poll forever. Right after a start or
+      // an unlock the server answers with the files already marked missing
+      // and checks the disk a little later (pending): asked again slowly.
+      if ((info.computing || info.pending) && _missingPolls < 20) {
         _missingPolls++;
-        setTimeout(() => checkMissingFiles(false), 1500);
+        setTimeout(() => checkMissingFiles(false), info.pending ? 15000 : 1500);
       }
     } catch { /* server unreachable — no banner, no noise */ }
   }

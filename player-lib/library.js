@@ -869,8 +869,36 @@ const Library = (() => {
     bootGate.then(() => { if (_bootState !== 'locked') _firstPicturesOpen(); });
   }
 
+  /* The library-wide counts (facets) wait longer: a cold count of a big
+     library holds the server for seconds, thumbnails included, so they never
+     go out ahead of the first pictures. When the fallback above opens the
+     gate while thumbnails are still loading, the counts wait for the
+     pictures (cards.js picturesShown) up to FACETS_EXTRA_WAIT_MS more; a
+     click or a key, another tab, or a first page with nothing to show lets
+     them go at once. */
+  const FACETS_EXTRA_WAIT_MS = 4000;
+  let _picturesInOpen;
+  let _picturesInAsked = false;
+  const picturesIn = new Promise(r => { _picturesInOpen = r; });
+
+  /** Every picture on the first screen is in, or nothing waits for them. */
+  function picturesShown() {
+    if (_picturesInAsked) return;
+    _picturesInAsked = true;
+    firstPicturesShown();
+    bootGate.then(() => { if (_bootState !== 'locked') _picturesInOpen(); });
+  }
+
+  /** For the counts: the pictures are in, or the fallback plus a few seconds. */
+  function afterPicturesIn() {
+    return Promise.race([
+      picturesIn,
+      firstPictures.then(() => new Promise(r => setTimeout(r, FACETS_EXTRA_WAIT_MS))),
+    ]);
+  }
+
   setTimeout(firstPicturesShown, FIRST_PICTURES_FALLBACK_MS);
-  for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, firstPicturesShown, { capture: true, once: true });
+  for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, picturesShown, { capture: true, once: true });
 
   /* ── Lock ───────────────────────────────────────────────────────────── */
 
@@ -945,8 +973,9 @@ const Library = (() => {
     row, rowByPath, eachCachedRow, fetchRows, needsFetch, rowsForRange, putRow, patchRow, forget, pin, isPinned,
     query, settled, queryOnce, setEmpty, firstPageShown, shuffle, idsSummary,
     refreshFacets, boot, resumeDeferred, ownWrite, clear,
-    afterFirstPictures, firstPicturesShown,
+    afterFirstPictures, firstPicturesShown, afterPicturesIn, picturesShown,
     get firstPicturesDone() { return _firstPicturesAsked; },
+    get picturesInDone() { return _picturesInAsked; },
     invalidateRows: markAllStale,
     /** A query failed for want of a server: re-run it once polling gets an answer. */
     noteServerLost() { _lostServer = true; setOffline(true); },

@@ -83,7 +83,9 @@ async function loadDatabase() {
       Library.afterFirstPictures().then(() => unlockUi.finishBoot());
     }
     const saved = loadSavedSearches().then(() => renderSavedSearches());
-    const facets = Library.afterFirstPictures().then(() => Library.refreshFacets());
+    // The counts wait for the pictures themselves, not only the 1.5 s
+    // fallback (Library.afterPicturesIn: a few seconds more at most).
+    const facets = Library.afterPicturesIn().then(() => Library.refreshFacets());
 
     // Show WHICH database file this server is serving (catches accidentally
     // launching against a test/other DB — the count alone can't tell you).

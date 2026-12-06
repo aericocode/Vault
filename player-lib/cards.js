@@ -414,7 +414,12 @@ function skeletonTileHtml() {
    ("vault-first-tiles"), so a slow start can be measured, not guessed. */
 let _firstTilesMarked = false;
 function markFirstTiles(n) {
-  if (_firstTilesMarked || !n) return;
+  if (_firstTilesMarked) return;
+  if (!n) {
+    // An empty first page: no pictures to wait for.
+    if (Library.isEmptyResult && typeof Library.picturesShown === 'function') Library.picturesShown();
+    return;
+  }
   _firstTilesMarked = true;
   try { performance.mark('vault-first-tiles'); } catch {}
   watchFirstPictures();
@@ -426,18 +431,20 @@ function markFirstTiles(n) {
    encrypted library's pictures arrive as blobs set later, which no load
    listener on the markup would see. Library's own fallback covers the rest. */
 function watchFirstPictures() {
-  if (typeof Library.firstPicturesShown !== 'function') return;
+  if (typeof Library.picturesShown !== 'function') return;
   const grid = document.getElementById('resultsGrid');
   // A vault-mode img with no src yet is still loading (thumbs.js thumbImgSettled).
   const shown = (img) => thumbImgSettled(img);
+  const t0 = Date.now();
   const check = () => {
-    if (Library.firstPicturesDone) return;
+    // Bounded: the counts that wait for this have their own few-second cap.
+    if (Library.picturesInDone || Date.now() - t0 > 30000) return;
     const vh = window.innerHeight;
     const imgs = grid ? [...grid.querySelectorAll('.media-tile img.tile-img')].filter((img) => {
       const r = img.getBoundingClientRect();
       return r.width > 0 && r.bottom > 0 && r.top < vh;
     }) : [];
-    if (imgs.every(shown)) Library.firstPicturesShown();
+    if (imgs.every(shown)) Library.picturesShown();
     else setTimeout(check, 50);
   };
   check();

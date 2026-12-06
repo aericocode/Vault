@@ -29,6 +29,15 @@ const thumbSettings = require('../lib/thumb-settings');
 const trash = require('../lib/trash');
 const embeddings = require('../lib/embeddings');
 const vault = require('../lib/vault');
+// Quiet start (lib/settle.js): heavy background work after a start or an
+// unlock waits until the first page of the library has been served, plus a
+// grace period, and runs one job at a time. A lock drops what is waiting.
+const settle = require('../lib/settle').instance;
+settle.setLockProbe(() => vault.isLocked());
+vault.onChange((e) => {
+  if (e === 'locking' || e === 'locked') settle.end();
+  else if (e === 'unlocked') settle.begin();
+});
 const secureAssets = require('../lib/secure-assets');
 const importQueue = require('../lib/import-queue');
 const facesService = require('../lib/faces/service');
@@ -1203,6 +1212,15 @@ app.get('/api/media/:id', (req, res) => {
   res.json({ ...row, studio: require('../lib/studios').studioOfMedia(id) });
 });
 
+// The first page of the library going out (a thumbnail or a rows answer)
+// starts the quiet start's grace period (lib/settle.js).
+app.use((req, res, next) => {
+  if (!settle.isOpen() && (req.path === '/api/media/rows' || req.path.startsWith('/thumb/'))) {
+    res.once('finish', () => settle.notePage());
+  }
+  next();
+});
+
 // Batch row refetch — fresh values for a set of ids in one request. The
 // importer polls this after add-paths until the background-probed durations
 // land (hover-scrub gates on duration_seconds), instead of N per-id fetches.
@@ -2340,6 +2358,18 @@ const _missingCount = (() => {
      */
     get({ full = false } = {}) {
       const fresh = value && (Date.now() - value.at) < TTL_MS;
+      // Quiet start (lib/settle.js): right after a start or an unlock the
+      // banner gets what the library already knows (the rows marked missing,
+      // from the partial index, no file looked at) and the sweep waits for
+      // the gate, where it is queued. Only an explicit check sweeps at once.
+      if (!fresh && !full && !running && !vault.isLocked() && !settle.isOpen()) {
+        settle.after('missing-sweep', () => this.sweepJob());
+        if (value) return { ...value, computing: false, stale: true, pending: true };
+        let count = null;
+        try { count = require('../lib/missing-sweep').knownCount(db.get()); } catch {}
+        if (count !== null) return { count, total: null, at: null, computing: false, known: true, pending: true };
+        return { count: null, total: null, at: null, computing: false, pending: true };
+      }
       if (!fresh && !running && !vault.isLocked()) {
         running = compute({ auto: !full }).catch(() => null).finally(() => { running = null; });
       }
@@ -2347,8 +2377,17 @@ const _missingCount = (() => {
       return { count: value ? value.count : null, total: value ? value.total : null,
                at: value ? value.at : null, computing: true, stale: !!value };
     },
+    /** The quiet sweep as a settle job: resolves when it is done. A count
+     *  still fresh (an unlock soon after a lock) needs none. */
+    sweepJob() {
+      if (value && (Date.now() - value.at) < TTL_MS) return Promise.resolve();
+      this.sweepQuietly();
+      return running || Promise.resolve();
+    },
   };
 })();
+// The first sweep after a start or an unlock: once the library is on screen.
+vault.onChange((e) => { if (e === 'unlocked') settle.after('missing-sweep', () => _missingCount.sweepJob()); });
 
 // ?refresh=1 starts a fresh sweep (the banner, after a relink); ?expire=1
 // only drops the cached answer (the header's Refresh), so the next read
@@ -4614,36 +4653,19 @@ function _installShutdownHooks() {
   process.on('SIGHUP', () => _gracefulExit('SIGHUP'));
 }
 
-// One-time idempotent boot repair: images/gifs imported through the viewer's
-// add-paths flow before the classification fix were stored as media_type
-// 'video' (that endpoint used the processor registry, where the video
-// processor deliberately claims image/gif extensions). Correct any such rows
-// in place, keyed off the filepath extension. Touches media_type ONLY —
-// duration/dimensions/thumbnails are left as-is (harmless/NULL on images).
-// Idempotent: after repair no row matches. Silent when nothing changed.
+// One-time repair of images/gifs stored as 'video' by the add-paths flow
+// before 3.5.0 (lib/media-type-repair.js). Once per library, recorded in its
+// library_meta: a library that has had it reads nothing here. When due it
+// runs in the quiet start (lib/settle.js), in short slices; a lock stops it
+// and the next start or unlock runs it again.
 function repairMisclassifiedMediaTypes() {
-  try {
-    const conn = db.get();
-    const fixes = [
-      { type: 'image', exts: config.extensions.image },
-      { type: 'gif', exts: config.extensions.gif },
-    ];
-    let total = 0;
-    for (const { type, exts } of fixes) {
-      if (!exts || !exts.length) continue;
-      const likes = exts.map(() => 'lower(filepath) LIKE ?').join(' OR ');
-      const params = exts.map(e => '%' + e.toLowerCase());
-      const info = conn.prepare(
-        `UPDATE media SET media_type = ? WHERE media_type = 'video' AND (${likes})`
-      ).run(type, ...params);
-      total += info.changes;
-    }
-    if (total > 0) {
-      console.log(`[Import] repaired ${total} media rows misclassified as video (image/gif)`);
-    }
-  } catch (err) {
+  const repair = require('../lib/media-type-repair');
+  try { if (!repair.due(db.get())) return; } catch { return; }
+  settle.after('type-repair', ({ alive }) => repair.runOnce(() => {
+    try { return vault.isLocked() ? null : db.get(); } catch { return null; }
+  }, config.extensions, { alive }).catch((err) => {
     console.warn(`[Import] media-type repair skipped: ${err.message}`);
-  }
+  }));
 }
 
 function start(args = process.argv.slice(2)) {
@@ -4900,34 +4922,31 @@ function start(args = process.argv.slice(2)) {
     // Off the listen path entirely (it re-probes files and may fork pip) and
     // deferred to first unlock when the vault booted locked, since it reads the
     // main DB. Failure here is never fatal.
-    // Ten seconds in, not at once: its two reads walk the whole media table
-    // (about a second together on an encrypted 80k library, where they held
-    // the server just as the page reloaded after the unlock), and nothing
-    // waits for it. Locked again by then: it waits for the next unlock.
-    const SELF_HEAL_DELAY_MS = 10 * 1000;
+    // A settle job (lib/settle.js): once the library is on screen, one job at
+    // a time, once per run of Vault. It reads nothing unless something could
+    // be healed (lib/self-heal.js, startup rule). Locked before it ran: it
+    // waits for the next unlock.
     let selfHealed = false;
-    const selfHeal = () => {
-      if (selfHealed) return;
+    const selfHealJob = ({ alive }) => {
+      if (selfHealed) return null;
       selfHealed = true;
-      const t = setTimeout(() => {
-        if (vault.isLocked()) { selfHealed = false; return; }
-        require('../lib/self-heal')
-          .run({ reason: 'startup' })
-          .catch(err => console.warn(`[Self-heal] skipped: ${err.message}`));
-      }, SELF_HEAL_DELAY_MS);
-      if (t.unref) t.unref();
+      return require('../lib/self-heal')
+        .run({ reason: 'startup', startup: true, alive })
+        .then((out) => { if (out && out.stopped) selfHealed = false; })   // locked midway: again after the next unlock
+        .catch(err => console.warn(`[Self-heal] skipped: ${err.message}`));
     };
+    const selfHeal = () => { if (!selfHealed) settle.after('self-heal', selfHealJob); };
     if (bootedLocked) vault.onChange((e) => { if (e === 'unlocked') selfHeal(); });
     else selfHeal();
 
     // Missing marks outside watched folders (a drive plugged back in, files
-    // restored while Vault was closed): a quiet sliced re-check a minute
-    // after start and every half hour (GET missing-count recomputes once its
-    // cache has aged out). Skipped while locked or while a migrate runs.
-    const missingSweep = () => { try { _missingCount.sweepQuietly(); } catch {} };
-    const firstSweep = setTimeout(missingSweep, 60 * 1000);
-    if (firstSweep.unref) firstSweep.unref();
-    const sweepTimer = setInterval(missingSweep, 30 * 60 * 1000);
+    // restored while Vault was closed): a quiet sliced re-check once the
+    // library is on screen after a start or an unlock (the settle job queued
+    // with the 'unlocked' listener above), and every half hour (GET
+    // missing-count recomputes once its cache has aged out). Skipped while
+    // locked or while a migrate runs.
+    if (!bootedLocked) settle.after('missing-sweep', () => _missingCount.sweepJob());
+    const sweepTimer = setInterval(() => { settle.after('missing-sweep', () => _missingCount.sweepJob()); }, 30 * 60 * 1000);
     if (sweepTimer.unref) sweepTimer.unref();
 
     // Say it here, once, in the window the user is already looking at — rather

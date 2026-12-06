@@ -522,7 +522,7 @@ function stubOverlay() {
 test('lock screen: six steps in Vault\'s order, and the reload marker carries nothing secret', () => {
   const { ui, store, classes } = loadProgressUi(null);
   assert.deepStrictEqual(Array.from(ui.STEPS), ['Checking your password', 'Opening your library', 'Opening your pictures',
-    'Checking file types', 'Loading your files', 'Loading pictures']);
+    'Getting things ready', 'Loading your files', 'Loading pictures']);
   for (const s of ui.STEPS) assert.ok(!/[—–]/.test(s));
   assert.strictEqual(classes.size, 0, 'no marker: an ordinary page');
   const ov = stubOverlay();
