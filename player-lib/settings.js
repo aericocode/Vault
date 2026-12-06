@@ -211,7 +211,7 @@
         } catch {}
       };
       if (downloadsAfterPictures && typeof Library !== 'undefined' && Library.afterFirstPictures) {
-        Library.afterFirstPictures().then(loadDownloads);
+        Library.afterFirstPictures().then(loadDownloads).then(syncModelDlRows);
       } else await loadDownloads();
       return true;
     } catch { return false; }
@@ -2203,12 +2203,59 @@
      What shows on screen, how the library locks, and what Vault may fetch.
      Environment variables only appear inside the Advanced fold. */
 
-  function RENDERERS_privacy() {
+  /* The note and the consent rows of AI model downloads, in one block that
+     syncServerRows draws again when the server's answer differs from what is
+     shown (the page asks for it only after the first pictures are in, so
+     Settings opened early would otherwise keep the defaults). */
+  const modelDlSig = () => JSON.stringify([modelDl.envAllows, modelDl.explicit, modelDl.consents, modelDl.pending]);
+  function modelDlBlockHtml() {
     const dlNote = !modelDl.envAllows
       ? 'Downloads are turned off by your environment. See Advanced.'
       : modelDl.explicit
         ? 'Every model is approved by your environment. See Advanced.'
         : 'Subtitles, translation, speaker detection and face search each fetch a model once. Vault asks before each one. Nothing about your media is uploaded.';
+    return `<div id="settingsModelDl" data-sig="${esc(modelDlSig())}"><p class="settings-note">${dlNote}</p>${modelConsentRows()}</div>`;
+  }
+
+  async function onModelConsentChange(input) {
+    const modelKey = input.dataset.setting.slice('modelConsent:'.length);
+    const allow = input.checked;
+    input.disabled = true;
+    try {
+      const r = await fetch('/api/settings/model-downloads', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: modelKey, allow }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+      modelDl = { ...modelDl, ...d };
+      showToast?.(allow ? 'Approved. It downloads the first time it is needed.' : 'Not approved. Nothing will be downloaded.');
+    } catch (err) {
+      input.checked = !allow;
+      showErrorToast(err, 'saving that choice');
+    } finally {
+      input.disabled = !modelDl.envAllows || modelDl.explicit;
+      const block = document.getElementById('settingsModelDl');
+      if (block) block.dataset.sig = modelDlSig();   // what is shown is what was saved
+    }
+  }
+
+  /** Draw the model downloads block again if the server's answer changed it. */
+  function syncModelDlRows() {
+    const block = document.getElementById('settingsModelDl');
+    if (!block || block.dataset.sig === modelDlSig()) return;
+    const focusedKey = block.contains(document.activeElement) ? document.activeElement.dataset?.setting : null;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = modelDlBlockHtml();
+    const fresh = tmp.firstElementChild;
+    block.replaceWith(fresh);
+    fresh.querySelectorAll('input[data-setting^="modelConsent:"]').forEach((input) => {
+      if (!input.disabled) input.addEventListener('change', () => onModelConsentChange(input));
+      if (focusedKey && input.dataset.setting === focusedKey) input.focus();
+    });
+  }
+
+  function RENDERERS_privacy() {
     return settingsCardHtml({ title: 'Privacy mode', body:
       toggleRow({ key: 'privacyMode', title: 'Privacy mode',
         desc: 'Hides personal data on screen, for screen sharing. Ctrl+Shift+H.' })
@@ -2226,8 +2273,7 @@
       <!-- "Hold to unlock" row removed deliberately (unlock is a single click now); the unlockHoldSeconds logic and its handler below stay, so a stored value still applies. -->`,
     })
     + settingsCardHtml({ title: 'AI model downloads', sfind: 'modelDownloads', body:
-      `<p class="settings-note">${dlNote}</p>`
-      + modelConsentRows()
+      modelDlBlockHtml()
       + settingsFoldHtml({ body: `<p><code>SUB_ALLOW_DOWNLOADS=1</code> approves every model up front.
           <code>SUB_ALLOW_DOWNLOADS=0</code> or <code>VAULT_OFFLINE=1</code> turns downloads off.
           The environment overrides anything set here.</p>` }),
@@ -2248,24 +2294,7 @@
         if (key === 'privacyMode') {
           setPrivacyMode(input.checked);
         } else if (key.startsWith('modelConsent:')) {
-          const modelKey = key.slice('modelConsent:'.length);
-          const allow = input.checked;
-          input.disabled = true;
-          try {
-            const r = await fetch('/api/settings/model-downloads', {
-              method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ key: modelKey, allow }),
-            });
-            const d = await r.json().catch(() => ({}));
-            if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
-            modelDl = { ...modelDl, ...d };
-            showToast?.(allow ? 'Approved. It downloads the first time it is needed.' : 'Not approved. Nothing will be downloaded.');
-          } catch (err) {
-            input.checked = !allow;
-            showErrorToast(err, 'saving that choice');
-          } finally {
-            input.disabled = !modelDl.envAllows || modelDl.explicit;
-          }
+          await onModelConsentChange(input);
         } else if (key === 'gamifyHidden') {
           // Purely presentational, so no server round-trip and no reload — the
           // chip goes immediately and scoring never notices.
@@ -2408,6 +2437,7 @@
     const n = body.querySelector('#settingsInstName');
     if (n && document.activeElement !== n) n.value = instName();
     syncPortRow();
+    syncModelDlRows();
     // Re-drawn only when it changes (a password was just set), keeping focus
     // on the button if it had it.
     const pr = document.getElementById('settingsPassRow');

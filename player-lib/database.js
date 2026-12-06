@@ -53,9 +53,15 @@ async function loadDatabase() {
     // requests in order, and a cold count of a big library takes seconds.
     // The saved searches go first: one small read, so the rail and the panel
     // under the search box list them without waiting behind the counts.
+    // The counts wait for the first screen of pictures too
+    // (Library.afterFirstPictures): the grid paints from the first page alone,
+    // and the type bubbles and filter counts fill in when they arrive. The
+    // first count after a start or an unlock reads cold indexes (over a
+    // second on an encrypted library) and the server answers nothing else
+    // meanwhile, thumbnails included.
     await first;
     const saved = loadSavedSearches().then(() => renderSavedSearches());
-    const facets = Library.refreshFacets();
+    const facets = Library.afterFirstPictures().then(() => Library.refreshFacets());
 
     // Show WHICH database file this server is serving (catches accidentally
     // launching against a test/other DB — the count alone can't tell you).

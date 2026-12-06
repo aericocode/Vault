@@ -4857,13 +4857,22 @@ function start(args = process.argv.slice(2)) {
     // Off the listen path entirely (it re-probes files and may fork pip) and
     // deferred to first unlock when the vault booted locked, since it reads the
     // main DB. Failure here is never fatal.
+    // Ten seconds in, not at once: its two reads walk the whole media table
+    // (about a second together on an encrypted 80k library, where they held
+    // the server just as the page reloaded after the unlock), and nothing
+    // waits for it. Locked again by then: it waits for the next unlock.
+    const SELF_HEAL_DELAY_MS = 10 * 1000;
     let selfHealed = false;
     const selfHeal = () => {
       if (selfHealed) return;
       selfHealed = true;
-      setImmediate(() => require('../lib/self-heal')
-        .run({ reason: 'startup' })
-        .catch(err => console.warn(`[Self-heal] skipped: ${err.message}`)));
+      const t = setTimeout(() => {
+        if (vault.isLocked()) { selfHealed = false; return; }
+        require('../lib/self-heal')
+          .run({ reason: 'startup' })
+          .catch(err => console.warn(`[Self-heal] skipped: ${err.message}`));
+      }, SELF_HEAL_DELAY_MS);
+      if (t.unref) t.unref();
     };
     if (bootedLocked) vault.onChange((e) => { if (e === 'unlocked') selfHeal(); });
     else selfHeal();

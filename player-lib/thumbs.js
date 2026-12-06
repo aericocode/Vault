@@ -247,6 +247,47 @@ function revokeThumbBlobs() {
   for (const e of _thumbBlobs.values()) URL.revokeObjectURL(e.url);
   _thumbBlobs.clear();
   _thumbBlobBytes = 0;
+  _thumbInflight.clear();
+  revokeScrubBlobs();
+}
+
+/* Hover frames in vault mode. Their answers are no-store too, so setting the
+   plain /scrub URL on the tile fetched every frame again on each 450 ms step
+   and on every later hover. The frames of the last few hovered tiles are kept
+   here as object URLs instead (a few hundred KB at most), dropped with the
+   rest on lock. A frame is null when it could not be had. */
+const SCRUB_BLOB_TILES = 4;
+const _scrubBlobs = new Map();   // id -> Map(idx -> Promise<string|null>)
+
+function scrubFrameSrc(id, idx) {
+  let frames = _scrubBlobs.get(id);
+  if (frames) { _scrubBlobs.delete(id); _scrubBlobs.set(id, frames); }
+  else {
+    frames = new Map();
+    _scrubBlobs.set(id, frames);
+    while (_scrubBlobs.size > SCRUB_BLOB_TILES) {
+      const [oldId, old] = _scrubBlobs.entries().next().value;
+      _scrubBlobs.delete(oldId);
+      revokeScrubFrames(old);
+    }
+  }
+  let p = frames.get(idx);
+  if (!p) {
+    p = fetch(scrubUrl(id, idx), { cache: 'no-store' })
+      .then(async (res) => (res.ok ? URL.createObjectURL(await res.blob()) : null))
+      .catch(() => { frames.delete(idx); return null; });   // offline: ask again next time
+    frames.set(idx, p);
+  }
+  return p;
+}
+
+function revokeScrubFrames(frames) {
+  for (const p of frames.values()) p.then((u) => { if (u) URL.revokeObjectURL(u); });
+}
+
+function revokeScrubBlobs() {
+  for (const frames of _scrubBlobs.values()) revokeScrubFrames(frames);
+  _scrubBlobs.clear();
 }
 
 function thumbBlobStats() {
@@ -264,27 +305,50 @@ function hydrateThumbs(root) {
   });
 }
 
+/**
+ * One request per thumbnail at a time. Every redraw of the grid makes new
+ * <img> tags, and with nothing cached by the browser in vault mode each of
+ * them used to fetch the same picture again (3 to 5 requests per tile at
+ * start-up). A tile that asks while the same URL is on its way waits for
+ * that answer: { url } (an object URL), { pending } or { failed }.
+ */
+const _thumbInflight = new Map();   // `${id} ${url}` -> Promise
+
+function fetchThumbBlobOnce(id, url) {
+  const key = `${id} ${url}`;
+  const had = _thumbInflight.get(key);
+  if (had) return had;
+  const p = (async () => {
+    let res;
+    try {
+      res = await fetch(url, { cache: 'no-store' });
+      if (res.ok) return { url: putThumbBlob(id, await res.blob()) };
+    } catch {
+      return { failed: true };
+    }
+    return { pending: res.headers.get('X-Thumb') === 'pending' };
+  })();
+  _thumbInflight.set(key, p);
+  p.then(() => { if (_thumbInflight.get(key) === p) _thumbInflight.delete(key); });
+  return p;
+}
+
 async function loadBlobThumb(img, id, url, attempt) {
   const hit = getThumbBlob(id);
   if (hit) { showThumbImg(img, hit); return; }
   if (_thumbDead.has(id)) { hideThumbImg(img); return; }
 
-  let res;
-  try {
-    res = await fetch(url, { cache: 'no-store' });
-  } catch {
-    hideThumbImg(img);
-    return;
-  }
-  if (res.ok) {
-    const blob = await res.blob();
-    if (img.isConnected) showThumbImg(img, putThumbBlob(id, blob));
-    else putThumbBlob(id, blob);
+  const r = await fetchThumbBlobOnce(id, url);
+  if (r.failed) { hideThumbImg(img); return; }
+  if (r.url) {
+    // Through the LRU, so a tile that waited on another's request marks the
+    // picture as used too (and gets the current URL if it was put again).
+    if (img.isConnected) showThumbImg(img, getThumbBlob(id) || r.url);
     return;
   }
 
   hideThumbImg(img);
-  if (res.headers.get('X-Thumb') !== 'pending') { _thumbDead.add(id); return; }
+  if (!r.pending) { _thumbDead.add(id); return; }
   const wait = thumbRetryDelay(attempt);
   if (wait == null) return;
   setTimeout(() => {
@@ -416,7 +480,19 @@ function scheduleThumbPrefetch(batches) {
  * blank. So wait until every visible tile has settled, one way or the other.
  */
 function gridStillLoading() {
-  return [...document.querySelectorAll('#resultsGrid .tile-img')].some(img => !img.complete);
+  return [...document.querySelectorAll('#resultsGrid .tile-img')].some(img => !thumbImgSettled(img));
+}
+
+/**
+ * Whether a tile's picture is done, one way or the other: loaded, or hidden
+ * for having none. An <img> with no src reports complete, and in vault mode
+ * that is exactly the state of one whose picture is still on its way (the
+ * blob URL is set when it arrives), so it counts as still loading.
+ */
+function thumbImgSettled(img) {
+  if (!img.isConnected || img.style.display === 'none') return true;
+  if (!img.getAttribute('src')) return !img.dataset.thumbSrc;
+  return img.complete;
 }
 
 function runPrefetch(groups, deadline, run) {

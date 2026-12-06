@@ -428,7 +428,8 @@ function markFirstTiles(n) {
 function watchFirstPictures() {
   if (typeof Library.firstPicturesShown !== 'function') return;
   const grid = document.getElementById('resultsGrid');
-  const shown = (img) => !img.isConnected || img.style.display === 'none' || (!!img.getAttribute('src') && img.complete);
+  // A vault-mode img with no src yet is still loading (thumbs.js thumbImgSettled).
+  const shown = (img) => thumbImgSettled(img);
   const check = () => {
     if (Library.firstPicturesDone) return;
     const vh = window.innerHeight;
@@ -1463,12 +1464,23 @@ function startScrub(tile, media) {
   stopScrub();
   _scrub = { id: media.id, timer: null, idx: 0, img };
 
+  const run = _scrub;
   _scrub.timer = setInterval(() => {
     if (!img.isConnected) { stopScrub(); return; }
+    const idx = run.idx;
+    run.idx = (run.idx + 1) % SCRUB_FRAMES;
+    // Vault mode: the frames come from a small memory cache (thumbs.js), so
+    // a frame is fetched once, not on every step and every hover.
+    if (typeof thumbsEncrypted === 'function' && thumbsEncrypted() && typeof scrubFrameSrc === 'function') {
+      scrubFrameSrc(media.id, idx).then((u) => {
+        if (_scrub !== run || !img.isConnected) return;
+        img.src = u || staticThumbSrc(media.id);
+      });
+      return;
+    }
     // onerror: fall back to the static thumb (e.g. scrub frame unavailable)
     img.onerror = () => { img.onerror = null; img.src = staticThumbSrc(media.id); };
-    img.src = scrubUrl(media.id, _scrub.idx);
-    _scrub.idx = (_scrub.idx + 1) % SCRUB_FRAMES;
+    img.src = scrubUrl(media.id, idx);
   }, SCRUB_INTERVAL_MS);
 }
 

@@ -1345,10 +1345,11 @@ function stPatchTileTags() {
       if (old.outerHTML === html) return;
       if (html) old.outerHTML = html; else old.remove();
     } else if (html) {
-      // Where renderTile puts it: after the duration and watch tags.
-      const before = thumb.querySelector(':scope > .tile-hotdone') || thumb.querySelector(':scope > .tile-duration')
-        || thumb.querySelector(':scope > .tile-type-icon');
-      if (before) before.insertAdjacentHTML('afterend', html); else thumb.insertAdjacentHTML('beforeend', html);
+      // Where renderTile puts it: after the type icon, watch, skip, up next,
+      // duration and hot/done tags, so in front of the first thing it draws
+      // after the studio tag (face extras, stream tags, resume bar, checkbox).
+      const next = thumb.querySelector(':scope > :is(.ft-from, .ft-notme, .tile-stags, .tile-resume, .tile-select, .tile-actions)');
+      if (next) next.insertAdjacentHTML('beforebegin', html); else thumb.insertAdjacentHTML('beforeend', html);
     }
   });
 }

@@ -202,6 +202,29 @@ test('counts: eligible, indexed, files with faces and visible people (trash excl
   assert.strictEqual(after.people - before.people, 2);
 });
 
+test('counts: a file with no trashed value counts as not trashed in every count, read from indexes', () => {
+  const before = store.counts(MODEL);
+  const a = addMedia('image', 'n1.jpg');
+  const b = addMedia('image', 'n2.jpg');
+  store.saveFileResult(a, MODEL, { groups: [group(person(16))] });
+  db.get().prepare('UPDATE media SET user_trashed = NULL WHERE id IN (?, ?)').run(a, b);
+  const after = store.counts(MODEL);
+  assert.strictEqual(after.eligible - before.eligible, 2);
+  assert.strictEqual(after.indexed - before.indexed, 1, 'the indexed one is counted, so b is the only one waiting');
+  assert.strictEqual(after.withFaces - before.withFaces, 1);
+  assert.strictEqual(after.people - before.people, 1);
+  // The scan's list (lib/faces/service.js) takes the same files.
+  const src = fs.readFileSync(path.join(__dirname, '..', 'lib', 'faces', 'service.js'), 'utf8');
+  assert.match(src, /WHERE COALESCE\(user_trashed, 0\) = 0 AND media_type IN \(\$\{types\}\) \$\{indexedClause\} ORDER BY id/);
+  // And no count walks the media table.
+  const plan = (sql) => db.get().prepare(`EXPLAIN QUERY PLAN ${sql}`).all().map(r => r.detail).join(' | ');
+  const types = store.ELIGIBLE_TYPES.map(t => `'${t}'`).join(',');
+  const indexedPlan = plan(`SELECT COUNT(*) FROM media WHERE faces_model IS NOT NULL AND COALESCE(user_trashed, 0) = 0
+    AND +media_type IN (${types}) AND faces_indexed_at IS NOT NULL`);
+  assert.match(indexedPlan, /idx_media_faces_model/);
+  db.get().prepare('UPDATE media SET user_trashed = 0 WHERE id IN (?, ?)').run(a, b);
+});
+
 test('delete-all clears tables, media columns and every plain crop', () => {
   const id = addMedia('image', 'all.jpg');
   const gids = store.saveFileResult(id, MODEL, { groups: [group(person(15))] });
