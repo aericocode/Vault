@@ -9,7 +9,6 @@
    - the mix and audio players' seek bar (#videoProgressBar /
      #audioProgressBar), unless the bar is being dragged (the drag draws it),
    - the dock's played segments and knob (ModernDock.paintPlayhead),
-   - the pink line along the top of the picture (PlayerTrack.paintLine),
    - the mini player's seek fill (#miniSeekFill), unless dragged.
    Labels (the time, the time left), A-B and the ridge keep their
    timeupdate cadence. The loop starts on play / playing / timeupdate /
@@ -50,7 +49,6 @@ const PlayerSmooth = (() => {
       paintBar('audioProgressBar', 'audioProgressWrapper', pct);
     }
     if (typeof ModernDock !== 'undefined' && ModernDock.paintPlayhead) ModernDock.paintPlayhead(true);
-    if (typeof PlayerTrack !== 'undefined' && PlayerTrack.paintLine) PlayerTrack.paintLine(el);
     const mini = document.getElementById('miniPlayer');
     if (mini && mini.classList.contains('active') && (typeof miniMediaEl !== 'function' || miniMediaEl() === el)) {
       const seek = document.getElementById('miniSeek');

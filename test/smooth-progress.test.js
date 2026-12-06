@@ -229,12 +229,15 @@ test('the player driver moves every line of the playing element per frame, and l
   assert.match(src, /'audioProgressBar', 'audioProgressWrapper'/);
   assert.match(src, /classList\.contains\('scrubbing'\)\) return;\s*\/\/ the drag wins/);
   assert.match(src, /ModernDock\.paintPlayhead\(true\)/);
-  assert.match(src, /PlayerTrack\.paintLine\(el\)/);
   assert.match(src, /miniSeekFill/);
   const modern = read('player-lib/player/player-modern.js');
   assert.match(modern, /if \(fromFrame && st\.dragging\) return;/);
-  const track = read('player-lib/player/player-track.js');
-  assert.match(track, /paintLine/);
+});
+
+test('the full player draws no progress line over the picture (the control bar shows how far along)', () => {
+  assert.doesNotMatch(read('player-lib/player/player-smooth.js'), /paintLine/);
+  assert.doesNotMatch(read('player-lib/player/player-track.js'), /tp-line|paintLine/);
+  assert.doesNotMatch(read('css/player/player-base.css'), /\.tp-line/);
 });
 
 test('Stage bar: mpv runs on between reports, Basic reads its video; both stop when nothing moves', () => {

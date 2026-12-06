@@ -243,30 +243,6 @@
 }
 .media-player-overlay .tp-left:empty { display: none; }
 
-.tp-line {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 100%;
-  height: 3px;
-  z-index: 40;
-  background: var(--ov-black-40);
-  opacity: 0;
-  transition: opacity 0.3s;
-  pointer-events: none;
-}
-.tp-line > i {
-  display: block;
-  width: 100%;
-  height: 100%;
-  background: var(--ov-progress);
-  transform: scaleX(0);
-  transform-origin: 0 50%;
-}
-.media-player-overlay.tp-has.controls-visible .tp-line,
-.media-player-overlay.tp-has.tp-moment .tp-line,
-.media-player-overlay.tp-has.tp-always .tp-line { opacity: 1; }
-
 /* As a file starts (Settings > Stage, "Show the name as a file starts"):
    the name and time left over the picture for a few seconds, without the
    header's buttons or shade. */
@@ -274,6 +250,3 @@
 .media-player-overlay.tp-moment:not(.controls-visible) .media-player-header { background: none; }
 .media-player-overlay.tp-moment:not(.controls-visible) .media-player-header-btns { visibility: hidden; }
 
-@media (prefers-reduced-motion: reduce) {
-  .tp-line { transition: none; }
-}

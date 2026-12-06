@@ -7,11 +7,13 @@
    lib/stage/mpv-overlay.js).
 
    When it shows:
-   - The player: with the controls, and for the "name as a file starts"
-     seconds when a file opens (Settings > Stage, showName / nameSeconds).
+   - The player: no line (its control bar's seek bar shows how far along);
+     the time left beside the name, with the controls, and for the "name
+     as a file starts" seconds when a file opens (Settings > Stage,
+     showName / nameSeconds).
    - The Wall: on the block the mouse is over.
    "Always show the progress line" (Settings > Stage, progressAlways, kept
-   on the server with the other Stage settings) for the player and the Wall:
+   on the server with the other Stage settings) for the Wall:
    the line stays on at rest; the name and the time left still fade.
    - mpv Stage has its own switches since 3.12.1 ("On the Stage picture":
      stagePicture, stageShows, stageMoment): Show the name, the time (time

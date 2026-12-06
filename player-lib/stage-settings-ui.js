@@ -72,8 +72,8 @@ const STAGE_FLOW_EDGES_OPTIONS = [
 
 // The player's name moment and progress line (player-lib/track-progress.js fromStage):
 // the player and the Wall only. Stage has its own pills ("On the Stage picture").
-const STAGE_NAME_DESC = 'The name of the file, top left in the player, with the time left and the pink progress line, for this many seconds as a file opens.';
-const STAGE_PROGRESS_DESC = 'The pink line along the top of the picture stays on in the player and on the Wall. The name and time left still fade.';
+const STAGE_NAME_DESC = 'The name of the file, top left in the player, with the time left, for this many seconds as a file opens.';
+const STAGE_PROGRESS_DESC = 'The pink line along the top of each video on the Wall stays on. The name and time left still fade.';
 
 /* ── "On the Stage picture": what mpv Stage draws, and when ─────────────────
    Pills, one click each (lib/stage/settings.js picture* keys; the engine
@@ -753,8 +753,8 @@ function stageSettingsHtml() {
   const shuffleFull = 'A collection’s Shuffle lines files up so each one tends to flow into the next, instead of pure random. It still mixes things up.';
   const shuffleDesc = 'Shuffle that flows from file to file. It still mixes things up.';
   const setLogFull = 'What Stage played, with the times, for when someone asks what a video was. The last 20 sets are kept. Never shown on Stage.';
-  const nameDesc = 'With the time left and the line, top left in the player.';
-  const progressDesc = 'The pink line along the top stays on in the player and on the Wall.';
+  const nameDesc = 'With the time left, top left in the player.';
+  const progressDesc = 'On the Wall, the pink line along the top of each video stays on.';
   // The player and the Wall keep their own two rows, under Stage's.
   const playerHead = '<div class="stage-sub-h" role="heading" aria-level="4">In the player and on the Wall</div>';
   const sizeFull = 'Free size keeps the size and spot you last left it at.';
