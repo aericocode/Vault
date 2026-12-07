@@ -1767,4 +1767,13 @@ function addSelectionToCollection(btn) {
   openCollectionPicker([...selectedIds], btn);
 }
 
-document.addEventListener('DOMContentLoaded', () => { loadCollections(); initCollectionsDnd(); });
+// The list and every collection's members (one request each) wait until the
+// first screen of pictures is in (Library.afterPicturesIn, or the first click
+// or key), so they never hold one of the browser's few connections, or the
+// server, while those pictures load. Nothing on the Library at start shows
+// them. A locked library never asks: the unlock reloads the page.
+document.addEventListener('DOMContentLoaded', () => {
+  initCollectionsDnd();
+  const after = typeof Library !== 'undefined' && Library.afterPicturesIn ? Library.afterPicturesIn() : Promise.resolve();
+  after.then(() => loadCollections());
+});

@@ -154,7 +154,7 @@ test('abort stops the download and removes the temp file', async (t) => {
   assert.deepStrictEqual(leftovers(dir), []);
 });
 
-test('createFileModelStore reports ready, missing and paths from the files on disk', () => {
+test('createFileModelStore reports ready, missing and paths from the files on disk', async () => {
   const dir = dirOf('store');
   const list = entries(dir);
   const ms = createFileModelStore(() => list);
@@ -162,6 +162,9 @@ test('createFileModelStore reports ready, missing and paths from the files on di
     reasons: { 'face:detect': 'absent', 'face:embed': 'absent' }, paths: { 'face:detect': list[0].dest, 'face:embed': list[1].dest } });
   fs.writeFileSync(list[0].dest, DET);
   fs.writeFileSync(list[1].dest, EMB);
+  // Right size, hash not checked in this process yet: never ready before verify().
+  assert.deepStrictEqual([ms.status().ready, ms.status().reasons], [false, { 'face:detect': 'unchecked', 'face:embed': 'unchecked' }]);
+  await ms.verify();
   assert.strictEqual(ms.status().ready, true);
   assert.strictEqual(createFileModelStore(() => []).status().ready, false);
 });
@@ -174,6 +177,8 @@ test('a right-sized but corrupt model reads as missing (corrupt) and a download 
   fs.writeFileSync(list[0].dest, DET);
   const bad = Buffer.from(EMB); bad[100] ^= 0x40;                    // one flipped bit, same size
   fs.writeFileSync(list[1].dest, bad);
+  assert.strictEqual(store.status().reasons['face:embed'], 'unchecked');
+  await store.verify();
   let st = store.status();
   assert.deepStrictEqual([st.ready, st.missing, st.reasons], [false, ['face:embed'], { 'face:embed': 'corrupt' }]);
   fs.writeFileSync(list[0].dest, Buffer.alloc(10));                  // truncated

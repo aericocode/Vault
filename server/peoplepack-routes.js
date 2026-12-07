@@ -45,6 +45,13 @@ const otherModel = require('../lib/peoplepack/other-model');
 const importer = require('../lib/peoplepack/import');
 const fpCheck = require('../lib/peoplepack/fp-check');
 const packAuto = require('../lib/faces/pack-auto');
+
+// Which face models are on disk (fingerprints) counts only files whose hash
+// this process has checked (lib/faces/download.js): wait for that check, off
+// the main thread, before answering about them.
+function faceModelsChecked() {
+  try { return Promise.resolve(require('../lib/faces/service').instance().verifyModels()).catch(() => {}); } catch { return Promise.resolve(); }
+}
 const names = require('../lib/share/names');
 const gate = require('../lib/share/gate');
 const fsBrowse = require('../lib/fs-browse');
@@ -327,7 +334,8 @@ function buildRouter({ saveDialog, pickCancel = 'PICK_CANCEL' } = {}) {
   try { require('../lib/vault').onChange((e) => { if (e === 'locked') { importer.dropPending(); dropGrants(); } }); } catch { /* no vault in some tests */ }
 
   // fingerprints.needsLibraryPassword: export with fingerprints asks for libraryPassword (checkLibraryPassword).
-  router.get('/peoplepacks/candidates', h(() => {
+  router.get('/peoplepacks/candidates', h(async () => {
+    await faceModelsChecked();
     const out = exporter.candidates();
     out.fingerprints.needsLibraryPassword = gate.required();
     return out;
@@ -355,7 +363,8 @@ function buildRouter({ saveDialog, pickCancel = 'PICK_CANCEL' } = {}) {
    *   model, label, files: { done, total }, people: { done, total },
    *   skipped: { missing, unreadable, nomatch } }
    */
-  router.post('/peoplepacks/prepare', h((req) => {
+  router.post('/peoplepacks/prepare', h(async (req) => {
+    await faceModelsChecked();
     const b = body(req);
     const idLists = exporter.pooledPeople(b.personIds);
     const codes = exporter.fingerprintTargets(b.models === undefined ? 'none' : b.models);

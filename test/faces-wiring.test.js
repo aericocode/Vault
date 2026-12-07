@@ -129,7 +129,7 @@ test('thresholds come from the model registry', () => {
   assert.strictEqual(thresholdFor('wide', 'stub-v1'), models.matchThresholds('stub-v1').wide);
 });
 
-test('production model store: registry entries, size and sha256 readiness', () => {
+test('production model store: registry entries, size and sha256 readiness', async () => {
   const svc = faces.createService();            // no injected model store
   const entries = models.downloadEntries();
   assert.deepStrictEqual(entries.map((e) => e.key), ['face:detect', 'face:embed', 'face:keeper-ir50', 'face:keeper-ir101']);
@@ -143,8 +143,13 @@ test('production model store: registry entries, size and sha256 readiness', () =
   fs.mkdirSync(process.env.FACE_MODEL_DIR, { recursive: true });
   fs.writeFileSync(entries[0].dest, Buffer.alloc(entries[0].size));
   fs.writeFileSync(entries[1].dest, Buffer.alloc(100));       // truncated
+  // The hash is checked off the main thread, never inside models(): until then a right-sized file is 'unchecked' (not ready).
+  assert.deepStrictEqual(svc.models().reasons, { 'face:detect': 'unchecked', 'face:embed': 'size', 'face:keeper-ir50': 'absent' });
+  await svc.verifyModels();
   assert.deepStrictEqual(svc.models().reasons, { 'face:detect': 'corrupt', 'face:embed': 'size', 'face:keeper-ir50': 'absent' });
   fs.writeFileSync(entries[1].dest, Buffer.alloc(entries[1].size));
+  assert.strictEqual(svc.models().ready, false);
+  await svc.verifyModels();
   // right sizes but zeroed: the sha256 check calls them corrupt, never ready
   assert.deepStrictEqual([svc.models().ready, svc.models().reasons], [false, { 'face:detect': 'corrupt', 'face:embed': 'corrupt', 'face:keeper-ir50': 'absent' }]);
   assert.deepStrictEqual(svc.status().missingReasons, { 'face:detect': 'corrupt', 'face:embed': 'corrupt', 'face:keeper-ir50': 'absent' });

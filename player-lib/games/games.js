@@ -500,7 +500,10 @@ function gamesSendToGame(key, mediaId) {
 /* ── Boot: flush active game on unload (server PUT may not finish) ───────── */
 
 document.addEventListener('DOMContentLoaded', () => {
-  gamesLoadSaves();
+  // Saved games are read once the first screen of pictures is in (opening
+  // the Games tab reads them at once if they have not arrived yet).
+  const after = typeof Library !== 'undefined' && Library.afterFirstPictures ? Library.afterFirstPictures() : Promise.resolve();
+  after.then(() => { if (!gamesState.savesLoaded) gamesLoadSaves(); });
   window.addEventListener('beforeunload', () => {
     const { activeKey, activeSaveId, instance } = gamesState;
     if (!activeKey || !activeSaveId || !instance) return;

@@ -2236,6 +2236,13 @@ const _migrateJob = (() => {
 // Face auto-indexing must never enqueue while a migrate runs (the route half
 // of that rule is MIGRATE_BLOCKED_ROUTES).
 facesService.setMigrateProbe(() => _migrateJob.isRunning());
+// The people sorting job and the model switch after a start or an unlock run
+// in the quiet start, after the library is on screen (lib/settle.js).
+facesService.setStartGate((name, job) => settle.after(name, job));
+// The face model files' hash check (about 215 MB read) waits for the first
+// page of the library, 10 s at most, so it never reads the disk ahead of the
+// first pictures.
+facesService.setPageWait(() => settle.whenPage(10000));
 
 /* Auto-index hook: the import queue finished a file that add-paths created
    (item.fresh). Fires whether the AI scan succeeded or not: faces do not
@@ -4871,13 +4878,13 @@ function start(args = process.argv.slice(2)) {
     if (gamifyEnabled && !bootedLocked) bootGamify();
   }
   // People across the library: sort faces that were found before the Faces
-  // tab existed (or since the last run). Background, stops on lock, resumes
-  // on unlock (onVaultUnlocked), defers while a migrate runs.
-  try { facesService.instance().schedulePeople(); } catch (err) { console.warn(`[Faces] people sorting not started: ${err.message}`); }
-  // Face model switch (FACE_MODELS_SPEC): files in another model than the
-  // active keeper are re-read in the background (also resumes a switch a
-  // restart interrupted; stops on lock, defers while a migrate runs).
-  try { facesService.instance().scheduleModelSwitch(); } catch (err) { console.warn(`[Faces] model switch not started: ${err.message}`); }
+  // tab existed (or since the last run). Face model switch (FACE_MODELS_SPEC):
+  // files in another model than the active keeper are re-read (also resumes
+  // a switch a restart interrupted). Both in the quiet start (lib/settle.js)
+  // once the library is on screen, at a start that is not locked and after
+  // every unlock (onVaultUnlocked); they stop on lock and defer while a
+  // migrate runs.
+  try { if (!bootedLocked) facesService.instance().startJobs(); } catch (err) { console.warn(`[Faces] people sorting and model switch not started: ${err.message}`); }
   // Non-blocking: boot must not wait on an LM Studio that is not running. The
   // ticker only spends a request while a scan is actually going.
   aiSlots.boot({ activeProbe: () => importQueue.isActive() || _rescanning.size > 0 });

@@ -69,7 +69,12 @@ function requireEnabled(req, res, next) {
   res.status(409).json({ error: 'Face search is turned off.', code: 'FACES_OFF' });
 }
 
-function requireModels(req, res, next) {
+// The model files' hashes are checked once per process, off the main thread
+// (lib/faces/download.js): a route that answers about them, or that needs
+// them, waits for that check, so it never answers "not downloaded" for a
+// file that is only not checked yet.
+async function requireModels(req, res, next) {
+  try { await svc().verifyModels(); } catch { /* the check below answers */ }
   const m = svc().models();
   if (m.ready) return next();
   res.status(409).json({ error: 'Face search models are not downloaded yet.', code: 'FACE_MODELS_MISSING', missing: m.missing });
@@ -95,15 +100,15 @@ function buildRouter() {
   const on = requireEnabled;
   const ready = [requireEnabled, requireModels];
 
-  router.get('/faces/status', h(() => svc().status()));
+  router.get('/faces/status', h(() => svc().statusChecked()));
 
-  router.post('/faces/settings', h((req) => svc().updateSettings(req.body || {})));
+  router.post('/faces/settings', h(async (req) => { await svc().verifyModels(); return svc().updateSettings(req.body || {}); }));
 
   // { model?: 'ir50' | 'ir101' }: the grunt models plus that keeper (default: the chosen one).
-  router.post('/faces/models/download', h((req) => svc().startDownload(req.body || {})));
+  router.post('/faces/models/download', h(async (req) => { await svc().verifyModels(); return svc().startDownload(req.body || {}); }));
 
   // The background face model switch (status: GET /faces/status -> modelSwitch).
-  router.post('/faces/model-switch/pause', on, h(() => svc().pauseModelSwitch()));
+  router.post('/faces/model-switch/pause', on, h(async () => { await svc().verifyModels(); return svc().pauseModelSwitch(); }));
   router.post('/faces/model-switch/resume', ...ready, h(() => svc().resumeModelSwitch()));
   // Files it could not read (they stay in their old model): list, and try again.
   router.get('/faces/model-switch/stuck', on, h(() => svc().modelSwitchStuck()));
