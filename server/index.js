@@ -4872,6 +4872,12 @@ function start(args = process.argv.slice(2)) {
     };
     vault.onChange((e) => { if (e === 'unlocked' && gamifyEnabled) bootGamify(); });
     if (gamifyEnabled && !bootedLocked) bootGamify();
+    // The quest board's library profile (a pass over every file) waits for the
+    // library to be on screen, asked for at a start and at every unlock while
+    // it is due; the Full Stats charts still start it at once (start-jobs.js).
+    require('../lib/start-jobs').wireGamifyProfile({
+      settle, onChange: (cb) => vault.onChange(cb), isLocked: () => vault.isLocked(), enabled: () => gamifyEnabled,
+    });
   }
   // People across the library: sort faces that were found before the Faces
   // tab existed (or since the last run). Face model switch (FACE_MODELS_SPEC):

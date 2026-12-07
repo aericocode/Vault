@@ -582,3 +582,116 @@ test('status reads stay cheap: no statement scans media', () => {
   const scans = plans.filter(([, p]) => /SCAN media(?! USING (COVERING )?INDEX idx_media_(sort_processed|trashed|dupe_group))/.test(p));
   assert.deepStrictEqual(scans, []);
 });
+
+/* ── The quiet start (lib/settle.js): the profile pass waits for the gate ── */
+
+const PROFILE_SQL = /AS created_day/;
+function countProfileReads() {
+  const c = raw();
+  const real = c.prepare.bind(c);
+  const seen = { n: 0 };
+  c.prepare = (sql) => { if (PROFILE_SQL.test(sql)) seen.n++; return real(sql); };
+  return { seen, off: () => { c.prepare = real; } };
+}
+function fakeGate() {
+  const jobs = [];
+  library.setStartGate((name, job) => { jobs.push({ name, job }); return true; });
+  return { jobs, run: async (alive = () => true) => { const list = jobs.splice(0); for (const j of list) await j.job({ alive }); } };
+}
+
+test('quiet start: the quest board never reads the library before the gate; the job does, and the board fills', async () => {
+  const c = raw();
+  if (!c.prepare('SELECT COUNT(*) FROM media').pluck().get()) seedLibrary();
+  c.prepare("UPDATE gamify_quests SET status = 'expired'").run();
+  library.reset();
+  const gate = fakeGate();
+  const spy = countProfileReads();
+  try {
+    assert.strictEqual(quests.ensureQuests().length, 0, 'board left as is for now');
+    assert.strictEqual(spy.seen.n, 0, 'no pass on the boot path');
+    assert.strictEqual(quests.awaitingLibrary(), true, 'the quest card shows it is waiting');
+    assert.strictEqual(library.building(), true);
+    // Asked again (the page's quest card, the unlock): still one job.
+    quests.ensureQuests();
+    assert.strictEqual(library.askIfDue(), false);
+    assert.deepStrictEqual(gate.jobs.map(j => j.name), ['gamify-profile']);
+    // /api/gamify/status before the pass: the stored numbers, no pass started.
+    const st = gamify.getPublicStats();
+    assert.ok(st && typeof st === 'object');
+    assert.strictEqual(spy.seen.n, 0);
+    await gate.run();
+    await new Promise(r => setImmediate(r));
+    assert.ok(spy.seen.n > 0, 'the job read the library');
+    assert.ok(quests.activeQuests().length >= 3, 'topped up once the profile landed');
+    assert.strictEqual(quests.awaitingLibrary(), false);
+  } finally { spy.off(); library.setStartGate(null); }
+});
+
+test('quiet start: a lock before the gate drops the pass and answers the board; the next unlock asks again', async () => {
+  const c = raw();
+  c.prepare("UPDATE gamify_quests SET status = 'expired'").run();
+  library.reset();
+  const gate = fakeGate();
+  const spy = countProfileReads();
+  try {
+    quests.ensureQuests();
+    assert.strictEqual(quests.awaitingLibrary(), true);
+    // The lock: settle drops the job (never run), start-jobs.js drops the queue.
+    gate.jobs.splice(0);
+    library.dropQueued();
+    await new Promise(r => setImmediate(r));
+    assert.strictEqual(quests.awaitingLibrary(), false, 'the board is not left waiting forever');
+    assert.strictEqual(library.building(), false);
+    assert.strictEqual(spy.seen.n, 0, 'nothing read');
+    // The next unlock: due again (no profile stored), so it is asked for again.
+    assert.strictEqual(library.askIfDue(), true);
+    assert.strictEqual(gate.jobs.length, 1);
+    // A job that runs after another lock (alive() false) reads nothing either.
+    await gate.run(() => false);
+    assert.strictEqual(spy.seen.n, 0);
+    assert.strictEqual(library.askIfDue(), true, 're-armed');
+    await gate.run();
+    assert.ok(spy.seen.n > 0);
+    // A fresh stored profile: not due.
+    assert.strictEqual(library.askIfDue(), false);
+  } finally { spy.off(); library.setStartGate(null); }
+});
+
+test('quiet start: Full Stats and callers without a gate read at once, as before', async () => {
+  library.reset();
+  const gate = fakeGate();
+  try {
+    // The charts (a request the user made) do not wait for the gate.
+    const p = await library.whenReady();
+    assert.ok(p && p.quests, 'answered without the gate');
+    assert.strictEqual(gate.jobs.length, 0);
+  } finally { library.setStartGate(null); }
+  library.reset();
+  assert.ok(library.profile({ quiet: true }), 'no gate (tests, tools): in the call, as before');
+});
+
+test('quiet start wiring: asked at a start and at every unlock while gamify is on; a lock drops it', () => {
+  const { wireGamifyProfile } = require('../lib/start-jobs');
+  const calls = [];
+  const fakeLib = {
+    setStartGate: (fn) => calls.push(['gate', typeof fn]),
+    askIfDue: () => calls.push(['ask']),
+    dropQueued: () => calls.push(['drop']),
+  };
+  let listener = null;
+  let locked = false;
+  let on = true;
+  const after = [];
+  wireGamifyProfile({ settle: { after: (n, j) => { after.push(n); return true; } }, onChange: (cb) => { listener = cb; },
+    isLocked: () => locked, enabled: () => on, library: fakeLib });
+  assert.deepStrictEqual(calls, [['gate', 'function'], ['ask']], 'a start that is not locked asks');
+  listener('locking');
+  assert.deepStrictEqual(calls.at(-1), ['drop']);
+  listener('unlocked');
+  assert.deepStrictEqual(calls.at(-1), ['ask'], 'every unlock asks again');
+  on = false;
+  listener('unlocked');
+  assert.deepStrictEqual(calls.at(-1), ['ask'], 'gamify off: not asked');
+  assert.strictEqual(calls.filter(c => c[0] === 'ask').length, 2);
+  void after; void locked;
+});
