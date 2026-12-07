@@ -159,13 +159,16 @@ test('createFileModelStore reports ready, missing and paths from the files on di
   const list = entries(dir);
   const ms = createFileModelStore(() => list);
   assert.deepStrictEqual(ms.status(), { ready: false, missing: ['face:detect', 'face:embed'],
-    reasons: { 'face:detect': 'absent', 'face:embed': 'absent' }, paths: { 'face:detect': list[0].dest, 'face:embed': list[1].dest } });
+    reasons: { 'face:detect': 'absent', 'face:embed': 'absent' }, paths: {},
+    allPaths: { 'face:detect': list[0].dest, 'face:embed': list[1].dest } });
   fs.writeFileSync(list[0].dest, DET);
   fs.writeFileSync(list[1].dest, EMB);
   // Right size, hash not checked in this process yet: never ready before verify().
   assert.deepStrictEqual([ms.status().ready, ms.status().reasons], [false, { 'face:detect': 'unchecked', 'face:embed': 'unchecked' }]);
+  assert.deepStrictEqual(ms.status().paths, {}, 'nothing usable before its hash passed');
   await ms.verify();
   assert.strictEqual(ms.status().ready, true);
+  assert.deepStrictEqual(ms.status().paths, { 'face:detect': list[0].dest, 'face:embed': list[1].dest });
   assert.strictEqual(createFileModelStore(() => []).status().ready, false);
 });
 

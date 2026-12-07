@@ -587,3 +587,88 @@ test('client: the collections list is read once at start, and a click before it 
   assert.strictEqual(await ctx.goToHead(8), false, 'a collection that is not there is still refused');
   assert.strictEqual(fetches, 1, 'and does not read the list again');
 });
+
+/* ── Only files whose hash matched reach an engine, extra keepers too ── */
+
+test('model files: a corrupt extra keeper is never listed as usable nor handed to an engine', async () => {
+  const det = crypto.randomBytes(2048), emb = crypto.randomBytes(3072), k50 = crypto.randomBytes(4096), k101 = crypto.randomBytes(5120);
+  const entries = modelEntries(path.join(tmp, 'm-keepers'), {
+    'face:detect': det, 'face:embed': emb, 'face:keeper-ir50': k50, 'face:keeper-ir101': k101,
+  });
+  for (const [e, b] of entries.map((e, i) => [e, [det, emb, k50, k101][i]])) fs.writeFileSync(e.dest, b);
+  const bad = Buffer.from(k101); bad[7] ^= 0x01;
+  fs.writeFileSync(entries[3].dest, bad);   // the right size, a wrong hash
+  const fileStore = download.createFileModelStore(() => entries);
+  // Not checked yet: nothing is usable, every place is still known.
+  assert.deepStrictEqual(fileStore.status().paths, {});
+  assert.deepStrictEqual(Object.keys(fileStore.status().allPaths).sort(), entries.map(e => e.key).sort());
+  await fileStore.verify();
+  const s = fileStore.status();
+  assert.deepStrictEqual(s.reasons, { 'face:keeper-ir101': 'corrupt' });
+  assert.deepStrictEqual(Object.keys(s.paths).sort(), ['face:detect', 'face:embed', 'face:keeper-ir50']);
+
+  // The service: ready on the good keeper, and the engine never gets the bad one.
+  const made = [];
+  const log = [];
+  const svc = serviceOver(entries, log, {
+    engineFactory: (opts) => { made.push(opts); return createEngine({ backend: 'stub' }); },
+  });
+  const m = svc.models();
+  assert.strictEqual(m.ready, true);
+  assert.strictEqual(m.keeper, 'ir50');
+  assert.ok(!('face:keeper-ir101' in m.paths), 'not listed as usable');
+  await svc.searchImage({ buffer: Buffer.from('not a picture'), contentType: 'image/png' }).catch(() => {});
+  assert.ok(made.length >= 1, 'an engine was made');
+  for (const o of made) assert.ok(!('face:keeper-ir101' in (o.modelPaths || {})), 'never handed to an engine');
+});
+
+test('model files: while a check runs, an engine gets only the files already checked', async () => {
+  const det = crypto.randomBytes(2048), emb = crypto.randomBytes(3072), k50 = crypto.randomBytes(4096), k101 = crypto.randomBytes(5120);
+  const entries = modelEntries(path.join(tmp, 'm-keepers-pending'), {
+    'face:detect': det, 'face:embed': emb, 'face:keeper-ir50': k50, 'face:keeper-ir101': k101,
+  });
+  entries.forEach((e, i) => fs.writeFileSync(e.dest, [det, emb, k50, k101][i]));
+  // Every file the active keeper needs is checked; the other keeper is not yet.
+  for (const e of entries.slice(0, 3)) assert.strictEqual(await download.verifyEntry(e), 'ok');
+  const svc = serviceOver(entries, []);
+  const m = svc.models();
+  assert.strictEqual(m.ready, true);
+  assert.strictEqual(m.keeper, 'ir50');
+  assert.deepStrictEqual(Object.keys(m.paths).sort(), ['face:detect', 'face:embed', 'face:keeper-ir50']);
+});
+
+test('engine: an extra keeper is taken only when its hash matched in this process, whoever hands it in', async () => {
+  const models = require('../lib/faces/models');
+  const dir = path.join(tmp, 'm-engine');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = (key) => path.join(dir, models.FACE_MODELS[key].file);
+  // Stand-ins for the files the engine itself needs (it only looks that they exist).
+  for (const k of ['face:detect', 'face:embed', 'face:keeper-ir50']) fs.writeFileSync(file(k), 'x');
+  // The other keeper at its real size (sparse zeros): exists, right size, wrong hash.
+  const k101 = file('face:keeper-ir101');
+  fs.closeSync(fs.openSync(k101, 'w'));
+  fs.truncateSync(k101, models.FACE_MODELS['face:keeper-ir101'].bytes);
+  const paths = Object.fromEntries(['face:detect', 'face:embed', 'face:keeper-ir50', 'face:keeper-ir101'].map(k => [k, file(k)]));
+  const ir101 = models.KEEPERS.ir101.modelId;
+  const { _checkPaths } = require('../lib/faces/engine');
+
+  // Not checked in this process: neither listed nor passed on to load.
+  let eng = createEngine({ backend: 'onnx', modelPaths: paths, keeper: 'ir50' });
+  assert.ok(!eng.keeperIds.includes(ir101));
+  assert.ok(!('face:keeper-ir101' in _checkPaths(paths, 'ir50')));
+  // Checked and corrupt: the same.
+  const e = { key: 'face:keeper-ir101', dest: k101, size: models.FACE_MODELS['face:keeper-ir101'].bytes, sha256: models.FACE_MODELS['face:keeper-ir101'].sha256 };
+  assert.strictEqual(await download.verifyEntry(e), 'corrupt');
+  eng = createEngine({ backend: 'onnx', modelPaths: paths, keeper: 'ir50' });
+  assert.ok(!eng.keeperIds.includes(ir101));
+  assert.ok(!('face:keeper-ir101' in _checkPaths(paths, 'ir50')));
+  // A file whose hash matched is taken (the check stood in for here).
+  const real = download.fileState;
+  download.fileState = (x) => (x.dest === k101 ? 'ok' : real(x));
+  try {
+    eng = createEngine({ backend: 'onnx', modelPaths: paths, keeper: 'ir50' });
+    assert.ok(eng.keeperIds.includes(ir101));
+    assert.strictEqual(_checkPaths(paths, 'ir50')['face:keeper-ir101'], k101);
+  } finally { download.fileState = real; }
+  fs.rmSync(k101, { force: true });
+});
