@@ -113,8 +113,12 @@ test('model files: a corrupt file of the right size is still refused, and a repl
   assert.strictEqual(ms.status().reasons['face:embed'], 'unchecked');
   await ms.verify();
   assert.deepStrictEqual([ms.status().ready, ms.status().reasons], [false, { 'face:embed': 'corrupt' }]);
-  fs.rmSync(e.dest);
-  fs.writeFileSync(e.dest, good);       // a new file (new inode): not trusted until checked
+  // A new file renamed over the old one (as a download does): written while the
+  // old one still exists, so it has a new inode. Deleting first and writing at
+  // the same path can get the freed inode back on Linux, and with a coarse
+  // clock the same mtime, which is the same key.
+  fs.writeFileSync(`${e.dest}.new`, good);
+  fs.renameSync(`${e.dest}.new`, e.dest);   // not trusted until checked
   assert.strictEqual(ms.status().reasons['face:embed'], 'unchecked');
   await ms.verify();
   assert.strictEqual(ms.status().ready, true);

@@ -257,7 +257,9 @@ test('a disk mounted one level under /media (fstab, usbmount): a deleted file is
 /** Deps for sweep(): rows in a fake DB, a fake checker, marks recorded. */
 function fakeSweepDeps(rows, { mounts, exist, marked, cleared = [], auto = false, types, holdRoots }) {
   const db = {
-    prepare: () => ({ all: (after) => rows.filter(r => r.id > after) }),
+    // pluck().get() is the sweep's index check: 0 means no indexes, so it
+    // reads pages with all(after, PAGE) as these rows expect.
+    prepare: () => ({ all: (after) => rows.filter(r => r.id > after), pluck: () => ({ get: () => 0 }) }),
   };
   return {
     getDb: () => db,

@@ -453,6 +453,11 @@ async function fedIpc(t, opts = {}) {
   sock.destroy = () => { if (sock.destroyed) return; sock.destroyed = true; process.nextTick(() => sock.emit('close')); };
   const ipc = new MpvIpc('fake', { connectTimeoutMs: 1000, ...opts, connect: () => { process.nextTick(() => sock.emit('connect')); return sock; } });
   t.after(() => ipc.close());
+  // A real pipe keeps the process alive while a request waits; this fake one
+  // holds nothing, and the request timers are unref'd, so without this the
+  // test process can end before a timeout fires (it does on Linux).
+  const keepAlive = setInterval(() => {}, 1000);
+  t.after(() => clearInterval(keepAlive));
   await ipc.connect();
   // The most ever held for a line, checked after every chunk.
   let most = 0;

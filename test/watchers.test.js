@@ -609,7 +609,12 @@ test('catchUpAll resolves when its walks have run, or when a lock stops them', a
   assert.ok(stopped);
 });
 
-test('a walk that never answers: the catch-up job gives the queue back after its cap, the walk carries on until a lock', async () => {
+test('a walk that never answers: the catch-up job gives the queue back after its cap, the walk carries on until a lock', async (t) => {
+  // The cap's timer is unref'd and the held walk is a bare promise, so
+  // nothing else keeps the process alive while the cap runs (on Linux the
+  // test process ends before it fires without this).
+  const keepAlive = setInterval(() => {}, 1000);
+  t.after(() => clearInterval(keepAlive));
   const { capped } = require('../lib/settle');
   const { m, disk, state } = setup();
   disk.hold.set(ROOT, new Promise(() => {}));   // opendir never returns
