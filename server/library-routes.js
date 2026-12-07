@@ -229,9 +229,13 @@ function startIndexing(vault, { log = console.log } = {}) {
         libraryFacets.reset();
         nameFuzzy.reset();
       } else if (e === 'unlocked') {
-        // Never inside the unlock request (round 3): at 2M on an encrypted
-        // file the indexes take minutes. Let the response go out, then run
-        // the index step one statement per turn ('preparing'), then build.
+        // Missing indexes are normally built inside the unlock's "Getting
+        // things ready" step (vault._buildMissingIndexes), so the lock screen
+        // names the slow step and the page is not reloaded into a held
+        // server. This is the second try for a build that failed there, and
+        // the search build: let the response go out, then run the index step
+        // one statement per turn ('preparing'), then build. At 2M on an
+        // encrypted file the indexes take minutes, in either place.
         // 'preparing' (step 0) shows from here, not 'building' for the gap.
         libraryIndex.markPreparing(liveDb());
         setTimeout(() => {
