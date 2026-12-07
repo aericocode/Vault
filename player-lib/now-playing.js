@@ -130,7 +130,12 @@ const NowPlaying = (() => {
    * Library until the new one is in).
    */
   async function goTo(cid) {
-    if (cid != null && typeof getCollectionById === 'function' && !getCollectionById(cid)) return false;
+    if (cid != null && typeof getCollectionById === 'function' && !getCollectionById(cid)) {
+      // The list may not have come in yet (it is read after the first
+      // pictures): wait for it rather than drop the click.
+      if (typeof collectionsReady === 'function') await collectionsReady();
+      if (!getCollectionById(cid)) return false;
+    }
     // The Collections tab is hidden (player-lib/tab-visibility.js): not a place to go.
     if (cid != null && typeof vaultTabHidden === 'function' && vaultTabHidden('collections')) return false;
     const before = Library.spec;

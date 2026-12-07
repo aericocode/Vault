@@ -160,57 +160,64 @@ test('model files: no engine is made for a search before the hash passed; a corr
   assert.deepStrictEqual(svc2.models().reasons, { 'face:embed': 'corrupt' });
 });
 
-test('model files: the check waits for the first page (setPageWait) only when there is something to check', async () => {
-  const det = crypto.randomBytes(1024);
-  const entries = modelEntries(path.join(tmp, 'm-page'), { 'face:detect': det });
+test('model files: a request starts the check at once and waits only for it; callers at the same time share one read', async () => {
+  const det = crypto.randomBytes(3 * 1024 * 1024), emb = crypto.randomBytes(2048);
+  const entries = modelEntries(path.join(tmp, 'm-now'), { 'face:detect': det, 'face:embed': emb });
   fs.writeFileSync(entries[0].dest, det);
-  const log = [];
-  const svc = serviceOver(entries, log);
-  let open;
-  const page = new Promise(r => { open = r; });
-  faces.setPageWait(() => { log.push('page?'); return page; });
+  fs.writeFileSync(entries[1].dest, emb);
+  const svc = serviceOver(entries, []);
+  // A fresh process: the files are good, only not checked yet.
+  assert.strictEqual(svc.models().checking, true);
+  assert.ok(svc.modelId(), 'the id it will have, while the check is pending (stored face data reads on)');
+  const opened = [];
+  const realOpen = fs.promises.open;
+  fs.promises.open = async (...x) => { opened.push(String(x[0])); return realOpen(...x); };
   try {
-    const done = svc.verifyModels();
-    await flush(); await flush();
-    assert.deepStrictEqual(log, ['page?'], 'nothing read before the first page');
-    open();
-    await done;
-    assert.deepStrictEqual(log, ['page?', 'verify', 'verified']);
-    log.length = 0;
-    await svc.verifyModels();
-    assert.deepStrictEqual(log, [], 'nothing left to check: no wait, no read');
-  } finally { faces.setPageWait(null); }
+    const t0 = Date.now();
+    // The model switch's gate job (whenReady), the status route and an engine, all at once.
+    const [st] = await Promise.all([svc.statusChecked(), svc.verifyModels(), svc.verifyModels()]);
+    assert.ok(Date.now() - t0 < 3000, 'no wait for a page');
+    assert.strictEqual(st.modelsReady, true, 'the status never says "not ready" for good files');
+    assert.deepStrictEqual(st.missing, []);
+    assert.strictEqual(opened.filter(p => p === entries[0].dest).length, 1, 'one read of each file for every caller');
+    assert.strictEqual(opened.filter(p => p === entries[1].dest).length, 1);
+    opened.length = 0;
+    await svc.statusChecked();
+    assert.deepStrictEqual(opened, [], 'checked once per process');
+  } finally { fs.promises.open = realOpen; }
+  const routes = fs.readFileSync(path.join(__dirname, '..', 'server', 'faces-routes.js'), 'utf8');
+  assert.ok(routes.includes("router.get('/faces/status', h(() => svc().statusChecked()));"), 'the status route waits for the check');
 });
 
-test('settle.whenPage: the first page, the gate or the end of the session lets it go; at most capMs; no session: at once', async () => {
-  const timers = [];
-  let t = 0;
-  const s = createSettle({ minMs: 1000, graceMs: 500, maxMs: 5000, now: () => t,
-    setTimer: (fn, ms) => { const h = { at: t + ms, fn }; timers.push(h); return h; },
-    clearTimer: (h) => { const i = timers.indexOf(h); if (i >= 0) timers.splice(i, 1); } });
-  const advance = (ms) => { t += ms; for (const h of timers.filter(x => x.at <= t)) { timers.splice(timers.indexOf(h), 1); h.fn(); } };
-  let a = false;
-  await s.whenPage(100).then(() => { a = true; });
-  assert.ok(a, 'no session: at once');
-  s.begin();
-  let b = false, c = false;
-  s.whenPage(10000).then(() => { b = true; });
-  s.whenPage(200).then(() => { c = true; });
-  await flush();
-  assert.deepStrictEqual([b, c], [false, false]);
-  advance(200); await flush();
-  assert.deepStrictEqual([b, c], [false, true], 'the cap');
-  s.notePage(); await flush();
-  assert.strictEqual(b, true, 'the first page');
-  let d = false;
-  await s.whenPage(10000).then(() => { d = true; });
-  assert.ok(d, 'after the page: at once');
-  s.end();
-  s.begin();
-  let e = false;
-  s.whenPage(10000).then(() => { e = true; });
-  s.end(); await flush();
-  assert.ok(e, 'a lock lets it go');
+test('auto-index while a check is pending: queued when it passes, skipped with nothing written when it fails', async () => {
+  const appSettings = require('../lib/app-settings');
+  appSettings.set({ facesEnabled: true, facesAutoIndex: true });
+  try {
+    const det = crypto.randomBytes(1024), emb = crypto.randomBytes(1024);
+    const run = async (good) => {
+      const entries = modelEntries(path.join(tmp, `m-auto-${good}`), { 'face:detect': det, 'face:embed': emb });
+      fs.writeFileSync(entries[0].dest, det);
+      const second = Buffer.from(emb); if (!good) second[3] ^= 1;
+      fs.writeFileSync(entries[1].dest, second);
+      const svc = serviceOver(entries, []);
+      const queued = [];
+      svc._queue.enqueue = (items) => { queued.push(...items.map(i => i.id)); return { added: items.length }; };
+      const id = insert({ media_type: 'video', duration_seconds: 10 });
+      const skipped0 = svc._autoSkipped();
+      assert.strictEqual(svc.models().checking, true);
+      svc.autoEnqueue(id);
+      assert.deepStrictEqual(queued, [], 'nothing queued before the check answered');
+      await svc.verifyModels();
+      for (let i = 0; i < 5; i++) await flush();
+      const row = raw().prepare('SELECT faces_error, faces_indexed_at FROM media WHERE id = ?').get(id);
+      return { queued, skipped: svc._autoSkipped() - skipped0, row, id };
+    };
+    const ok = await run(true);
+    assert.deepStrictEqual([ok.queued, ok.skipped], [[ok.id], 0]);
+    const bad = await run(false);
+    assert.deepStrictEqual([bad.queued, bad.skipped], [[], 1], 'skipped, as if it had come with the models missing');
+    assert.deepStrictEqual(bad.row, { faces_error: null, faces_indexed_at: null }, 'no error written on the file');
+  } finally { appSettings.set({ facesEnabled: false, facesAutoIndex: false }); }
 });
 
 /* ── B. sorter and model switch after a start or an unlock ───────────── */
@@ -432,7 +439,7 @@ test('client: collections and saved games are read after the first screen of pic
   const read = (f) => fs.readFileSync(path.join(__dirname, '..', 'player-lib', f), 'utf8');
   const coll = read('collections.js');
   assert.ok(!/DOMContentLoaded', \(\) => \{ loadCollections\(\);/.test(coll), 'not at DOMContentLoaded any more');
-  assert.match(coll, /Library\.afterPicturesIn\(\) : Promise\.resolve\(\);\r?\n\s*after\.then\(\(\) => loadCollections\(\)\);/);
+  assert.match(coll, /Library\.afterPicturesIn\(\) : Promise\.resolve\(\);\r?\n\s*after\.then\(\(\) => collectionsReady\(\)\);/);
   const games = read('games/games.js');
   assert.match(games, /Library\.afterFirstPictures\(\) : Promise\.resolve\(\);\r?\n\s*after\.then\(\(\) => \{ if \(!gamesState\.savesLoaded\) gamesLoadSaves\(\); \}\);/);
   // Opening the Games tab before then still reads them at once.
@@ -456,4 +463,127 @@ test('facets: the rating count in ranges of a few files gives the same counts, i
     assert.deepStrictEqual(ranged, whole);
     assert.ok(turns > 15, `a turn between ranges (${turns})`);
   } finally { facets._tuning.ratingChunk = 20000; facets.reset(); }
+});
+
+test('faces counts are kept while nothing changed, and counted again after a trash (the library version)', () => {
+  let clock = 1e6;
+  const svc = serviceOver([], [], { now: () => clock });
+  const id = insert({ media_type: 'video' });
+  const c0 = svc.status().counts;
+  const calls = [];
+  const real = store.counts;
+  store.counts = (...a) => { calls.push(a); return real(...a); };
+  try {
+    clock += 10000;
+    assert.deepStrictEqual(svc.status().counts, c0);
+    assert.strictEqual(calls.length, 0, 'nothing changed: kept, not counted again');
+    raw().prepare('UPDATE media SET user_trashed = 1 WHERE id = ?').run(id);
+    clock += 5000;   // past the short TTL, well inside the long one
+    const c1 = svc.status().counts;
+    assert.strictEqual(calls.length, 1, 'the trash moved the library version: counted again');
+    assert.strictEqual(c1.eligible, c0.eligible - 1);
+  } finally { store.counts = real; }
+});
+
+test('facets: after a lock no further statement runs (the lock is checked between steps)', async () => {
+  facets.reset();
+  const p = facets.facets();
+  let after = 0;
+  const realPrepare = raw().prepare.bind(raw());
+  facets.reset();   // the lock (server/library-routes.js)
+  raw().prepare = (sql) => { after++; return realPrepare(sql); };
+  try {
+    await assert.rejects(p, (err) => err.status === 423);
+    assert.strictEqual(after, 0, 'nothing read after the lock');
+  } finally { delete raw().prepare; }
+});
+
+/* ── Client: an empty first answer, and a click before the list is in ── */
+
+const vm = require('node:vm');
+const clientSrc = (f) => fs.readFileSync(path.join(__dirname, '..', 'player-lib', f), 'utf8');
+/** The text of `f` from `from` up to (not including) `to`. */
+function slice(f, from, to) {
+  const src = clientSrc(f);
+  const a = src.indexOf(from);
+  const b = src.indexOf(to, a + from.length);
+  assert.ok(a >= 0 && b > a, `${f}: ${from}`);
+  return src.slice(a, b);
+}
+
+test('a start with no password builds the one-time indexes before the server answers pages', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'server', 'index.js'), 'utf8');
+  const build = src.indexOf('if (!bootedLocked) libraryRoutes.prepareIndexes();');
+  const listen = src.indexOf('app.listen(port, host,');
+  assert.ok(build > 0 && listen > build, 'prepareIndexes (synchronous) runs before listen');
+  // A locked start builds them in the unlock's step 3 (vault-unlock-steps.test.js).
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'lib', 'vault.js'), 'utf8'), /this\._buildMissingIndexes\(run\.db\);\r?\n\s*this\._finishUnlock\(run, pass\);/);
+});
+
+test('client: a first answer with nothing to draw lets what waits for the pictures go at once', () => {
+  const code = slice('cards.js', 'function emptyStateHtml()', "document.addEventListener('click'")
+    + slice('cards.js', 'let _firstTilesMarked = false;', '/* Tell Library once');
+  const run = (lib, { html = '<div>none</div>' } = {}) => {
+    let shown = 0, watched = 0;
+    const grid = { classList: { add() {}, remove() {} }, dataset: {}, innerHTML: '' };
+    const ctx = {
+      Library: { ...lib, picturesShown: () => { shown++; }, pin() {} },
+      document: { getElementById: (id) => (id === 'resultsGrid' ? grid : null) },
+      performance: { mark() {} },
+      watchFirstPictures: () => { watched++; },
+      renderPagination() {},
+      pageAnchor: 0, currentPage: 1,
+    };
+    vm.createContext(ctx);
+    vm.runInContext(code + '; emptyStateHtml = () => ' + JSON.stringify(html) + ';', ctx);
+    return { ctx, get shown() { return shown; }, get watched() { return watched; } };
+  };
+  // A search with no hits: the empty state is drawn, the gate opens.
+  const none = run({ isEmptyResult: false, known: () => true, length: () => 0 });
+  assert.strictEqual(none.ctx.renderEmptyState(), true);
+  assert.strictEqual(none.shown, 1, 'zero hits: no pictures to wait for');
+  // No query at all (the Collections home): a grid with no tiles.
+  const home = run({ isEmptyResult: true, known: () => true, length: () => 0 }, { html: '' });
+  home.ctx.markFirstTiles(0);
+  assert.strictEqual(home.shown, 1);
+  // A first page still waiting for its rows is not empty.
+  const pending = run({ isEmptyResult: false, known: () => false, length: () => 0 });
+  pending.ctx.markFirstTiles(0);
+  assert.strictEqual(pending.shown, 0, 'not before the answer is in');
+  // Tiles drawn: the pictures are watched, not skipped.
+  const tiles = run({ isEmptyResult: false, known: () => true, length: () => 40 });
+  tiles.ctx.markFirstTiles(40);
+  assert.strictEqual(tiles.shown, 0);
+  assert.strictEqual(tiles.watched, 1);
+});
+
+test('client: the collections list is read once at start, and a click before it is in waits for it', async () => {
+  const code = slice('collections.js', '/* The first load of the list, shared', 'function collectionUndoGuard')
+    .replace(/\r\n/g, '\n');
+  let fetches = 0, release;
+  const answer = new Promise(r => { release = r; });
+  const ctx = {
+    collectionsList: [],
+    fetch: async () => { fetches++; await answer; return { json: async () => [{ id: 7, kind: 'folder' }] }; },
+    fetchCollectionMembers: async () => {},
+    renderCollectionHeader() {}, renderCollectionsTabBar() {},
+    renderSelectionBar() {}, activeCollectionId: null, currentTab: 'library',
+  };
+  vm.createContext(ctx);
+  vm.runInContext(code.replace('let collectionsList', 'var _unused') + '; this.getCollectionById = (id) => collectionsList.find(c => c.id === id);', ctx);
+  // goTo, as now-playing.js has it, against these.
+  const goSrc = slice('now-playing.js', 'async function goTo(cid) {', '/** Where the file plays from');
+  const head = goSrc.slice(0, goSrc.indexOf('// The Collections tab is hidden'));
+  vm.runInContext(head.replace('async function goTo', 'this.goToHead = async function') + 'return true; };', ctx);
+
+  const click = ctx.goToHead(7);                 // before the boot read has come in
+  const boot = ctx.collectionsReady();          // the boot read (after the first pictures)
+  const again = ctx.collectionsReady();
+  assert.strictEqual(boot, again, 'one shared load');
+  release();
+  assert.strictEqual(await click, true, 'the click waited for the list instead of being dropped');
+  await boot;
+  assert.strictEqual(fetches, 1, 'the list was read once');
+  assert.strictEqual(await ctx.goToHead(8), false, 'a collection that is not there is still refused');
+  assert.strictEqual(fetches, 1, 'and does not read the list again');
 });

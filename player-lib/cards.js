@@ -294,6 +294,8 @@ function renderEmptyState() {
   }
   grid.classList.add('results-empty');
   grid.innerHTML = html;
+  // Nothing to draw: no pictures to wait for, so what waits for them goes now.
+  markFirstTiles(0);
   // The tile and table skeletons are gone: make them rebuild next time.
   delete grid.dataset.gridShape;
   delete grid.dataset.tvShape;
@@ -416,8 +418,10 @@ let _firstTilesMarked = false;
 function markFirstTiles(n) {
   if (_firstTilesMarked) return;
   if (!n) {
-    // An empty first page: no pictures to wait for.
-    if (Library.isEmptyResult && typeof Library.picturesShown === 'function') Library.picturesShown();
+    // An empty first page (no query, or an answer with nothing in it): no
+    // pictures to wait for. A page still waiting for its rows is not empty.
+    const empty = Library.isEmptyResult || (Library.known() && Library.length() === 0);
+    if (empty && typeof Library.picturesShown === 'function') Library.picturesShown();
     return;
   }
   _firstTilesMarked = true;

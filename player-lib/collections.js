@@ -202,6 +202,18 @@ function collErrorToast(err, what) {
   else showErrorToast(err, what);
 }
 
+/* The first load of the list, shared: the boot read (below) and anything that
+   needs the list before that read has come back (Back to Stage's goTo). */
+let _collectionsFirstLoad = null;
+let _collectionsLoaded = false;
+function collectionsReady() {
+  if (_collectionsLoaded) return Promise.resolve();
+  if (!_collectionsFirstLoad) {
+    _collectionsFirstLoad = loadCollections().catch(() => { _collectionsFirstLoad = null; });
+  }
+  return _collectionsFirstLoad;
+}
+
 async function loadCollections() {
   try {
     collectionsList = await fetch('/api/collections').then(r => r.json());
@@ -214,6 +226,7 @@ async function loadCollections() {
   } catch {
     collectionsList = [];
   }
+  _collectionsLoaded = true;
   renderCollectionHeader();
   renderCollectionsTabBar();
   // The grid shows the list only on the Collections tab or inside an open
@@ -1775,5 +1788,5 @@ function addSelectionToCollection(btn) {
 document.addEventListener('DOMContentLoaded', () => {
   initCollectionsDnd();
   const after = typeof Library !== 'undefined' && Library.afterPicturesIn ? Library.afterPicturesIn() : Promise.resolve();
-  after.then(() => loadCollections());
+  after.then(() => collectionsReady());
 });

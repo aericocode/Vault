@@ -43,7 +43,8 @@ test('the library-wide counts wait for the pictures themselves, a few seconds pa
   assert.ok(lib.includes("window.addEventListener(ev, picturesShown,"));
   const cards = read('cards.js');
   assert.ok(cards.includes("if (imgs.every(shown)) Library.picturesShown();"));
-  assert.ok(cards.includes("if (Library.isEmptyResult && typeof Library.picturesShown === 'function') Library.picturesShown();"));
+  assert.ok(cards.includes("const empty = Library.isEmptyResult || (Library.known() && Library.length() === 0);"));
+  assert.ok(cards.includes("if (empty && typeof Library.picturesShown === 'function') Library.picturesShown();"));
 });
 
 test('self-heal and the file type repair are quiet-start jobs, asked for at a plain start and at every unlock', () => {

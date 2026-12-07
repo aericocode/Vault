@@ -30,7 +30,7 @@
     'Checking your password',   // server: the key check
     'Opening your library',     // server: open the library file, bring it up to date
     'Opening your pictures',    // server: the encrypted thumbnails and previews
-    'Getting things ready',     // server: unlock, clean up old jobs, queue the one-time file type repair
+    'Getting things ready',     // server: one-time indexes after an update, unlock, clean up old jobs, queue the file type repair
     'Loading your files',       // page: the library's first page
     'Loading pictures',         // page: the first screen of pictures
   ];

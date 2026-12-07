@@ -367,6 +367,89 @@ test('Exit Vault mid-unlock: abandonUnlock closes what the unlock opened, and it
   assert.doesNotThrow(() => vault.abandonUnlock(), 'no-op with nothing running');
 });
 
+/* The one-time sort/filter indexes (library-index.js INDEXES) are built in
+   step 3, on the connection step 1 opened, before the hand-over: the lock
+   screen names the slow step, and the page never reloads into a server held
+   by them. */
+const libraryIndex = require('../lib/library-index');
+
+async function dropIndexes(names) {
+  await relock();
+  await vault.unlockInSteps(PASS);
+  for (const n of names) db.get().exec(`DROP INDEX IF EXISTS ${n}`);
+  await vault.lock({ force: true });
+}
+
+function spyIndexes(fail) {
+  const real = libraryIndex.createMissingIndexes;
+  const calls = [];
+  libraryIndex.createMissingIndexes = (conn, opts) => {
+    const call = { progress: vault.unlockProgress(), locked: vault.isLocked(), dbOpen: db.isOpen(), connOpen: !!(conn && conn.open) };
+    calls.push(call);
+    if (fail) throw new Error('disk full (test)');
+    call.done = real(conn, { ...opts, log: () => {} });
+    return call.done;
+  };
+  return { calls, off: () => { libraryIndex.createMissingIndexes = real; } };
+}
+
+test('step 3 builds the missing one-time indexes before the library is handed over', async (t) => {
+  if (!cipher) { t.skip('this build has no SQLite cipher'); return; }
+  await dropIndexes([libraryIndex.ITEM_INDEX, 'idx_media_studio_grid']);
+  const spy = spyIndexes(false);
+  let atUnlocked = null;
+  const onChange = (e) => {
+    if (e === 'unlocked') atUnlocked = libraryIndex.hasIndex(db.get(), libraryIndex.ITEM_INDEX) && libraryIndex.hasIndex(db.get(), 'idx_media_studio_grid');
+  };
+  vault.onChange(onChange);
+  try {
+    const status = await vault.unlockInSteps(PASS);
+    assert.strictEqual(status.locked, false);
+  } finally { spy.off(); vault._listeners.splice(vault._listeners.indexOf(onChange), 1); }
+  assert.strictEqual(spy.calls.length, 1);
+  const c = spy.calls[0];
+  assert.strictEqual(c.progress.state, 'running');
+  assert.strictEqual(c.progress.step, 3, 'the lock screen shows "Getting things ready" while they build');
+  assert.strictEqual(c.locked, true, 'still locked: nothing else can reach the library yet');
+  assert.strictEqual(c.dbOpen, false, 'on the connection the unlock opened, not a handed-over one');
+  assert.strictEqual(c.connOpen, true);
+  assert.deepStrictEqual(c.done.map(([n]) => n).sort(), [libraryIndex.ITEM_INDEX, 'idx_media_studio_grid'].sort());
+  assert.strictEqual(atUnlocked, true, 'built before the unlocked listeners (and the page) run');
+  assert.deepStrictEqual(libraryIndex.missingIndexes(db.get()), []);
+});
+
+test('step 3: a library that has every index builds nothing; a build that fails never fails the unlock', async (t) => {
+  if (!cipher) { t.skip('this build has no SQLite cipher'); return; }
+  await relock();
+  {
+    const spy = spyIndexes(false);
+    try {
+      await vault.unlockInSteps(PASS);
+    } finally { spy.off(); }
+    assert.strictEqual(spy.calls.length, 1);
+    assert.deepStrictEqual(spy.calls[0].done, [], 'nothing to build: one read of the schema');
+  }
+  await dropIndexes([libraryIndex.ITEM_INDEX]);
+  const spy = spyIndexes(true);
+  const logs = [];
+  const realLog = console.log;
+  console.log = (m) => { logs.push(String(m)); };
+  let status;
+  try {
+    status = await vault.unlockInSteps(PASS);
+  } finally { console.log = realLog; spy.off(); }
+  assert.strictEqual(status.locked, false, 'unlocked all the same');
+  assert.strictEqual(vault.isLocked(), false);
+  assert.deepStrictEqual(vault.unlockProgress(), { state: 'done' });
+  assert.ok(logs.some(l => /could not prepare the library indexes/.test(l)));
+  assert.ok(!logs.some(l => l.includes(PASS) || l.includes(tmp)), 'the log line names nothing of the library');
+  // The reads still answer without it (withItemIndex), and the step after the
+  // unlock (server/library-routes.js startIndexing) builds it later.
+  assert.strictEqual(libraryIndex.hasIndex(db.get(), libraryIndex.ITEM_INDEX), false);
+  assert.strictEqual(db.collectionLength(db.createCollection('After a failed build').id).listed_count, 0);
+  libraryIndex.createMissingIndexes(db.get(), { log: () => {} });
+});
+
 test('the sync unlock and a plain lock still work as before', async (t) => {
   if (!cipher) { t.skip('this build has no SQLite cipher'); return; }
   await relock();

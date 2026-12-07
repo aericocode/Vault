@@ -2239,10 +2239,6 @@ facesService.setMigrateProbe(() => _migrateJob.isRunning());
 // The people sorting job and the model switch after a start or an unlock run
 // in the quiet start, after the library is on screen (lib/settle.js).
 facesService.setStartGate((name, job) => settle.after(name, job));
-// The face model files' hash check (about 215 MB read) waits for the first
-// page of the library, 10 s at most, so it never reads the disk ahead of the
-// first pictures.
-facesService.setPageWait(() => settle.whenPage(10000));
 
 /* Auto-index hook: the import queue finished a file that add-paths created
    (item.fresh). Fires whether the AI scan succeeded or not: faces do not
