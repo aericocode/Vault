@@ -343,7 +343,7 @@ test('export: only people with 3 files get vectors, names merged by key pool the
   for (let f = 0; f < 2; f++) { addFace(like(ID[2], 0.9, seed++), { cluster: ann1 }); addFace(like(ID[2], 0.9, seed++), { cluster: ann2 }); }
   sql().prepare('INSERT INTO face_pack_refs (pack_id, person_id, model, kind, vector) VALUES (1, ?, ?, ?, ?)')
     .run(sam, IR50, 'mean', packRefs.encodeVector(ID[5]));   // imported: must not make Sam exportable
-  const c = exporter.candidates();
+  const c = (await exporter.candidates());
   assert.deepStrictEqual({ ...c.fingerprints, models: c.fingerprints.models.map(m => [m.id, m.label, m.mine]) },
     { available: true, model: IR50, minFiles: 3, fileCap: 12, models: [[IR50, 'Standard', true], [IR101, 'Best', false]] });
   assert.deepStrictEqual(c.people.filter(p => p.name !== 'ann').map(p => [p.name, p.fingerprint]), [['Ann', false], ['Sam', false], ['Sol', true]]);

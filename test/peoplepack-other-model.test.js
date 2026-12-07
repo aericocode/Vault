@@ -228,7 +228,7 @@ test('the cache: a second export decodes nothing; export without it answers NEED
   exporter.buildPack({ personIds: [ana, bo], fingerprints: 'both' });
   exporter.buildPack({ personIds: [ana, bo], fingerprints: 'both' });
   assert.strictEqual(work(), w1, 'a second export decoded');
-  const c = exporter.candidates();
+  const c = (await exporter.candidates());
   assert.deepStrictEqual(c.fingerprints.models.map(m => [m.id, m.label, m.mine, m.downloaded, m.sizeHint]),
     [[IR50, 'Standard', true, true, '~174 MB'], [IR101, 'Best', false, true, '~261 MB']]);
   assert.strictEqual(c.fingerprints.fileCap, 12);
@@ -343,7 +343,7 @@ test('no start during a model switch, a migrate, or without the other model on d
   const plan = otherModel.prepare({ idLists: [[ana]], libModel: 'stub-ir50', targets: target });
   assert.strictEqual(plan.models[0].downloaded, false);
   assert.throws(start, (e) => e.code === 'MODEL_NOT_DOWNLOADED' && e.model === 'ir101');
-  assert.strictEqual(exporter.candidates().fingerprints.models[1].downloaded, false);
+  assert.strictEqual((await exporter.candidates()).fingerprints.models[1].downloaded, false);
   assert.strictEqual(work(), w);
   assert.strictEqual(otherModel.status(), null);
 });

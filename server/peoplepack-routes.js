@@ -336,7 +336,7 @@ function buildRouter({ saveDialog, pickCancel = 'PICK_CANCEL' } = {}) {
   // fingerprints.needsLibraryPassword: export with fingerprints asks for libraryPassword (checkLibraryPassword).
   router.get('/peoplepacks/candidates', h(async () => {
     await faceModelsChecked();
-    const out = exporter.candidates();
+    const out = await exporter.candidates();
     out.fingerprints.needsLibraryPassword = gate.required();
     return out;
   }));

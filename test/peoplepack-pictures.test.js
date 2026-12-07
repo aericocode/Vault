@@ -276,7 +276,7 @@ test('export: the cover the people list shows, never a hidden face, never an unc
   face(other, [10, 10, 10]);
   people.resetCaches();
 
-  const cand = exporter.candidates();
+  const cand = (await exporter.candidates());
   const flag = Object.fromEntries(cand.people.map(p => [p.name, p.picture]));
   assert.deepStrictEqual(flag, { Chosen: true, 'Hid Cover': true, 'No Face': false, 'Not Chosen': true, Red: true });
   assert.deepStrictEqual(cand.pictures, { bytesEach: 27652, side: 96 });

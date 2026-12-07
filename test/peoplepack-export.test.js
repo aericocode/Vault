@@ -53,7 +53,7 @@ test.before(() => { db.init(); });
 test.after(() => { db.close(); try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} });
 test.beforeEach(clear);
 
-test('candidates: named, not hidden people by name, with counts and no private fields', () => {
+test('candidates: named, not hidden people by name, with counts and no private fields', async () => {
   const b = person('bea', { aliases: 'B\nBee', notes: 'secret' });
   const a = person('Al');
   person(null);
@@ -61,7 +61,7 @@ test('candidates: named, not hidden people by name, with counts and no private f
   const s = studio('Acme');
   member(s, b);
   face(b, 'x.mp4'); face(b, 'y.mp4');
-  const { people } = exporter.candidates();
+  const { people } = (await exporter.candidates());
   assert.deepStrictEqual(people, [
     { id: a, name: 'Al', aliases: 0, studios: 0, files: 0, fingerprint: false, picture: false },
     { id: b, name: 'bea', aliases: 2, studios: 1, files: 2, fingerprint: false, picture: false },
@@ -161,4 +161,117 @@ test('bad requests answer 400', () => {
     { personIds: [1], label: 'x'.repeat(81) }]) {
     assert.throws(() => exporter.buildPack(bad), (e) => e.status === 400, JSON.stringify(bad));
   }
+});
+
+/* ── The picker's list in slices (GET /api/peoplepacks/candidates) ───── */
+
+const peopleLib = require('../lib/faces/people');
+const STATS_SQL = /MAX\(g\.id\) AS maxGid/;
+
+function countPrepares(re) {
+  const conn = sql();
+  const real = conn.prepare.bind(conn);
+  const seen = { n: 0, after: 0, stop: false };
+  conn.prepare = (s) => { if (re.test(s)) seen.n++; if (seen.stop) seen.after++; return real(s); };
+  return { seen, off: () => { delete conn.prepare; } };
+}
+
+function manyPeople(n) {
+  const ids = [];
+  for (let i = 0; i < n; i++) {
+    const id = person(`P${String(i).padStart(3, '0')}`, { aliases: i % 3 ? null : 'X' });
+    for (let k = 0; k <= i % 4; k++) face(id, `p${i}-${k}.mp4`);
+    ids.push(id);
+  }
+  return ids;
+}
+
+test('candidates: the people stats are read once for the list, not once a person, even when that read is slow', async () => {
+  manyPeople(30);
+  peopleLib.resetCaches();
+  // A slow drive: every stats read takes 3 s of the clock (longer than the
+  // stats cache lasts, which is how the read came to repeat per person).
+  const realNow = Date.now;
+  let skew = 0;
+  Date.now = () => realNow() + skew;
+  const conn = sql();
+  const real = conn.prepare.bind(conn);
+  let reads = 0;
+  conn.prepare = (s) => {
+    const st = real(s);
+    if (!STATS_SQL.test(s)) return st;
+    const wrap = (fn) => (...a) => { reads++; skew += 3000; return fn.apply(st, a); };
+    return new Proxy(st, { get: (t, k) => (k === 'iterate' || k === 'all') ? wrap(t[k]) : (typeof t[k] === 'function' ? t[k].bind(t) : t[k]) });
+  };
+  try {
+    const { people } = await exporter.candidates();
+    assert.strictEqual(people.length, 30);
+    assert.strictEqual(reads, 1, 'one stats read for 30 people');
+    // And the stats cache counts from the end of a slow read: asked again
+    // right after, it is not read again.
+    peopleLib.resetCaches();
+    reads = 0;
+    peopleLib.statsMap();
+    peopleLib.statsMap();
+    assert.strictEqual(reads, 1);
+  } finally { Date.now = realNow; delete conn.prepare; }
+});
+
+test('candidates: read in ranges of people with the server free between, the same answer as one read', async () => {
+  manyPeople(23);
+  peopleLib.resetCaches();
+  const whole = await exporter.candidates({ sliceMs: null });
+  const realRange = peopleLib._tuning.personRange;
+  peopleLib._tuning.personRange = 4;
+  let turns = 0, on = true;
+  const spin = () => { if (!on) return; turns++; setImmediate(spin); };
+  try {
+    peopleLib.resetCaches();
+    assert.ok(peopleLib.personRanges(sql()).length >= 6, 'several ranges');
+    setImmediate(spin);
+    const sliced = await exporter.candidates({ sliceMs: 0 });
+    on = false;
+    assert.deepStrictEqual(sliced, whole);
+    assert.ok(turns >= 20, `other work ran between slices (${turns} turns)`);
+    // The stats map from ranges is the same as from one read.
+    const ranged = await peopleLib.statsMapSliced(async () => {});
+    peopleLib.resetCaches();
+    assert.deepStrictEqual([...ranged.entries()].sort((a, b) => a[0] - b[0]), [...peopleLib.statsMap().entries()].sort((a, b) => a[0] - b[0]));
+  } finally { peopleLib._tuning.personRange = realRange; on = false; }
+});
+
+test('candidates: a lock while it reads answers the lock (423) and reads nothing more', async () => {
+  manyPeople(12);
+  peopleLib.resetCaches();
+  const realRange = peopleLib._tuning.personRange;
+  peopleLib._tuning.personRange = 2;
+  let locked = false;
+  const spy = countPrepares(/./);
+  try {
+    const p = exporter.candidates({ sliceMs: 0, isLocked: () => locked });
+    await new Promise(r => setImmediate(r));
+    locked = true;
+    spy.seen.stop = true;
+    await assert.rejects(p, (err) => err.status === 423 && err.code === 'VAULT_LOCKED');
+    assert.strictEqual(spy.seen.after, 0, 'nothing read after the lock');
+  } finally { spy.off(); peopleLib._tuning.personRange = realRange; }
+});
+
+test('candidates: a change while it reads is read again, so the answer is for one version', async () => {
+  const ids = manyPeople(10);
+  peopleLib.resetCaches();
+  const realRange = peopleLib._tuning.personRange;
+  peopleLib._tuning.personRange = 3;
+  let changed = false, asks = 0;
+  try {
+    const p = exporter.candidates({ sliceMs: 0, isLocked: () => {
+      // Mid-read, after the first person's files were counted: a new file with their face.
+      if (++asks === 5 && !changed) { changed = true; face(ids[0], 'late.mp4'); }   // the library version moves (media triggers)
+      return false;
+    } });
+    const { people } = await p;
+    const first = people.find(x => x.id === ids[0]);
+    assert.ok(changed);
+    assert.strictEqual(first.files, 2, 'the late file is counted');
+  } finally { peopleLib._tuning.personRange = realRange; }
 });
