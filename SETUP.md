@@ -679,6 +679,46 @@ person", even when a file is checked again.
 
 ---
 
+## 7b. Coming from Stash
+
+**Import from Stash** brings an existing [Stash](https://github.com/stashapp/stash) library over to Vault. It needs Stash 0.27 or newer. Your Stash library is only read, never changed, and Stash can stay open while you do it.
+
+Open it from **Settings > Library and files > Import from Stash**, or from the **Coming from Stash?** line on an empty library.
+
+### The three steps
+
+1. **Open.** Vault looks for Stash in the `.stash` folder in your home folder. If it is somewhere else, choose the library file yourself: `stash-go.sqlite`, or a backup made in Stash with **Settings > Tasks > Download backup**.
+2. **Look.** Vault shows what it found and what it would add. Nothing is written yet. Files that are in Stash but not in Vault are listed with **Add them to Vault**, which adds them to your library where they are: nothing is copied or moved, and no AI scan runs.
+3. **Add.** Tick what you want and choose **Add to my library**.
+
+### What comes over
+
+| In Stash | In Vault |
+|---|---|
+| Title, details, date, links | One note on the file |
+| Markers | Lines in that note with their times. Click a time to jump there |
+| Tags | One note with the tag names, and your 10 most used tags as quick notes. Type a tag name in the library search to find its files |
+| Rating | 1 to 5 stars, on files you have not rated |
+| Play count, last played, resume point | Views, last viewed, resume point |
+| O counter | Finishers (the counts only, no points or quests) |
+| Studio | The file's studio, with its picture, on files that have none |
+| Groups | Collections in a folder called Stash groups, in their Stash order |
+| Saved filters | Saved searches, for the filters Vault can run. The rest are listed with the reason |
+| Performers | People with their picture and details, linked to their files. This works with Face search off |
+
+Not brought over: parent tags, and files that sit inside a zip file. A studio's parent is kept as a line in the studio's notes.
+
+### Good to know
+
+- **Vault never replaces what you already set.** A rating, note or studio you gave a file stays. Run the import again whenever you like: it only adds what is new.
+- **Stash in Docker, or files that moved.** Vault matches files by path first, then works out which folder is which from names and sizes. If it cannot, choose **Where is this folder?** and point to it.
+- **Pictures are missing.** If you chose the library file on its own and Stash keeps its pictures in a separate folder, use the **Download backup** file from Stash instead: it holds the pictures too.
+- **Take out.** Each import is listed under **Brought in before**. **Take out** removes what that import added and keeps anything you changed since. Your files stay in your library.
+- **Big libraries.** A library of around 100,000 scenes takes a few minutes, and Vault is slower while it works.
+- **Linux.** File names are case sensitive there, so a file Stash lists as `Clip.mp4` does not match `clip.mp4`.
+
+---
+
 ## 8. Keyboard shortcuts
 
 Press **?** anywhere in Vault for the full list, with the group for where you are marked **You are here**. The same list is in **Settings > Keyboard shortcuts**.

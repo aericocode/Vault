@@ -10,6 +10,7 @@ Vault turns the videos, pictures and audio on your drives into a full-screen lib
 - **Stage for Discord and streams.** Play a playlist in its own clean window, so viewers see the video and not your library, with a countdown, "Plays in" times and a set log.
 - **Share privately.** Send files to a friend as an encrypted archive with a link and a password. Personal details are removed from the packed copies first.
 - **Themes.** Dark or Light, six color sets, or your own colors.
+- **Coming from Stash?** Import from Stash brings your notes, tags, ratings, play counts, markers, studios, groups and performers over to the same files in Vault. Your Stash library is only read, never changed. [How it works](SETUP.md#7b-coming-from-stash)
 - **Locked when you want it.** One password encrypts everything Vault knows about your collection (titles, tags, notes, history, thumbnails, subtitles, faces), and it locks itself when you walk away. Your media files stay as they are on your drive.
 
 For PMV fans there is more: find every clip that shares a song and play them in sync, cut mixes from your own library, and earn quests and achievements for curating it.
@@ -98,6 +99,7 @@ See [SETUP.md](SETUP.md) for the full walkthrough and model recommendations by V
 | **Stage** | Plays a playlist in its own window for Discord and streams: full Stage in mpv, or Basic picture-in-picture with nothing to install. Countdown, "Plays in" times and a set log |
 | **Share privately** | Pack files into an encrypted archive, upload it, and send a friend the link and the password. Personal details are removed from the packed copies |
 | **Themes** | Dark or Light, six color sets, or your own colors, across every screen |
+| **Import from Stash** | Bring an existing Stash library over: notes, tags, ratings, play counts, markers, studios, groups, saved filters and performers. It shows what it found before anything is added, never replaces what you already set, and can be taken out again |
 | **Understands your files** *(optional AI)* | A local vision model watches every video, image, GIF, audio file and document and writes structured metadata: scene, action, camera angle, lighting, expression, on-screen text. AI scan Off, On or Auto |
 | **Search that works** | Boolean, fuzzy, metadata-only, subtitle search, and 🧠 semantic search with the AI ("crimson" finds red images) |
 | **Music ID** | Local audio fingerprints find every file sharing a song, then play them stacked in sync |
@@ -551,6 +553,7 @@ Vault/
 │   ├── stage-routes.js      # Stage (mpv or Basic), countdown, set log
 │   ├── share-routes.js      # Share privately
 │   ├── playlist-import-routes.js # Playlist import and export
+│   ├── stash-routes.js      # Import from Stash
 │   ├── gamify-routes.js     # Obsession Score API (gated on the --no-gamify kill switch)
 │   └── ...                  # One *-routes.js file per feature (faces, studios, games, ...)
 ├── lib/
@@ -574,6 +577,7 @@ Vault/
 │   ├── stage/               # Stage engine, mpv host, set log
 │   ├── share/               # Share privately: personal details check, 7z packing, gofile client
 │   ├── playlist/            # Playlist import (M3U, XSPF, PLS, DPL) and M3U8 export
+│   ├── stash/               # Import from Stash: reading a Stash library, matching files, adding, taking out
 │   ├── musicid/             # Music ID engine
 │   │   ├── fingerprint.js   #   ffmpeg + fpcalc chunking with silence gate
 │   │   ├── matcher.js       #   BER matching + span grouping (XOR/popcount)
@@ -598,6 +602,7 @@ Vault/
 │   ├── flow.js              # Flow panel and chart
 │   ├── stage-bar.js         # Stage bar at the bottom of the viewer
 │   ├── share-ui.js          # Share privately dialogs and My shares
+│   ├── stash-import.js      # Import from Stash window
 │   ├── theme-colors.js      # Themes: color sets, Dark and Light, custom colors
 │   ├── activity.js          # Activity button
 │   └── ...
