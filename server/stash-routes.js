@@ -20,8 +20,11 @@
  *   POST /api/stash/takeout/preview { source }  what Take out would remove and keep
  *                                   (writes nothing) -> { job } (state previewing)
  *   POST /api/stash/takeout { source }  take that import back out -> { job } (state takingOut)
- *   POST /api/stash/cancel          -> { job }
- *   POST /api/stash/close           forget the open library -> { ok: true }
+ *   POST /api/stash/cancel { id? }  -> { job }
+ *   POST /api/stash/close  { id? }  forget the open library -> { ok: true }
+ *                                   (with id: only when the job is still that one)
+ *   Typed paths (mapping `to`, the fallback pick `path`) lose one pair of
+ *   wrapping quotes first (Windows "Copy as path"), then get every check.
  *
  * Where paths come from: only from Stash's own config (find) and from the
  * picker's output. On Windows no route takes a path from the page: open
@@ -113,7 +116,52 @@ const h = (fn) => async (req, res) => {
 };
 
 const body = (req) => (req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {});
+
+/**
+ * A typed path as Windows "Copy as path" gives it: "D:\Media" with the
+ * quotes. One pair of wrapping quotes and the spaces around go; nothing
+ * else changes, and the path then gets every check it always got.
+ * trim: false keeps leading and trailing spaces (the picked file off
+ * Windows: a POSIX file name can end in a space), only the quotes go.
+ */
+function unquotePath(s, { trim = true } = {}) {
+  if (typeof s !== 'string') return s;
+  const t = trim ? s.trim() : s;
+  if (t.length >= 2 && ((t[0] === '"' && t[t.length - 1] === '"') || (t[0] === "'" && t[t.length - 1] === "'"))) {
+    const inner = t.slice(1, -1);
+    return trim ? inner.trim() : inner;
+  }
+  return t;
+}
 const bad = (message) => Object.assign(new Error(message), { status: 400, code: 'BAD_REQUEST' });
+
+/**
+ * "Brought in before": an import whose last Add did not get to the end
+ * (stopped, failed, or Vault ended while it ran: its run row in
+ * stash_import_runs is still 'running' or says canceled or failed) gets
+ * unfinished: true, so the list can say that running it again finishes it.
+ * An Add running now in this Vault is not unfinished.
+ */
+function markUnfinished(list, db = null) {
+  try {
+    const d = db || require('../lib/database').get();
+    const last = d.prepare("SELECT state FROM stash_import_runs WHERE source = ? AND state NOT LIKE 'takeout%' ORDER BY id DESC LIMIT 1");
+    const now = job.status();
+    const applying = !!now && now.state === 'applying';
+    // A take-out running right now: its own run row is the latest, which listImports
+    // reads as "stopped part way". Say it is being taken out instead.
+    const takingOut = now && now.kind === 'takeout' && now.state === 'takingOut' && now.takeout
+      ? now.takeout.source : null;
+    return list.map((imp) => {
+      const r = last.get(imp.source);
+      const st = r ? r.state : null;
+      const unfinished = st === 'canceled' || st === 'failed' || (st === 'running' && !applying);
+      let out = unfinished ? { ...imp, unfinished: true } : imp;
+      if (takingOut && imp.source === takingOut) out = { ...out, takeoutStopped: false, takingOut: true };
+      return out;
+    });
+  } catch { return list; }
+}
 
 function fileInfo(p) {
   try {
@@ -176,7 +224,7 @@ function buildRouter(deps = {}) {
     const b = body(req);
     if (platform !== 'win32' && b.path !== undefined) {
       if (typeof b.path !== 'string' || !b.path) return res.status(400).json({ error: 'path must be a full path', code: 'BAD_PATH' });
-      return use(b.path, (status, out) => res.status(status).json(out));
+      return use(unquotePath(b.path, { trim: false }), (status, out) => res.status(status).json(out));
     }
     if (!deps.spawnPicker || !script) return res.status(409).json({ error: 'This copy of Vault cannot open a file picker.', code: 'NO_PICKER' });
     return deps.spawnPicker(res, script, 'file', ({ code, out, errOut, finish }) => {
@@ -237,7 +285,7 @@ function buildRouter(deps = {}) {
   // Take out: needs no Stash file, only the import log (lib/stash/takeout.js).
   router.get('/stash/imports', h((req, res) => {
     res.set('Cache-Control', 'no-store');
-    return { imports: require('../lib/stash/takeout').listImports() };
+    return { imports: markUnfinished(require('../lib/stash/takeout').listImports()) };
   }));
   const sourceOf = (req) => {
     const v = body(req).source;
@@ -252,7 +300,7 @@ function buildRouter(deps = {}) {
     if (typeof b.from !== 'string' || !b.from || b.from.length > 4096 || /[\u0000-\u001f]/.test(b.from)) throw bad('from must be a Stash folder');
     if (b.to === null) return { job: job.setMapping(b.from, null) };
     job.checkMapping(b.from);   // an open, idle library with files under from, before the folder is looked at
-    let to = typeof b.to === 'string' ? checkPickedPath(b.to.trim(), platform) : null;
+    let to = typeof b.to === 'string' ? checkPickedPath(unquotePath(b.to), platform) : null;
     // A plain folder path (no device or pipe path, "..", stream or reserved
     // name), checked before anything looks at it. A share is the user's own
     // choice here: its server is the one this check allows.
@@ -265,9 +313,20 @@ function buildRouter(deps = {}) {
     return { job: job.setMapping(b.from, to) };
   }));
 
-  router.post('/stash/cancel', h(() => ({ job: job.cancel() })));
+  // { id } (optional): only when the job is still that one. A window stops and
+  // closes the job it started or shows, never one another window started since.
+  const otherJob = (req) => {
+    const id = body(req).id;
+    if (id === undefined) return false;
+    if (typeof id !== 'string') throw bad('id must be a job id');
+    const s = job.status();
+    return !s || s.id !== id;
+  };
 
-  router.post('/stash/close', h(async () => {
+  router.post('/stash/cancel', h((req) => (otherJob(req) ? { job: job.status(), skipped: true } : { job: job.cancel() })));
+
+  router.post('/stash/close', h(async (req) => {
+    if (otherJob(req)) return { ok: true, skipped: true };
     await job.close();
     picked = null;
     return { ok: true };
@@ -276,4 +335,4 @@ function buildRouter(deps = {}) {
   return router;
 }
 
-module.exports = { buildRouter, STASH_PICKER_CLIENT_GUID, NATIVE_SPEC, pickerBody };
+module.exports = { buildRouter, STASH_PICKER_CLIENT_GUID, NATIVE_SPEC, pickerBody, unquotePath, markUnfinished };

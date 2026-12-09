@@ -358,6 +358,61 @@ test('the Look is bounded: learned mappings, root folders, folder text', { skip:
   }
 });
 
+test('the Look keeps answering: one matched scene in 40,000 groups never holds the server long, and the group counts stay right', async () => {
+  // Security review pass 5, finding 29: one log lookup per group, each preparing
+  // its statement, with no yield: 200,000 groups held the server 6.4 s.
+  const N = 40000;
+  const dir = path.join(media, 'groups');
+  fs.mkdirSync(dir, { recursive: true });
+  const vf = path.join(dir, 'g.mp4');
+  fs.writeFileSync(vf, Buffer.alloc(10, 1));
+  const d = db.get();
+  const mid = Number(d.prepare("INSERT INTO media (filepath, filename, media_type, filesize_bytes) VALUES (?, 'g.mp4', 'video', 10)").run(vf).lastInsertRowid);
+  const file = path.join(tmp, 'groups.sqlite');
+  const s = makeStash(file);
+  const ids = [];
+  s.db.transaction(() => {
+    const sc = s.scene({ title: 'In every group' }, [s.file(s.folder(dir), 'g.mp4', 10)]);
+    for (let i = 0; i < N; i++) ids.push(s.group(`G${i}`, [[sc, 0]]));
+    s.db.prepare("UPDATE folders SET created_at = '2026-01-01T00:00:00Z#groups'").run();   // its own log key
+  })();
+  const key = require('../lib/stash/log').sourceKey(s.db);
+  s.close();
+  // An earlier run made three of them: one collection still has the file, one is empty (it grows), one was deleted.
+  const log = require('../lib/stash/log');
+  log.ensure(d);
+  const coll = (name) => Number(d.prepare('INSERT INTO collections (name) VALUES (?)').run(name).lastInsertRowid);
+  const has = coll('has it');
+  d.prepare('INSERT INTO collection_items (collection_id, media_id) VALUES (?, ?)').run(has, mid);
+  const empty = coll('empty');
+  const gone = coll('gone');
+  d.prepare('DELETE FROM collections WHERE id = ?').run(gone);
+  log.setItem(d, key, 'group', ids[0], has);
+  log.setItem(d, key, 'group', ids[1], empty);
+  log.setItem(d, key, 'group', ids[2], gone);
+  let last = Date.now();
+  let longest = 0;
+  const iv = setInterval(() => { const n = Date.now(); longest = Math.max(longest, n - last); last = n; }, 5);
+  try {
+    const st = await lookAt({ file });
+    // A stretch at the very end of the Look shows in no timer turn: count it too.
+    longest = Math.max(longest, Date.now() - last);
+    clearInterval(iv);
+    const g = st.look.groups;
+    assert.strictEqual(g.count, N);
+    assert.strictEqual(g.names.length, 50);
+    assert.deepStrictEqual({ new: g.new, grow: g.grow, already: g.already, deleted: g.deleted }, { new: N - 3, grow: 1, already: 1, deleted: 1 });
+    assert.ok(longest < 600, `the server was held ${longest} ms in one stretch`);
+  } finally {
+    clearInterval(iv);
+    await job.close();
+    d.prepare('DELETE FROM stash_import_items WHERE source = ?').run(key);
+    d.prepare('DELETE FROM collection_items WHERE collection_id IN (?, ?)').run(has, empty);
+    d.prepare('DELETE FROM collections WHERE id IN (?, ?)').run(has, empty);
+    d.prepare('DELETE FROM media WHERE id = ?').run(mid);
+  }
+});
+
 /* ── ffmpeg's time limit, for pictures from Stash only ─────────────────── */
 
 test('pictures from Stash: ffmpeg is stopped after the time limit and the picture counts as failed; other callers keep no limit', async (t) => {

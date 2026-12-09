@@ -342,7 +342,7 @@ test('page: the face box shows only when Face search can act on it, off by defau
     delete g.facesReady; delete g.facesStatus;
     let html = SI.siMissingHtml(niv, [], null);
     assert.ok(!html.includes('data-si-addfaces'), 'no Face search here: no box');
-    assert.match(html, /without an AI scan\. You can scan them later\./);
+    assert.match(html, /No AI scan runs now\. You can scan them later\./);
     g.facesReady = () => true;
     g.facesStatus = { enabled: true, modelsReady: true, autoIndex: false };
     assert.ok(!SI.siMissingHtml(niv, [], null).includes('data-si-addfaces'), 'new imports are not checked for faces: the box could do nothing');
@@ -350,7 +350,7 @@ test('page: the face box shows only when Face search can act on it, off by defau
     html = SI.siMissingHtml(niv, [], null);
     assert.match(html, /<input type="checkbox" data-si-addfaces> Also look for faces in these files<\/label>/);
     assert.ok(!/data-si-addfaces checked/.test(html), 'off by default');
-    assert.match(html, /without an AI scan or face search\. You can scan them later\./);
+    assert.match(html, /No AI scan or face search runs now\. You can scan them later\./);
     assert.match(SI.siMissingHtml({ ...niv, count: 1, addable: 1 }, [], null), /Also look for faces in this file/);
     const src = fs.readFileSync(path.join(__dirname, '..', 'player-lib', 'stash-import.js'), 'utf8');
     assert.match(src, /siJobGo\(st, '\/api\/stash\/add-missing', \{ faces: !!\(box && box\.checked\) \}\)/);

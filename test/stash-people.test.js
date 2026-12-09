@@ -166,6 +166,7 @@ test('first run: who comes in, how they are named, what they get, and their file
     links: 3 /* v1 */ + 3 * 2 /* v2, v3 */ + 1 /* v4 */ + 1 /* v5 */ + 2 /* photo */,
     // new: Alice, Twin, Bob Sample (the second), the long one, Image Only; existing: existing star, twin (shares Twin)
     new: 5, existing: 2, removed: 0,
+    upToDate: 0,   // of the existing two, none has all its files linked yet
   });
 
   mainResult = await add();
@@ -275,6 +276,11 @@ test('a second run changes nothing', async () => {
   const lk = await look(mainStash.file_);
   assert.strictEqual(lk.people.new, 0);
   assert.strictEqual(lk.people.existing, 7, 'every performer with files lands on the person of the first run');
+  assert.strictEqual(lk.people.upToDate, 7, 'and each has all their files: an Add changes nothing for them');
+  const peopleRow = require('../player-lib/stash-import.js').siRows(lk).find((x) => x.id === 'people');
+  assert.strictEqual(peopleRow.count, 0);
+  assert.strictEqual(peopleRow.already, true);
+  assert.match(peopleRow.line, /^7 people, all already in Vault with all their files\./);
   const r = (await add()).people;
   assert.deepStrictEqual(r, { created: 0, reused: 0, leftOut: 1, leftOutWhy: { noFile: 1, removed: 0, noName: 0 }, links: { added: 0, already: 13 }, pictures: { added: 0, failed: 0 } });
   assert.deepStrictEqual(snapshot(), before);

@@ -56,8 +56,16 @@
 .si-addrow-text small { font-size: 0.78rem; color: var(--text-secondary); }
 .si-facesopt { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 0.85rem; color: var(--text-secondary); cursor: pointer; }
 .si-facesopt input { margin: 0; }
-/* Add them to Vault: stands out, but less than the window's primary Add to my library. */
+/* Add them to Vault: stands out, but less than the window's primary Add to my library.
+   On an empty (or nearly empty) Vault it is step 1 and the primary button itself. */
 .si-btn-strong { flex: none; border-color: var(--accent); color: var(--accent-fg); }
+.si-addrow > .vault-btn-primary { flex: none; }
+.si-step1 { font-weight: 600; color: var(--text-primary); }
+.si-handoff { margin-top: 2px !important; }
+/* What Add to my library does, beside it. */
+.si-look-actions { align-items: center; }
+.si-act-hint { margin-right: auto; font-size: 0.78rem; color: var(--text-secondary); line-height: 1.4; }
+.si-act-hint[hidden] { display: none; }
 .si-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 4px; }
 .si-btns .share-link-btn { font-size: 0.8rem; }
 .si-where li, .si-hand li { display: flex; flex-direction: column; padding: 6px 0; border-top: 1px solid var(--border); }

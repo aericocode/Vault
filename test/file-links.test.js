@@ -402,7 +402,9 @@ test('page: a file\'s People row draws linked people as chips with their name, e
   // The click goes to the person in Faces; the person grid shows a plain label and no "Not this person".
   assert.match(src, /closest\('\.face-chip\[data-face-person\]'\)/);
   const tab = read('faces-tab.js');
-  assert.match(tab, /if \(ftLite\(\) \|\| \(info\.linked && !\(info\.groupIds \|\| \[\]\)\.length\)\) \{[\s\S]{0,400}?>No face found yet<\/span><button class="ft-notme"[^>]*facesNotInFile\(\$\{media\.id\}\)/);
+  assert.match(tab, /if \(ftLite\(\) \|\| \(info\.linked && !\(info\.groupIds \|\| \[\]\)\.length\)\) \{[\s\S]{0,800}?\$\{lite \? 'Added to this file' : 'No face found yet'\}<\/span><button class="ft-notme"[^>]*facesNotInFile\(\$\{media\.id\}\)/);
+  // Face search off: nothing looked, so it does not say "not found yet".
+  assert.match(tab, /Face search is off, so Vault does not look for faces\./);
   assert.match(tab, /\{ key: 'measure', label: 'Measurements', add: 'Add measurements' \}/);
   assert.match(tab, /id="pdMeasure"/);
   // Both measurement fields send one line, spaces collapsed (as the server stores it).

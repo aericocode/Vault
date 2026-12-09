@@ -107,12 +107,12 @@ test('look: counts, the moved files, the mapping, the folders not in Vault, a ro
   assert.match(html, /They are 8 files in Vault: a Stash scene can have more than one file\./);
   assert.match(html, /<b>2<\/b><span>of those found under a new name or folder/);
   assert.match(html, /<b>27<\/b><span>not in Vault yet/);
-  assert.match(html, /Videos and images apart/);
+  assert.match(html, /Videos and images counted separately/);
   assert.match(html, /Stash's <code>\/data\/media<\/code> is your <code>D:\\Media<\/code>\./);
   assert.match(html, /27 files are in Stash but not in Vault yet\./);
   assert.match(html, /20 of them are on this computer\./);
   assert.match(html, /data-si-addmissing>Add them to Vault</);
-  assert.match(html, /without an AI scan/);
+  assert.match(html, /No AI scan runs now\./);
   assert.ok(!/close this window/i.test(html), 'no close-the-window instruction any more');
   assert.match(html, /And 3 more folders\./);
   for (const t of ['Notes and details', 'Ratings', 'Views, resume points and finishers', 'Tags', 'Also add my 2 most used tags as quick notes',
@@ -124,7 +124,7 @@ test('look: counts, the moved files, the mapping, the folders not in Vault, a ro
   assert.ok(!html.includes('newer than Vault'));
   assert.match(SI.siLookHtml(lookFixture({ stash: { newer: true } })), /This Stash is newer than Vault knows\. Vault tries anyway/);
   // No images: no split.
-  assert.ok(!SI.siLookHtml(lookFixture({ images: { total: 0 } })).includes('Videos and images apart'));
+  assert.ok(!SI.siLookHtml(lookFixture({ images: { total: 0 } })).includes('Videos and images counted separately'));
   // People new / existing when the Look has them, and without them.
   assert.match(SI.siLookHtml(lookFixture({ people: { performers: 4, withFiles: 4, links: 8, new: 3, existing: 1 } })), /3 new, 1 you already have\./);
   assert.match(html, /Each person is linked to their files\./);
@@ -138,7 +138,7 @@ test('look: a row with nothing to bring is greyed, unticked and says so; a re-ru
   assert.strictEqual((html.match(/ disabled>/g) || []).length, 9);
   assert.ok(!html.includes(' checked'));
   assert.match(SI.siLookHtml(lookFixture({ scenes: { total: 3, matched: 0 }, images: { total: 0, matched: 0 }, notInVault: { count: 3, addable: 0, unreachable: 3 } })), /None of the files in this Stash are in Vault yet/);
-  assert.match(SI.siLookHtml(lookFixture({ scenes: { total: 3, matched: 0 }, images: { total: 0, matched: 0 }, notInVault: { count: 3, addable: 3 } })), /Add the files to Vault first\. Their notes, ratings, views, people, studios and groups come with them\./);
+  assert.match(SI.siLookHtml(lookFixture({ scenes: { total: 3, matched: 0 }, images: { total: 0, matched: 0 }, notInVault: { count: 3, addable: 3 } })), /Add the files to Vault first\. Then Add to my library brings in their notes, ratings, views, people, studios and groups\./);
 });
 
 test('look and add: nothing from Stash reaches the page unescaped', () => {
@@ -341,6 +341,229 @@ test('people after a removal: the row adds up and says it; left-out people are n
   assert.deepStrictEqual(SI.siSkippedLines({ people: { leftOut: 2 } }), ['2 people were left out.'], 'an older result without the split');
 });
 
+/* ── Newcomer polish round ─────────────────────────────────────────────── */
+
+test('coming back: the window asks for the job first and shows it; close and cancel name the job they mean', () => {
+  const src = read('player-lib', 'stash-import.js');
+  const open = src.slice(src.indexOf('function stashImportOpen'));
+  assert.match(open, /await siLoadImports\(st\); await siResume\(st\);/, 'GET /api/stash/job when the window opens');
+  const resume = src.slice(src.indexOf('async function siResume'), src.indexOf('async function siResume') + 2500);
+  assert.match(resume, /siApi\('GET', '\/api\/stash\/job'\)/);
+  assert.match(resume, /job\.action === 'apply' && siSeen\(job\)/, 'a finished Add shown once');
+  assert.match(resume, /s === 'previewing' \|\| s === 'takingOut'/, 'a take-out that runs is followed');
+  // Close: nothing for a window that started or showed no job, and only that job otherwise.
+  assert.match(open, /if \(!id\) return;/);
+  assert.match(open, /siApi\('POST', '\/api\/stash\/cancel', \{ id \}\)/);
+  assert.match(open, /siApi\('POST', '\/api\/stash\/close', \{ id \}\)/);
+  // Open refused as busy: show the running job here.
+  assert.match(src, /e\.code === 'STASH_BUSY' && await siResume\(st\)/);
+  assert.ok(src.includes('An import from Stash was already running, so Vault shows it here.'));
+  assert.match(read('lib', 'stash', 'job.js'), /const BUSY = 'An import from Stash is already running, maybe in another window\. Open Import from Stash in Settings to see it or stop it\.'/);
+  // Shown once per job and finish time.
+  const seen = { id: 'abc', finishedAt: '2026-12-09T10:00:00Z' };
+  assert.strictEqual(SI.siSeen(seen), false);
+  SI.siSeen(seen, true);
+  assert.strictEqual(SI.siSeen(seen), true);
+  assert.strictEqual(SI.siSeen({ ...seen, finishedAt: '2026-12-09T11:00:00Z' }), false, 'the same job finishing again is new');
+});
+
+test('coming back: siResume shows a running Look, a finished Add once, and stays on Open for a Look that stopped', async () => {
+  const realFetch = global.fetch;
+  const els = new Map();
+  const el = (sel) => {
+    if (!els.has(sel)) {
+      els.set(sel, { hidden: false, innerHTML: '', textContent: '', disabled: false, dataset: {}, classList: { toggle() {}, add() {}, remove() {} }, focus() {}, querySelector: () => null, isConnected: true });
+    }
+    return els.get(sel);
+  };
+  const mk = () => ({ step: 'open', busy: false, ticked: {}, m: { closed: false, q: el, qa: () => [] }, timer: null });
+  global.shareFocus = () => {};
+  try {
+    const answer = (job) => { global.fetch = async () => ({ ok: true, status: 200, json: async () => ({ job }) }); };
+    answer({ id: 'j1', kind: 'import', state: 'looking', phase: 'matching', progress: { done: 1, total: 4 }, look: null, action: 'look' });
+    let st = mk();
+    assert.strictEqual(await SI.siResume(st), true);
+    assert.strictEqual(st.step, 'look');
+    assert.strictEqual(st.jobId, 'j1', 'this window now shows it, so it may stop it');
+    assert.match(el('[data-si-prog-look]').innerHTML, /Finding your Stash files in Vault: 1 of 4\./);
+    st.m.closed = true; clearTimeout(st.timer);
+
+    answer({ id: 'j2', kind: 'import', state: 'canceled', look: null, action: 'look', finishedAt: 'x' });
+    st = mk();
+    assert.strictEqual(await SI.siResume(st), false, 'a Look that stopped changed nothing: Open');
+    assert.strictEqual(st.jobId, undefined);
+
+    const done = { id: 'j3', kind: 'import', state: 'done', action: 'apply', finishedAt: 't3', look: {}, result: { files: 2, ratings: 2 } };
+    answer(done);
+    st = mk();
+    assert.strictEqual(await SI.siResume(st), true);
+    assert.strictEqual(st.step, 'add');
+    assert.match(el('[data-si-done]').innerHTML, /2 files got something new\./);
+    st.m.closed = true;
+    st = mk();
+    assert.strictEqual(await SI.siResume(st), false, 'its result was shown: Open next time');
+
+    answer(null);
+    assert.strictEqual(await SI.siResume(mk()), false);
+  } finally { global.fetch = realFetch; delete global.shareFocus; }
+});
+
+test('second run: rows count what an Add would change; already there is said; the line shows when nothing changes', () => {
+  const again = lookFixture({
+    would: ZERO_WOULD, quickNotes: { new: 0, names: [] }, studios: { used: 3, new: 0, existing: 3 },
+    groups: { count: 1, names: ['G'], new: 0, grow: 0, already: 1, deleted: 0 },
+    savedFilters: { fit: [{ name: 'Long ones', have: true }, { name: 'Short', have: true }], noFit: [] },
+    people: { performers: 4, withFiles: 4, links: 8, new: 0, existing: 4, removed: 0, upToDate: 4 },
+  });
+  const rows = SI.siRows(again);
+  const by = (id) => rows.find((r) => r.id === id);
+  assert.deepStrictEqual(rows.filter((r) => r.count > 0).map((r) => r.id), []);
+  assert.strictEqual(by('people').line, '4 people, all already in Vault with all their files.');
+  assert.strictEqual(by('groups').line, '1 group, already in Vault as a collection.');
+  assert.strictEqual(by('filters').line, '2 of 2 fit and become saved searches. Those 2 are already in Vault.');
+  const html = SI.siLookHtml(again);
+  assert.match(html, /Everything from this Stash is already in Vault\. Adding again changes nothing\./);
+  assert.strictEqual((html.match(/>Already in Vault</g) || []).length, 3);
+  // Some still to do: a collection that grows, one new filter, a person with a new file.
+  const some = SI.siRows(lookFixture({
+    groups: { count: 2, new: 0, grow: 1, already: 1, deleted: 1 },
+    savedFilters: { fit: [{ name: 'A', have: true }, { name: 'B' }], noFit: [] },
+    people: { performers: 4, withFiles: 4, links: 8, new: 0, existing: 4, removed: 0, upToDate: 3 },
+  }));
+  const s = (id) => some.find((r) => r.id === id);
+  assert.strictEqual(s('groups').count, 1);
+  assert.match(s('groups').line, /1 collection already in Vault gets new files\. 1 collection you deleted stays deleted\./);
+  assert.strictEqual(s('filters').count, 1);
+  assert.match(s('filters').line, /1 of those 2 is already in Vault\./);
+  assert.strictEqual(s('people').count, 1);
+  assert.strictEqual(s('people').badge, '1 person');
+});
+
+test('counts in files: the box, the tile and the add button agree with "Add them to Vault"', () => {
+  const niv = { count: 34, addable: 34, unreachable: 0, folders: [], files: { count: 36, addable: 36, inTrash: 0, inVault: 0, unreachable: 0, missing: 0, unsupported: 0 } };
+  const box = SI.siMissingHtml(niv, [], null);
+  assert.match(box, /36 files are in Stash but not in Vault yet\./);
+  assert.match(box, /All of them are on this computer\./);
+  const look = SI.siLookHtml(lookFixture({ scenes: { total: 34, matched: 0, files: 0 }, images: { total: 0 }, notInVault: niv }));
+  assert.match(look, /<b>36<\/b><span>files not in Vault yet/);
+  // A folder placed by hand: the ones not found there get a line.
+  const hand = SI.siMissingHtml({ count: 2, addable: 0, unreachable: 0 }, [{ from: '/data/media', to: 'D:\\Media', found: 32, total: 34 }], null);
+  assert.match(hand, /32 of 34 files found there\./);
+  assert.match(hand, /The other 2 files are not in that folder\. Stash still lists them, but they were probably moved, renamed or deleted since\./);
+  assert.match(SI.siMissingHtml({ count: 1 }, [{ from: '/a', to: 'D:\\A', found: 3, total: 4 }], null), /The other file is not in that folder\. Stash still lists it, but it was probably/);
+  assert.ok(!SI.siMissingHtml({ count: 0 }, [{ from: '/a', to: 'D:\\A', found: 4, total: 4 }], null).includes('The other'));
+  assert.ok(!SI.siMissingHtml({ count: 4 }, [{ from: '/a', to: 'D:\\A', found: 0, total: 4 }], null).includes('The other'), 'none found: "Check the folder" says it');
+});
+
+test('Brought in before: says what the number is; an import that stopped part way says so', () => {
+  const html = SI.siImportsHtml([{ source: 'a'.repeat(16), name: 'stash-go.sqlite', lastAt: null, files: 7, people: 4, unfinished: true }]);
+  assert.match(html, /Brought in from stash-go\.sqlite: 7 files got details from Stash, and 4 people came over\. The last import stopped part way\. Run the import again to finish it\./);
+  const both = SI.siImportsHtml([{ source: 'a'.repeat(16), name: 'x', files: 1, people: 0, unfinished: true, takeoutStopped: true }]);
+  assert.ok(!both.includes('Run the import again'), 'a stopped take-out has its own words');
+  assert.match(both, /Taking it out was stopped part way\./);
+});
+
+test('empty Vault, first Look: Add them to Vault is step 1 and the main button; people come with their files', () => {
+  const first = lookFixture({ scenes: { total: 24, matched: 0, files: 0 }, images: { total: 10, matched: 0, files: 0 },
+    people: { performers: 4, withFiles: 0, links: 0, new: 0, existing: 0 } });
+  assert.strictEqual(SI.siFirstStep(first), true);
+  const html = SI.siLookHtml(first);
+  assert.match(html, /Step 1: add the files to Vault\./);
+  assert.match(html, /class="vault-btn vault-btn-primary" data-si-addmissing>Add them to Vault</);
+  assert.match(html, /Add them to Vault adds the files to your library\. They stay where they are on your disk: nothing is copied or moved\. No AI scan runs now\. You can scan them later\./);
+  assert.match(html, /Add the files to Vault first\. Then Add to my library brings in/);
+  const people = SI.siRows(first).find((r) => r.id === 'people');
+  assert.strictEqual(people.line, '4 people are in this Stash. People come over once their files are in Vault.');
+  assert.strictEqual(people.count, 0);
+  // Most files found already: the usual look, Add to my library is the main button.
+  assert.strictEqual(SI.siFirstStep(lookFixture({ notInVault: { count: 2, addable: 2 }, scenes: { total: 24, matched: 22, files: 22 } })), false);
+  assert.ok(!SI.siLookHtml(lookFixture({ notInVault: { count: 2, addable: 2 }, scenes: { total: 24, matched: 22, files: 22 } })).includes('Step 1'));
+  // What each look-alike button does, beside it.
+  const src = read('player-lib', 'stash-import.js');
+  assert.strictEqual(SI.siApplyHint(false), 'Add to my library copies the ticked details from Stash to your files in Vault.');
+  assert.strictEqual(SI.siApplyHint(true), 'Step 2, after that: Add to my library copies the ticked details from Stash to your files in Vault.');
+  assert.match(src, /textContent = siApplyHint\(first\)/);
+  assert.match(src, /classList\.toggle\('vault-btn-primary', !first\)/, 'Add to my library stays usable, only less prominent');
+});
+
+test('pictures Vault cannot reach: the Look says why and what to do; the result gives the reason', () => {
+  const none = lookFixture({ stash: { name: 's', kind: 'database', pictures: 'none', pictureCount: { studios: 1, people: 1 } } });
+  assert.strictEqual(SI.siPicturesOut(none), true);
+  assert.ok(SI.siLookHtml(none).includes('Vault cannot reach the pictures of studios and people in this Stash: Stash keeps them in a separate folder, not in the library file Vault opened. To bring them too, in Stash open Settings, then Tasks, and choose Download backup. Then choose that backup file here.'));
+  assert.strictEqual(SI.siPicturesOut(lookFixture({ stash: { pictures: 'none', pictureCount: { studios: 0, people: 0 } } })), false, 'no pictures in Stash: nothing to say');
+  assert.strictEqual(SI.siPicturesOut(lookFixture()), false);
+  const done = SI.siDoneHtml({ state: 'done', look: none, result: { files: 1, studios: { picturesFailed: 1 }, people: { pictures: { added: 0, failed: 1 } } } });
+  assert.match(done, /Those pictures could not be used because Stash keeps its pictures in a separate folder, not in the library file Vault opened\./);
+  assert.ok(!SI.siDoneHtml({ state: 'done', look: lookFixture(), result: { files: 1, studios: { picturesFailed: 1 } } }).includes('could not be used because'));
+});
+
+test('small copy: empty Stash, tags, ratings, the moved tile, the split label, the hint, a quoted path', () => {
+  assert.match(SI.siLookHtml(lookFixture({ scenes: { total: 0, matched: 0 }, images: { total: 0, matched: 0 }, notInVault: { count: 0 } })),
+    /This Stash library has no videos or images in it, so there is nothing to bring in\./);
+  const tags = SI.siRows(lookFixture()).find((r) => r.id === 'tags');
+  assert.match(tags.line, /They are in each file's notes, not in the Tags filter\. Type a tag name in the library search to find its files\.$/);
+  assert.match(SI.siDoneHtml({ state: 'done', result: { files: 1, tagsNotes: { added: 1, updated: 0 } } }), /Your Stash tags are in each file&#39;s notes, not in the Tags filter\./);
+  assert.ok(!SI.siDoneHtml({ state: 'done', result: { files: 1, ratings: 1 } }).includes('Stash tags'), 'only when tags came over');
+  assert.strictEqual(SI.siRows(lookFixture()).find((r) => r.id === 'rating').line, 'Stash ratings become 1 to 5 stars, on files you have not rated.');
+  const noMoved = SI.siLookHtml(lookFixture({ scenes: { total: 3, matched: 3, byMapping: 0, byHash: 0, files: 3 } }));
+  assert.ok(!noMoved.includes('of those found under a new name or folder'), 'no "0 of those" tile');
+  assert.match(SI.siLookHtml(lookFixture()), /<summary>Videos and images counted separately<\/summary>/);
+  const open = SI.siOpenHtml();
+  assert.match(open, /It is in the \.stash folder in your home folder, or in the folder where the Stash program is\./);
+  assert.match(read('player-lib', 'stash-import.js'), /found\.length \? 'Or choose a file' : 'Choose a file'/);
+  for (const [typed, want] of [['"D:\\Media"', 'D:\\Media'], ['  "D:\\Media"  ', 'D:\\Media'], ["'D:\\Media'", 'D:\\Media'], ['D:\\Media', 'D:\\Media'], ['"D:\\Media', '"D:\\Media']]) {
+    assert.strictEqual(SI.siUnquote(typed), want, typed);
+  }
+  assert.match(read('player-lib', 'stash-import.js'), /const to = input \? siUnquote\(input\.value\) : '';/);
+});
+
+test('a window that only came back to a running job leaves it running when closed; one that started it stops it', () => {
+  const src = read('player-lib', 'stash-import.js');
+  const close = src.slice(src.indexOf('st.close = () => {'), src.indexOf('st.close = () => {') + 1200);
+  assert.match(close, /if \(wasRunning && !st\.owned\) return;/, 'resumed and still running: detach, no cancel, no close');
+  assert.ok(close.indexOf('!st.owned') < close.indexOf("'/api/stash/cancel'"));
+  // Owned only by starting something here: Open, Add, add files, a folder, look again, take out.
+  assert.match(src, /st\.from = from;\n\s+st\.owned = true;/);
+  assert.match(src, /st\.finishedShown = false;\n\s+st\.owned = true;/);
+  assert.match(src, /st\.owned = true;   \/\/ this window started this step\n\s+siTake\(st, r\.job\);/);
+  assert.match(src, /'\/api\/stash\/takeout\/preview', \{ source: imp\.source \}\);\n\s+st\.owned = true;/);
+  // siResume never owns (a reload of the window that started it counts as resumed).
+  const resume = src.slice(src.indexOf('async function siResume'), src.indexOf('async function siResume') + 2500);
+  assert.ok(!resume.includes('owned = true'));
+  // The Cancel buttons in the Look and Add progress still cancel.
+  assert.match(src, /\[data-si-cancel-look\]'\)\) \{\n\s+if \(siRunning\(st\.job\)\) siCancelGo\(st\);/);
+  assert.match(src, /\[data-si-stop\]'\)\) siCancelGo\(st\);/);
+});
+
+test('Brought in before: a take-out running now is "being taken out", not "stopped part way"', () => {
+  const html = SI.siImportsHtml([{ source: 'a'.repeat(16), name: 'x', files: 3, people: 0, takeoutStopped: false, takingOut: true, unfinished: true }]);
+  assert.match(html, /3 files got details from Stash\. It is being taken out now\./);
+  assert.ok(!html.includes('stopped part way'));
+  assert.ok(!html.includes('Finish taking out'));
+});
+
+test('saved filters: one you deleted after an import stays deleted and is not "already in Vault"', () => {
+  const lk = lookFixture({
+    would: ZERO_WOULD, quickNotes: { new: 0, names: [] }, studios: { used: 0, new: 0, existing: 0 }, groups: { count: 0 },
+    savedFilters: { fit: [{ name: 'A', have: true }, { name: 'B', deleted: true }], noFit: [{ name: 'C', reason: 'r' }] },
+    people: { performers: 0, withFiles: 0, links: 0 },
+  });
+  const f = SI.siRows(lk).find((r) => r.id === 'filters');
+  assert.strictEqual(f.count, 0);
+  assert.strictEqual(f.line, '2 of 3 fit and become saved searches. 1 of those 2 is already in Vault. 1 saved search you deleted stays deleted.');
+  const html = SI.siLookHtml(lk);
+  assert.ok(!html.includes('Everything from this Stash is already in Vault'), 'not everything is in Vault');
+  assert.match(html, /Nothing new to bring in\. What you deleted after an earlier import stays deleted, so adding again changes nothing\./);
+  assert.match(SI.siRows(lookFixture({ savedFilters: { fit: [{ name: 'A', have: true }], noFit: [] } })).find((r) => r.id === 'filters').line,
+    /1 of 1 fit and become saved searches\. That one is already in Vault\./);
+});
+
+test('the empty library screen points newcomers from Stash at Import from Stash', () => {
+  const cards = read('player-lib', 'cards.js');
+  assert.match(cards, /Coming from Stash\? <button type="button" class="share-link-btn" data-empty-act="stash-import">Bring your Stash library over<\/button>/);
+  assert.match(cards, /window\.vaultOpenSettings\('library'\);\s+window\.vaultSettingsGo\?\.\('library\|stashImport'\);/);
+});
+
 test('take out: the list of imports, the confirm words from the preview, the summary', () => {
   assert.strictEqual(SI.siImportsHtml([]), '');
   const html = SI.siImportsHtml([
@@ -348,10 +571,10 @@ test('take out: the list of imports, the confirm words from the preview, the sum
     { source: 'b'.repeat(16), name: HOSTILE, lastAt: null, files: 1, people: 0 },
   ]);
   assert.match(html, /Brought in before/);
-  assert.match(html, /Brought in from stash-go\.sqlite, last on [^:]+2026: 1,204 files, 312 people/);
+  assert.match(html, /Brought in from stash-go\.sqlite, last on [^:]+2026: 1,204 files got details from Stash, and 312 people came over\./);
   assert.match(html, /<button type="button" class="share-link-btn si-takeout-btn" data-si-takeout="0" aria-label="Take out stash-go\.sqlite">Take out<\/button>/);
   assert.ok(!html.includes('<img'), 'names escaped');
-  assert.match(html, /: 1 file<\/span>/);
+  assert.match(html, /: 1 file got details from Stash\.<\/span>/);
 
   const preview = {
     files: 3, notes: { removed: 4, kept: 1 }, ratings: { removed: 2, kept: 1 }, resume: { removed: 1, kept: 0 }, studioOnFiles: { removed: 2, kept: 1 },

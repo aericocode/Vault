@@ -265,7 +265,9 @@ function facesLinkedHtml(mediaId, info) {
   if (!list.length) return '';
   return `<div class="face-chips face-linked-row">${list.map(p => {
     const name = p.personName || 'Not named yet';
-    const tip = facesNames() ? 'No face found in this file yet' : `${name}. No face found in this file yet`;
+    // Face search off (people only): nothing looked for a face, so no "not found yet".
+    const why = typeof facesPeopleOnly === 'function' && facesPeopleOnly() ? 'Added to this file' : 'No face found in this file yet';
+    const tip = facesNames() ? why : `${name}. ${why}`;
     return `<span class="face-linked"><button type="button" class="face-chip face-chip-linked" data-face-person="${p.personId}"
         data-face-media="${mediaId}" aria-label="Open in Faces" title="${escapeHtml(tip)}">${p.coverUrl
         ? `<img class="face-crop" src="${escapeHtml(p.coverUrl)}" alt="" loading="lazy">`

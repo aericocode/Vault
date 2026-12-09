@@ -342,6 +342,19 @@ test('a second run changes nothing', async () => {
   assert.deepStrictEqual([lk.would.detailsNote, lk.would.tagsNote, lk.would.rating, lk.would.views, lk.would.resume, lk.would.finishers, lk.would.studio], [0, 0, 0, 0, 0, 0, 0]);
   assert.strictEqual(lk.studios.new, 0);
   assert.strictEqual(lk.quickNotes.new, 0);
+  // Groups and saved filters say they are there already (the page then counts nothing for them).
+  assert.ok(lk.groups.count > 0, 'the fixture has a group');
+  assert.deepStrictEqual([lk.groups.new, lk.groups.grow, lk.groups.already, lk.groups.deleted], [0, 0, lk.groups.count, 0]);
+  assert.ok(lk.savedFilters.fit.length > 0, 'the fixture has a filter that fits');
+  assert.ok(lk.savedFilters.fit.every((f) => f.have === true), JSON.stringify(lk.savedFilters.fit));
+  const SI = require('../player-lib/stash-import.js');
+  const rows = SI.siRows(lk).filter((x) => x.id !== 'people');   // people are written by another module here (a stub)
+  assert.deepStrictEqual(rows.filter((x) => x.count > 0).map((x) => x.id), [], 'an Add would change nothing');
+  assert.strictEqual(rows.find((x) => x.id === 'groups').already, true);
+  assert.strictEqual(rows.find((x) => x.id === 'filters').already, true);
+  // Counted in files as well as in Stash scenes and images.
+  assert.strictEqual(typeof lk.notInVault.files.count, 'number');
+  assert.ok(lk.stash.pictureCount && typeof lk.stash.pictureCount.people === 'number');
   const r = await add();
   assert.strictEqual(snapshot(), before);
   assert.strictEqual(r.files, 0);
@@ -728,4 +741,38 @@ test('Look right after unlock (no any-case index yet): one pass over media, howe
     d.exec('CREATE INDEX IF NOT EXISTS idx_media_filepath_nocase ON media(filepath COLLATE NOCASE)');
     await job.close();
   }
+});
+
+test('what you took out after an import stays out: a file removed from an imported collection, a deleted saved search (Look and Add agree)', async () => {
+  const d = db.get();
+  await look(wFile);
+  await add();   // whatever an earlier test left to do
+  const base = await look(wFile);
+  assert.strictEqual(base.groups.grow, 0);
+  // A file the import put in one of its collections, taken out by the user.
+  const item = d.prepare(`SELECT ci.source, ci.collection_id, ci.media_id FROM stash_import_coll_items ci
+    JOIN collection_items c ON c.collection_id = ci.collection_id AND c.media_id = ci.media_id LIMIT 1`).get();
+  assert.ok(item, 'the fixture has an imported collection with a file');
+  d.prepare('DELETE FROM collection_items WHERE collection_id = ? AND media_id = ?').run(item.collection_id, item.media_id);
+  // A saved search the import made, deleted by the user.
+  const made = d.prepare("SELECT vault_id, stash_key FROM stash_import_items WHERE kind = 'filter-created' LIMIT 1").get();
+  assert.ok(made, 'the fixture has an imported saved search');
+  const name = d.prepare('SELECT name FROM saved_searches WHERE id = ?').get(made.vault_id).name;
+  d.prepare('DELETE FROM saved_searches WHERE id = ?').run(made.vault_id);
+
+  const lk = await look(wFile);
+  assert.strictEqual(lk.groups.grow, 0, 'the removed file is not "new" for its collection');
+  const gone = lk.savedFilters.fit.filter((f) => f.deleted);
+  assert.deepStrictEqual(gone.map((f) => f.name), [name], 'the deleted one is told apart from the ones in Vault');
+  assert.ok(!lk.savedFilters.fit.find((f) => f.name === name).have);
+  const SI = require('../player-lib/stash-import.js');
+  assert.strictEqual(SI.siRows(lk).find((x) => x.id === 'filters').count, 0);
+  assert.strictEqual(SI.siRows(lk).find((x) => x.id === 'groups').count, 0);
+
+  const r = await add();
+  assert.strictEqual(r.collections.updated, 0);
+  assert.ok(!d.prepare('SELECT 1 FROM collection_items WHERE collection_id = ? AND media_id = ?').get(item.collection_id, item.media_id), 'it stays out');
+  assert.strictEqual(r.savedSearches.added, 0);
+  assert.ok(!d.prepare('SELECT 1 FROM saved_searches WHERE name = ?').get(name), 'it stays deleted');
+  await job.close();
 });

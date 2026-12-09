@@ -274,6 +274,10 @@ function emptyStateHtml() {
     const canFiles = !!document.getElementById('addFilesBtn');
     actions = (canFolder ? btn('add-folder', 'Add folder', true) : '') + (canFiles ? btn('add-files', 'Add files', !canFolder) : '');
     actions += '<div class="empty-state-note">Or drop files anywhere on this window.</div>';
+    // Newcomers from Stash: one quiet line to Settings, Import from Stash.
+    if (typeof window.vaultOpenSettings === 'function' && typeof stashImportOpen === 'function') {
+      actions += '<div class="empty-state-note empty-state-stash">Coming from Stash? <button type="button" class="share-link-btn" data-empty-act="stash-import">Bring your Stash library over</button></div>';
+    }
   }
   return `<div class="empty-state" role="status">
       ${icon}
@@ -315,6 +319,11 @@ document.addEventListener('click', (e) => {
   else if (act === 'add-files') document.getElementById('addFilesBtn')?.click();
   else if (act === 'clear-filters') document.getElementById('clearFiltersBtn')?.click();
   else if (act === 'clear-focus' && typeof clearFocusIds === 'function') clearFocusIds();
+  else if (act === 'stash-import' && typeof window.vaultOpenSettings === 'function') {
+    // Settings at Library and files, scrolled to Import from Stash (as the tab menu opens a setting).
+    window.vaultOpenSettings('library');
+    window.vaultSettingsGo?.('library|stashImport');
+  }
   else if (act === 'clear-search') {
     if (typeof clearSearchInput === 'function') clearSearchInput();
   }

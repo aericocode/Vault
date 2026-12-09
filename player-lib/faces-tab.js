@@ -2733,7 +2733,9 @@ function facesTileExtrasHtml(media) {
   if (ftLite() || (info.linked && !(info.groupIds || []).length)) {
     if (!info.linked || (info.groupIds || []).length) return '';   // people only: no "Not this person" (it takes faces out)
     // In the file without a face of theirs: a plain label, and "Not in this file" takes the link off.
-    return `<span class="ft-linked" title="This person was added to this file by hand or by an import. Vault has not found their face in it.">No face found yet</span><button class="ft-notme" type="button" onclick="event.stopPropagation(); facesNotInFile(${media.id})"
+    // Face search off: nothing looked for a face, so no "not found yet".
+    const lite = ftLite();
+    return `<span class="ft-linked" title="${lite ? 'This person was added to this file by hand or by an import. Face search is off, so Vault does not look for faces.' : 'This person was added to this file by hand or by an import. Vault has not found their face in it.'}">${lite ? 'Added to this file' : 'No face found yet'}</span><button class="ft-notme" type="button" onclick="event.stopPropagation(); facesNotInFile(${media.id})"
     title="This person is not in this file" aria-label="Not in this file">${facesIcon('close', 'ft-notme-ico') || '✕'}<span class="ft-notme-text"> Not in this file</span></button>`;
   }
   // Same rule as facesStartAt: under a second is just the start of the file.

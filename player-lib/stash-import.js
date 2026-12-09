@@ -65,6 +65,13 @@ async function siApi(method, url, body) {
 
 /* ── Small pieces ──────────────────────────────────────────────────────── */
 
+/** A typed path without one pair of wrapping quotes (Windows "Copy as path") or the spaces around it. */
+function siUnquote(s) {
+  const t = String(s == null ? '' : s).trim();
+  if (t.length >= 2 && ((t[0] === '"' && t[t.length - 1] === '"') || (t[0] === "'" && t[t.length - 1] === "'"))) return t.slice(1, -1).trim();
+  return t;
+}
+
 /** The folder a path is in (either slash). */
 function siFolderOf(p) {
   const s = String(p || '');
@@ -128,7 +135,8 @@ function siProgressHtml(job) {
 
 /* ── Step 1: Open ──────────────────────────────────────────────────────── */
 
-const SI_HINT = 'Stash keeps its library in a file called stash-go.sqlite, in the .stash folder in your home folder. '
+const SI_HINT = 'Stash keeps its library in a file called stash-go.sqlite. It is in the .stash folder in your home folder, '
+  + 'or in the folder where the Stash program is. '
   + 'If Stash runs in Docker or on another computer, open Stash, go to Settings, Tasks and press Download backup. '
   + 'That gives you one file with everything. Choose that file here.';
 
@@ -169,7 +177,7 @@ function siOpenHtml() {
       <div class="share-box" data-si-found>${siFoundHtml(null)}</div>
       <div class="share-box si-choose">
         <div class="si-choose-text">
-          <span class="si-file-name">Or choose a file</span>
+          <span class="si-file-name" data-si-choose-head>Or choose a file</span>
           <small>A Stash database (stash-go.sqlite) or a Stash backup.</small>
         </div>
         <button type="button" class="vault-btn" data-si-pick>Choose a file</button>
@@ -186,7 +194,8 @@ function siOpenHtml() {
       <div class="si-prog" data-si-prog-look aria-live="polite"></div>
       <div data-si-look></div>
       <div class="vault-modal-err" role="alert" data-si-err-look hidden></div>
-      <div class="vault-modal-actions">
+      <div class="vault-modal-actions si-look-actions">
+        <span class="si-act-hint" data-si-apply-hint hidden></span>
         <button type="button" class="vault-btn" data-si-cancel-look>Cancel</button>
         <button type="button" class="vault-btn vault-btn-primary" data-si-apply hidden>Add to my library</button>
       </div>
@@ -216,12 +225,18 @@ function siImportsHtml(list, status = null) {
   const li = items.map((imp, i) => {
     const name = imp.name ? String(imp.name) : 'a Stash library';
     const when = siDate(imp.lastAt);
-    const bits = [siPlural(imp.files, 'file', 'files')];
-    if (siNum(imp.people) > 0) bits.push(siPlural(imp.people, 'person', 'people'));
-    let line = `Brought in from ${name}${when ? `, last on ${when}` : ''}: ${bits.join(', ')}`;
+    // files: the files that got details from Stash (lib/stash/takeout.js listImports), not the files added to Vault.
+    const bits = [`${siPlural(imp.files, 'file', 'files')} got details from Stash`];
+    if (siNum(imp.people) > 0) bits.push(`${siPlural(imp.people, 'person', 'people')} came over`);
+    let line = `Brought in from ${name}${when ? `, last on ${when}` : ''}: ${bits.join(', and ')}`;
+    // Its last Add stopped before the end (Cancel, a lock, Vault closed while it ran).
+    if (imp.unfinished && !imp.takeoutStopped && !imp.takingOut) line += '. The last import stopped part way. Run the import again to finish it';
+    // Being taken out right now (server/stash-routes.js markUnfinished): not "stopped".
+    if (imp.takingOut) line += '. It is being taken out now.';
     // A take-out of it was stopped part way (the window closed, Cancel, a lock): say so, offer to finish.
-    if (imp.takeoutStopped) line += '. Taking it out was stopped part way.';
-    const label = imp.takeoutStopped ? 'Finish taking out' : 'Take out';
+    else if (imp.takeoutStopped) line += '. Taking it out was stopped part way.';
+    else line += '.';
+    const label = imp.takeoutStopped && !imp.takingOut ? 'Finish taking out' : 'Take out';
     return `<li><span>${siEsc(line)}</span>
         <button type="button" class="share-link-btn si-takeout-btn" data-si-takeout="${i}" aria-label="${siEsc(`${label} ${name}`)}">${label}</button></li>`;
   }).join('');
@@ -304,6 +319,7 @@ async function siWaitJob(st, states) {
     if (st.m.closed) return null;
     const { job } = await siApi('GET', '/api/stash/job');
     st.job = job;
+    if (job) st.jobId = job.id;
     if (!job || states.includes(job.state)) return job;
     if (job.state === 'takingOut' && job.progress && job.progress.total) {
       const words = { files: 'files', links: 'links', people: 'people', studios: 'studios', collections: 'collections', log: 'the import log' }[job.phase] || 'things';
@@ -323,17 +339,19 @@ async function siTakeOutGo(st, i, btn) {
   siTakeOutStatus(st, 'Looking at what it would take out.');
   try {
     await siApi('POST', '/api/stash/takeout/preview', { source: imp.source });
+    st.owned = true;
     let job = await siWaitJob(st, ['previewed', 'failed', 'canceled']);
     if (!job || job.state !== 'previewed') throw siError((job && job.error && job.error.message) || 'Vault could not look at this import. Try again.');
     const ok = typeof vaultConfirm === 'function'
       ? await vaultConfirm(siTakeOutMessage(job.takeout && job.takeout.preview), { title: `Take out ${name}?`, okLabel: 'Take out', cancelLabel: 'Keep it', danger: true })
       : false;
     if (!ok) {
-      try { await siApi('POST', '/api/stash/close', {}); } catch { /* nothing held */ }
+      try { await siApi('POST', '/api/stash/close', { id: job.id }); } catch { /* nothing held */ }
       siTakeOutStatus(st, '');
       return;
     }
     await siApi('POST', '/api/stash/takeout', { source: imp.source });
+    st.owned = true;   // started here: closing this window stops it
     siTakeOutStatus(st, 'Taking out.');
     job = await siWaitJob(st, ['done', 'failed', 'canceled']);
     if (!job) return;
@@ -343,12 +361,15 @@ async function siTakeOutGo(st, i, btn) {
       const why = job.state === 'canceled' && !(job.error && job.error.code === 'VAULT_LOCKED') ? 'Stopped.' : ((job.error && job.error.message) || 'Something went wrong while taking it out.');
       line = `${why} What was taken out so far stays out. Take it out again to finish.`;
     }
-    try { await siApi('POST', '/api/stash/close', {}); } catch { /* nothing held */ }
+    siSeen(job, true);
+    try { await siApi('POST', '/api/stash/close', { id: job.id }); } catch { /* nothing held */ }
     st.job = null;
     siAfterAdd();
     await siLoadImports(st, line);
   } catch (e) {
     if (!st.m.closed) siTakeOutStatus(st, e.message);
+    // Another import runs (another window): show it here instead.
+    if (!st.m.closed && e.code === 'STASH_BUSY') { siBusy(st, false); if (await siResume(st)) return; }
   } finally {
     if (!st.m.closed) {
       siBusy(st, false);
@@ -378,11 +399,45 @@ function siRows(look) {
   if (siNum(w.resume) > 0) viewsBits.push(siPlural(w.resume, 'resume point', 'resume points'));
   if (siNum(w.finishes) > 0) viewsBits.push(siPlural(w.finishes, 'finisher', 'finishers'));
 
+  const sc = L.scenes || {};
+  const im = L.images || {};
+  const noneFound = !!(L.scenes || L.images) && !siNum(sc.matched) && !siNum(im.matched);
+  // The people an Add would bring in or change now (upToDate: already in Vault with all their files).
+  const peopleIn = siPeopleIn(pe);
+  const peopleNow = noneFound ? 0 : Number.isFinite(pe.upToDate) ? Math.max(0, peopleIn - siNum(pe.upToDate)) : peopleIn;
   let peopleLine = 'Each person is linked to their files. New people get their details from Stash.';
-  if (L.people && Number.isFinite(L.people.new) && Number.isFinite(L.people.existing)) {
-    peopleLine = `${siN(pe.new)} new, ${siN(pe.existing)} you already have. Each one is linked to their files.`;
+  if (noneFound && siNum(pe.performers) > 0) {
+    // Nothing found in Vault yet: people come with their files.
+    peopleLine = `${siPlural(pe.performers, 'person is', 'people are')} in this Stash. People come over once their files are in Vault.`;
+  } else if (L.people && Number.isFinite(L.people.new) && Number.isFinite(L.people.existing)) {
+    peopleLine = peopleIn > 0 && peopleNow === 0
+      ? (peopleIn === 1 ? '1 person, already in Vault with all their files.' : `${siN(peopleIn)} people, all already in Vault with all their files.`)
+      : `${siN(pe.new)} new, ${siN(pe.existing)} you already have. Each one is linked to their files.`;
     if (siNum(pe.removed) > 0) peopleLine += ` ${siPlural(pe.removed, 'person', 'people')} you removed ${siNum(pe.removed) === 1 ? 'stays' : 'stay'} removed.`;
   }
+  // Groups: new collections plus ones an earlier run made that get new files (lib/stash/plan.js).
+  const gr = L.groups || {};
+  const grKnown = Number.isFinite(gr.new);
+  const groupsNow = grKnown ? siNum(gr.new) + siNum(gr.grow) : siNum(gr.count);
+  let groupsLine = 'In a folder called Stash groups, in their Stash order.';
+  if (grKnown && siNum(gr.count) > 0 && groupsNow === 0 && siNum(gr.already) > 0) {
+    groupsLine = siNum(gr.already) === 1 ? '1 group, already in Vault as a collection.' : `${siN(gr.already)} groups, all already in Vault as collections.`;
+  } else if (grKnown && siNum(gr.grow) > 0) {
+    groupsLine += ` ${siPlural(gr.grow, 'collection', 'collections')} already in Vault ${siNum(gr.grow) === 1 ? 'gets' : 'get'} new files.`;
+  }
+  if (grKnown && siNum(gr.deleted) > 0) groupsLine += ` ${siPlural(gr.deleted, 'collection', 'collections')} you deleted ${siNum(gr.deleted) === 1 ? 'stays' : 'stay'} deleted.`;
+  // Saved filters: the ones that fit and are not in Vault yet.
+  // have: in Vault already; deleted: brought in before and deleted by you since (stays deleted, as collections).
+  const have = (sf.fit || []).filter((f) => f && f.have).length;
+  const gone = (sf.fit || []).filter((f) => f && f.deleted).length;
+  const fitNew = Math.max(0, fit - have - gone);
+  let filtersLine = allFilters ? `${siN(fit)} of ${siN(allFilters)} fit and become saved searches.` : 'There are no saved filters in this Stash.';
+  if (have > 0) {
+    filtersLine += have === fit
+      ? (fit === 1 ? ' That one is already in Vault.' : ` Those ${siN(fit)} are already in Vault.`)
+      : ` ${siN(have)} of those ${siN(fit)} ${have === 1 ? 'is' : 'are'} already in Vault.`;
+  }
+  if (gone > 0) filtersLine += ` ${siPlural(gone, 'saved search', 'saved searches')} you deleted ${gone === 1 ? 'stays' : 'stay'} deleted.`;
   const studioBits = [];
   if (siNum(st.new) > 0) studioBits.push(`${siPlural(st.new, 'new studio', 'new studios')}`);
   if (siNum(st.existing) > 0) studioBits.push(`${siN(st.existing)} you already have`);
@@ -394,32 +449,34 @@ function siRows(look) {
       line: 'Title, details, date, links and markers become one note per file. Marker times stay clickable.',
       count: siNum(w.detailsNote), badge: siPlural(w.detailsNote, 'file', 'files') },
     { id: 'rating', keys: ['rating'], title: 'Ratings',
-      line: "Stash's 100 points become 1 to 5 stars, on files you have not rated.",
+      line: 'Stash ratings become 1 to 5 stars, on files you have not rated.',
       count: siNum(w.rating), badge: siPlural(w.rating, 'file', 'files') },
     { id: 'views', keys: ['views', 'resume', 'finishers'], title: 'Views, resume points and finishers',
       line: 'Added to what Vault already counted. Your O counter becomes finishers.',
       count: siNum(w.views) + siNum(w.resume) + siNum(w.finishers), badge: viewsBits.join(', ') },
     { id: 'tags', keys: ['tagsNote'], title: 'Tags',
-      line: top.length ? `As one note per file, for example: ${top.slice(0, 4).join(', ')}` : 'As one note per file.',
+      line: `${top.length ? `As one note per file, for example: ${top.slice(0, 4).join(', ')}.` : 'As one note per file.'} ${SI_TAGS_WHERE}`,
       count: siNum(w.tagsNote), badge: siPlural(w.tagsNote, 'file', 'files') },
     { id: 'quick', keys: ['quickNotes'], sub: true,
       title: `Also add my ${top.length && top.length < 10 ? top.length : 10} most used tags as quick notes`,
       line: (qn.names || []).length ? (qn.names || []).join(', ') : top.length ? 'They are already quick notes.' : 'Your most used tags, once files are found.',
       count: siNum(qn.new), badge: siPlural(qn.new, 'new', 'new') },
     { id: 'people', keys: ['people'], title: 'People', line: peopleLine,
-      // The people brought in (new + already yours) when the Look says; one you removed is not one of them.
-      count: siPeopleIn(pe), badge: siPlural(siPeopleIn(pe), 'person', 'people') },
+      // The people an Add brings in or links to more files; one you removed is not one of them.
+      count: peopleNow, badge: siPlural(peopleNow, 'person', 'people'), already: peopleIn > 0 && peopleNow === 0 },
     { id: 'studios', keys: ['studios'], title: 'Studios',
       line: studioBits.length ? `${studioBits.join(', ')}. A file only gets a studio when it has none.` : 'A file only gets a studio when it has none.',
       count: siNum(st.new) + siNum(w.studio), badge: siPlural(st.used, 'studio', 'studios') },
-    { id: 'groups', keys: ['groups'], title: 'Groups as collections',
-      line: 'In a folder called Stash groups, in their Stash order.',
-      count: siNum(L.groups && L.groups.count), badge: siPlural(L.groups && L.groups.count, 'group', 'groups') },
-    { id: 'filters', keys: ['savedSearches'], title: 'Saved filters',
-      line: allFilters ? `${siN(fit)} of ${siN(allFilters)} fit and become saved searches.` : 'There are no saved filters in this Stash.',
-      count: fit, badge: siPlural(fit, 'search', 'searches') },
+    { id: 'groups', keys: ['groups'], title: 'Groups as collections', line: groupsLine,
+      count: groupsNow, badge: siPlural(groupsNow, 'group', 'groups'), already: grKnown && groupsNow === 0 && siNum(gr.already) > 0 },
+    { id: 'filters', keys: ['savedSearches'], title: 'Saved filters', line: filtersLine,
+      count: fitNew, badge: siPlural(fitNew, 'search', 'searches'), already: have > 0 && fitNew === 0 },
   ];
 }
+
+/** Where the tags go and how to find them (the Library's Tags filter is a different thing). */
+const SI_TAGS_WHERE = 'They are in each file\'s notes, not in the Tags filter. Type a tag name in the library search to find its files.';
+const SI_TAGS_DONE = 'Your Stash tags are in each file\'s notes, not in the Tags filter. Type a tag name in the library search to find its files.';
 
 /** The options sent with Add: every key, true only for ticked rows that have something to bring. */
 function siOptions(rows, ticked) {
@@ -438,7 +495,7 @@ function siRowHtml(r, ticked) {
   return `<label class="si-row${r.sub ? ' si-row-sub' : ''}${none ? ' is-none' : ''}">
       <input type="checkbox" data-si-row="${r.id}"${on ? ' checked' : ''}${none ? ' disabled' : ''}>
       <span class="si-row-text"><span class="si-row-title">${siEsc(r.title)}</span><small>${siEsc(r.line)}</small></span>
-      <span class="si-badge">${none ? 'Nothing to bring' : siEsc(r.badge)}</span>
+      <span class="si-badge">${none ? (r.already ? 'Already in Vault' : 'Nothing to bring') : siEsc(r.badge)}</span>
     </label>`;
 }
 
@@ -453,7 +510,10 @@ function siExamplePath() {
  * (Where is this folder?), the folders placed by hand and how well they fit.
  * added: the job's last "Add them to Vault" counts, or null.
  */
-function siMissingHtml(niv, hand, added) {
+function siMissingHtml(niv0, hand, added, { first = false } = {}) {
+  // Counted in files (niv.files, lib/stash/plan.js), as "Add them to Vault" and its result count;
+  // an older Look without them counts Stash scenes and images.
+  const niv = { ...niv0, ...(niv0.files || {}) };
   // Files in Vault's trash, or in Vault for another Stash entry, are not "not in Vault yet".
   const n = Math.max(0, siNum(niv.count) - siNum(niv.inTrash) - siNum(niv.inVault));
   const addable = siNum(niv.addable);
@@ -471,11 +531,16 @@ function siMissingHtml(niv, hand, added) {
   if (n > 0) h += `<p class="si-lead">${siEsc(`${siPlural(n, 'file is', 'files are')} in Stash but not in Vault yet.`)}</p>`;
   if (addable > 0) {
     const faces = siFacesOffer();
-    h += `<div class="si-addrow">
-        <div class="si-addrow-text"><span>${siEsc(addable === n ? (n === 1 ? 'It is on this computer.' : 'All of them are on this computer.') : `${siN(addable)} of them ${addable === 1 ? 'is' : 'are'} on this computer.`)}</span>
-          <small>${faces ? 'They are added where they are, without an AI scan or face search. You can scan them later.' : 'They are added where they are, without an AI scan. You can scan them later.'}</small>
+    const where = addable === n ? (n === 1 ? 'It is on this computer.' : 'All of them are on this computer.') : `${siN(addable)} of them ${addable === 1 ? 'is' : 'are'} on this computer.`;
+    // What the button does, in a few words (it adds files; Add to my library brings details).
+    const one = addable === 1;
+    const what = `Add ${one ? 'it' : 'them'} to Vault adds ${one ? 'the file' : 'the files'} to your library. ${one ? 'It stays' : 'They stay'} where ${one ? 'it is' : 'they are'} on your disk: nothing is copied or moved. `
+      + `No AI scan${faces ? ' or face search' : ''} runs now. You can scan ${one ? 'it' : 'them'} later.`;
+    h += `<div class="si-addrow${first ? ' si-addrow-first' : ''}">
+        <div class="si-addrow-text">${first ? `<span class="si-step1">${siEsc('Step 1: add the files to Vault.')}</span>` : ''}<span>${siEsc(where)}</span>
+          <small>${siEsc(what)}</small>
           ${faces ? `<label class="si-facesopt"><input type="checkbox" data-si-addfaces> Also look for faces in ${addable === 1 ? 'this file' : 'these files'}</label>` : ''}</div>
-        <button type="button" class="vault-btn si-btn-strong" data-si-addmissing>Add ${addable === 1 ? 'it' : 'them'} to Vault</button>
+        <button type="button" class="vault-btn ${first ? 'vault-btn-primary' : 'si-btn-strong'}" data-si-addmissing>Add ${addable === 1 ? 'it' : 'them'} to Vault</button>
       </div>`;
   }
   if (unreachable > 0) {
@@ -502,8 +567,14 @@ function siMissingHtml(niv, hand, added) {
       const fit = siNum(m.total) && siNum(m.found) === 0
         ? `None of its ${siPlural(m.total, 'file is', 'files are')} there. Check the folder.`
         : `${siN(m.found)} of ${siPlural(m.total, 'file', 'files')} found there.`;
+      // The ones not found there: say why they may be missing, plainly.
+      const off = siNum(m.found) > 0 ? Math.max(0, siNum(m.total) - siNum(m.found)) : 0;
+      const offLine = off > 0
+        ? `${off === 1 ? 'The other file is' : `The other ${siN(off)} files are`} not in that folder. Stash still lists ${off === 1 ? 'it, but it was' : 'them, but they were'} probably moved, renamed or deleted since.`
+        : '';
       return `<li class="${siNum(m.found) === 0 ? 'is-off' : ''}">
           <div>Stash's <code>${siEsc(m.from)}</code> is your <code>${siEsc(m.to)}</code>. <b>${siEsc(fit)}</b></div>
+          ${offLine ? `<p class="share-mut share-small si-handoff">${siEsc(offLine)}</p>` : ''}
           <div class="si-btns">
             <button type="button" class="share-link-btn" data-si-change="${i}">Change</button>
             <button type="button" class="share-link-btn" data-si-forget="${i}">Forget</button>
@@ -546,6 +617,38 @@ function siFacesOffer() {
   } catch { return false; }
 }
 
+/**
+ * Adding the files is the first thing to do: there are files on this
+ * computer to add, and more of them than files already found in Vault (an
+ * empty Vault, or one that has only a few). Then "Add them to Vault" is the
+ * main button and says it is step 1; "Add to my library" stays usable.
+ */
+function siFirstStep(look) {
+  const L = look || {};
+  const niv = L.notInVault || {};
+  const addable = siNum(niv.files ? niv.files.addable : niv.addable);
+  const inVault = siNum(L.scenes && L.scenes.files) + siNum(L.images && L.images.files);
+  return addable > 0 && addable > inVault;
+}
+
+/** The few words beside Add to my library; while adding the files is step 1, this is step 2. */
+function siApplyHint(first) {
+  return first
+    ? 'Step 2, after that: Add to my library copies the ticked details from Stash to your files in Vault.'
+    : 'Add to my library copies the ticked details from Stash to your files in Vault.';
+}
+
+/** Said on the Look (and with a result) when this Stash has pictures Vault cannot reach. */
+const SI_NO_PICTURES = 'Vault cannot reach the pictures of studios and people in this Stash: Stash keeps them in a separate folder, not in the library file Vault opened. '
+  + 'To bring them too, in Stash open Settings, then Tasks, and choose Download backup. Then choose that backup file here.';
+
+/** This Stash has studio or people pictures, and none can be reached from what was opened (lib/stash/source.js blobs.storage). */
+function siPicturesOut(look) {
+  const s = (look && look.stash) || {};
+  const c = s.pictureCount || {};
+  return s.pictures === 'none' && (siNum(c.studios) + siNum(c.people)) > 0;
+}
+
 /** Everything the Look step shows once the job is ready. */
 function siLookHtml(look, ticked, added = null) {
   const L = look || {};
@@ -555,6 +658,9 @@ function siLookHtml(look, ticked, added = null) {
   const moved = siNum(sc.byMapping) + siNum(sc.byHash) + siNum(im.byMapping) + siNum(im.byHash);
   const niv = L.notInVault || {};
   const missing = Math.max(0, siNum(niv.count) - siNum(niv.inTrash) - siNum(niv.inVault));
+  // The tile counts files, as the box under it and "Add them to Vault" do (niv.files, lib/stash/plan.js).
+  const nf = niv.files || null;
+  const missingFiles = nf ? Math.max(0, siNum(nf.count) - siNum(nf.inTrash) - siNum(nf.inVault)) : missing;
   let h = '';
 
   if (L.stash && L.stash.newer) {
@@ -562,16 +668,18 @@ function siLookHtml(look, ticked, added = null) {
   }
   h += `<div class="si-tiles">
       <div><b>${siN(found)}</b><span>${siEsc(siItemWord(found, sc, im))} found in your library</span></div>
-      <div><b>${siN(moved)}</b><span>of those found under a new name or folder</span></div>
-      <div><b>${siN(missing)}</b><span>not in Vault yet</span></div>
+      ${moved > 0 ? `<div><b>${siN(moved)}</b><span>of those found under a new name or folder</span></div>` : ''}
+      <div><b>${siN(missingFiles)}</b><span>${nf ? `${missingFiles === 1 ? 'file' : 'files'} not in Vault yet` : 'not in Vault yet'}</span></div>
     </div>`;
   const vaultFiles = siNum(sc.files) + siNum(im.files);
   if (vaultFiles > found) {
     h += `<p class="share-mut share-small si-filesnote">${siEsc(`They are ${siPlural(vaultFiles, 'file', 'files')} in Vault: a Stash scene can have more than one file.`)}</p>`;
   }
+  // Pictures Vault cannot reach (a Stash database picked on its own that keeps them in a folder elsewhere).
+  if (siPicturesOut(L)) h += `<p class="share-mut share-small si-note si-nopics">${siEsc(SI_NO_PICTURES)}</p>`;
   if (siNum(im.total) > 0) {
     const line = (k, label) => `<tr><th scope="row">${label}</th><td>${siN(k.total)}</td><td>${siN(k.matched)}</td><td>${siN(siNum(k.byMapping) + siNum(k.byHash))}</td><td>${siN(k.notInVault)}</td></tr>`;
-    h += `<details class="si-fold"><summary>Videos and images apart</summary>
+    h += `<details class="si-fold"><summary>Videos and images counted separately</summary>
         <table class="si-split"><thead><tr><th></th><th scope="col">In Stash</th><th scope="col">Found</th><th scope="col">New name or folder</th><th scope="col">Not in Vault yet</th></tr></thead>
         <tbody>${line(sc, 'Videos')}${line(im, 'Images')}</tbody></table>
       </details>`;
@@ -581,15 +689,23 @@ function siLookHtml(look, ticked, added = null) {
     const moreMaps = maps.length - Math.min(3, maps.length) + siNum(L.moreMappings);
     h += `<p class="share-mut si-map">${maps.slice(0, 3).map(m => `Stash's <code>${siEsc(m.from)}</code> is your <code>${siEsc(m.to)}</code>.`).join(' ')}${moreMaps > 0 ? ` And ${siPlural(moreMaps, 'more folder', 'more folders')}.` : ''}</p>`;
   }
-  if (missing > 0 || siNum(niv.inTrash) > 0 || siNum(niv.inVault) > 0 || (L.handMappings || []).length || added) h += siMissingHtml(niv, L.handMappings || [], added);
+  const first = siFirstStep(L);
+  if (missing > 0 || siNum(niv.inTrash) > 0 || siNum(niv.inVault) > 0 || (L.handMappings || []).length || added) h += siMissingHtml(niv, L.handMappings || [], added, { first });
 
   const rows = siRows(L);
-  if (found === 0) {
+  if (!siNum(sc.total) && !siNum(im.total)) {
+    h += '<p class="si-note">This Stash library has no videos or images in it, so there is nothing to bring in.</p>';
+  } else if (found === 0) {
     h += siNum(niv.addable) > 0
-      ? '<p class="si-note">Add the files to Vault first. Their notes, ratings, views, people, studios and groups come with them.</p>'
+      ? '<p class="si-note">Add the files to Vault first. Then Add to my library brings in their notes, ratings, views, people, studios and groups.</p>'
       : '<p class="si-note">None of the files in this Stash are in Vault yet, so there is nothing to bring in for them. Studios, groups and people come with files.</p>';
   } else if (!rows.some(r => r.count > 0)) {
-    h += '<p class="si-note">Everything from this Stash is already in Vault. Adding again changes nothing.</p>';
+    // Something you deleted since an earlier import stays deleted: then not "everything is in Vault".
+    const gone = siNum(L.groups && L.groups.deleted) + siNum(L.studios && L.studios.deleted) + siNum(L.people && L.people.removed)
+      + ((L.savedFilters && L.savedFilters.fit) || []).filter((f) => f && f.deleted).length;
+    h += gone > 0
+      ? '<p class="si-note">Nothing new to bring in. What you deleted after an earlier import stays deleted, so adding again changes nothing.</p>'
+      : '<p class="si-note">Everything from this Stash is already in Vault. Adding again changes nothing.</p>';
   }
   h += `<div class="si-rows">${rows.map(r => siRowHtml(r, ticked)).join('')}</div>`;
   const noFit = (L.savedFilters && L.savedFilters.noFit) || [];
@@ -692,6 +808,15 @@ function siDoneHtml(job) {
     if (lines.length) h += `<p class="share-mut share-small">Added before it stopped:</p>${list(lines)}`;
   }
   if (skipped.length) h += `<div class="share-mut share-small">${list(skipped)}</div>`;
+  const r = j.result || {};
+  const picsFailed = siNum(r.studios && r.studios.picturesFailed) + siNum(r.people && r.people.pictures && r.people.pictures.failed);
+  if (picsFailed > 0 && siPicturesOut(j.look)) {
+    h += `<p class="share-mut share-small si-nopics">${siEsc(`${picsFailed === 1 ? 'That picture' : 'Those pictures'} could not be used because Stash keeps its pictures in a separate folder, not in the library file Vault opened. `
+      + 'To bring the pictures of people, in Stash open Settings, then Tasks, and choose Download backup. Then choose that backup file here and add again.')}</p>`;
+  }
+  // Where the tags went: the Library's Tags filter is a different thing, so say where to find them.
+  const tn = r.tagsNotes || {};
+  if (j.state === 'done' && siNum(tn.added) + siNum(tn.updated) > 0) h += `<p class="share-mut share-small si-tagswhere">${siEsc(SI_TAGS_DONE)}</p>`;
   return h;
 }
 
@@ -769,7 +894,9 @@ async function siLoadFound(st) {
   st.m.q('[data-si-found]').innerHTML = siFoundHtml(found, 0);
   // Nothing found: Choose a file is the way on, so it is the main button.
   st.m.q('[data-si-pick]').classList.toggle('vault-btn-primary', !found.length);
-  shareFocus(st.m.q('[data-si-use]') || st.m.q('[data-si-pick]'));
+  // With nothing found above it, there is no "or".
+  st.m.q('[data-si-choose-head]').textContent = found.length ? 'Or choose a file' : 'Choose a file';
+  if (st.step === 'open') shareFocus(st.m.q('[data-si-use]') || st.m.q('[data-si-pick]'));
 }
 
 /** Start the Look (POST /api/stash/open) and follow it. */
@@ -782,6 +909,11 @@ async function siOpenGo(st, from) {
   catch (e) {
     if (st.m.closed) return;
     siBusy(st, false);
+    // An import already runs (started in another window): show it here, with its Cancel.
+    if (e.code === 'STASH_BUSY' && await siResume(st)) {
+      if (!st.m.closed && st.step === 'look') siSetErr(st.m.q('[data-si-err-look]'), SI_BUSY_HERE);
+      return;
+    }
     siSetErr(st.m.q('[data-si-err-open]'), e.message);
     if (e.code === 'STASH_NOT_FOUND_AGAIN') siLoadFound(st);
     return;
@@ -789,6 +921,7 @@ async function siOpenGo(st, from) {
   if (st.m.closed) return;
   siBusy(st, false);
   st.from = from;
+  st.owned = true;   // this window started the job
   st.ticked = {};
   st.m.q('[data-si-look]').innerHTML = '';
   st.m.q('[data-si-apply]').hidden = true;
@@ -833,6 +966,7 @@ async function siPickGo(st) {
 function siTake(st, job) {
   if (st.m.closed) return;
   st.job = job;
+  if (job) st.jobId = job.id;   // the job this window shows: closing it stops and closes only this one
   const m = st.m;
   if (!job) { siBackToOpen(st, 'The import was closed, maybe in another window. Open it again.'); return; }
   const s = job.state;
@@ -843,10 +977,13 @@ function siTake(st, job) {
     // A look again (files added, a folder placed): the counts are drawn anew when it is ready.
     m.q('[data-si-look]').hidden = true;
     m.q('[data-si-apply]').hidden = true;
+    m.q('[data-si-apply-hint]').hidden = true;
     st.lookShown = false;
     return;
   }
-  if (s === 'ready' || ((s === 'canceled' || s === 'failed') && st.step === 'look' && job.look)) {
+  // A look again or "Add them to Vault" that stopped keeps its Look (job.action, lib/stash/job.js).
+  const lookStopped = (s === 'canceled' || s === 'failed') && job.look && (st.step === 'look' || (job.action && job.action !== 'apply'));
+  if (s === 'ready' || lookStopped) {
     // Ready, or an Add that never started (refused) from a finished Look.
     m.q('[data-si-prog-look]').hidden = true;
     if (st.step !== 'look') siSetStep(st, 'look');
@@ -856,14 +993,16 @@ function siTake(st, job) {
       look.hidden = false;
       st.lookShown = true;
       siApplyEnabled(st);
+      // Files to add first (an empty Vault): Add them to Vault is the main button, this one stays usable.
+      const first = siFirstStep(job.look);
+      m.q('[data-si-apply]').classList.toggle('vault-btn-primary', !first);
       m.q('[data-si-apply]').hidden = false;
+      m.q('[data-si-apply-hint]').textContent = siApplyHint(first);
+      m.q('[data-si-apply-hint]').hidden = false;
       siSetErr(m.q('[data-si-err-look]'), s === 'failed' && job.error ? job.error.message : (st.pendingErr || ''));
       st.pendingErr = null;
       // Files were just added: the library shows them.
       if (job.added && siNum(job.added.files) > 0 && st.addedSeen !== job.added) { st.addedSeen = job.added; siAfterAdd(); }
-      // Nothing found yet but files to add: that button is the next step.
-      const first = !siNum(job.look.scenes && job.look.scenes.matched) && !siNum(job.look.images && job.look.images.matched)
-        && siNum(job.look.notInVault && job.look.notInVault.addable) > 0;
       shareFocus(m.q(st.focusAfter || (first ? '[data-si-addmissing]' : '[data-si-apply]')) || m.q('[data-si-apply]'));
       st.focusAfter = null;
     }
@@ -890,12 +1029,89 @@ function siTake(st, job) {
   siSetStep(st, 'add');
   if (!running && !st.finishedShown) {
     st.finishedShown = true;
+    siSeen(job, true);
     if (siResultLines(job.result).length) siAfterAdd();
     shareFocus(m.q('[data-si-close-done]'));
   }
 }
 
 const siRunning = (job) => !!job && ['opening', 'looking', 'adding', 'applying', 'previewing', 'takingOut'].includes(job.state);
+
+/* ── Coming back to a job: the window shows what runs or just finished ── */
+
+const SI_SEEN_KEY = 'vault.stashImport.seen';
+const SI_BUSY_HERE = 'An import from Stash was already running, so Vault shows it here.';
+let _siSeenMem = '';
+
+/** Has this finished job's result been shown (mark: it is being shown now)? Per job and finish time. */
+function siSeen(job, mark = false) {
+  const key = job && job.id ? `${job.id}|${job.finishedAt || ''}` : '';
+  if (mark) {
+    _siSeenMem = key;
+    try { localStorage.setItem(SI_SEEN_KEY, key); } catch { /* the memory copy does */ }
+    return true;
+  }
+  let seen = _siSeenMem;
+  try { seen = localStorage.getItem(SI_SEEN_KEY) || seen; } catch { /* the memory copy */ }
+  return !!key && seen === key;
+}
+
+/** A take-out that runs (started in another window or before a reload): follow it on the Open step. */
+async function siTakeOutWatch(st, job) {
+  st.job = job;
+  st.jobId = job.id;
+  siBusy(st, true);
+  const name = job.takeout && job.takeout.name ? job.takeout.name : 'an earlier import';
+  siTakeOutStatus(st, `Taking out ${name}.`);
+  let line = '';
+  try {
+    const end = await siWaitJob(st, ['previewed', 'done', 'failed', 'canceled']);
+    if (!end || end.state === 'previewed') line = '';
+    else if (end.state === 'done') { siSeen(end, true); line = siTakeOutDone(end.takeout && end.takeout.result); }
+    else {
+      siSeen(end, true);
+      const why = end.state === 'canceled' && !(end.error && end.error.code === 'VAULT_LOCKED') ? 'Stopped.' : ((end.error && end.error.message) || 'Something went wrong while taking it out.');
+      line = `${why} What was taken out so far stays out. Take it out again to finish.`;
+    }
+  } catch (e) { line = e.message; }
+  if (st.m.closed) return;
+  siBusy(st, false);
+  if (line) siAfterAdd();
+  await siLoadImports(st, line || null);
+}
+
+/**
+ * When the window opens (or Open is refused as busy): ask the server for its
+ * one job and show it. Opening, looking, adding files or adding to the
+ * library: its progress, with Cancel. Ready: the Look. Finished and not shown
+ * yet: the result. A take-out: its progress on the Open step. -> true when a
+ * job is shown, false to stay on Open.
+ */
+async function siResume(st) {
+  let job = null;
+  try { job = (await siApi('GET', '/api/stash/job')).job; } catch { return false; }
+  // Something was started here meanwhile: that is what this window shows.
+  if (st.m.closed || !job || st.step !== 'open' || st.busy) return false;
+  const s = job.state;
+  if (job.kind === 'takeout') {
+    if (s === 'previewing' || s === 'takingOut') { await siLoadImports(st); siTakeOutWatch(st, job); return true; }
+    if ((s === 'done' || s === 'failed' || s === 'canceled') && !siSeen(job)) {
+      siSeen(job, true);
+      const line = s === 'done' ? siTakeOutDone(job.takeout && job.takeout.result)
+        : `${(job.error && job.error.message) || 'Taking it out stopped.'} What was taken out so far stays out. Take it out again to finish.`;
+      await siLoadImports(st, line);
+    }
+    return false;
+  }
+  const finished = s === 'done' || s === 'failed' || s === 'canceled';
+  if (finished && !job.look) return false;                                  // a Look that stopped: nothing changed
+  if (finished && job.action === 'apply' && siSeen(job)) return false;      // its result was shown already
+  st.lookShown = false;
+  st.finishedShown = false;
+  siTake(st, job);
+  siPoll(st);
+  return true;
+}
 
 /** Follow the job while it runs (GET /api/stash/job every SI_POLL_MS). */
 function siPoll(st) {
@@ -955,6 +1171,7 @@ async function siApplyGo(st, { again = false } = {}) {
     return;
   }
   st.finishedShown = false;
+  st.owned = true;   // this window started the Add
   siTake(st, r.job);
   siPoll(st);
 }
@@ -986,6 +1203,7 @@ async function siJobGo(st, url, body, errAt = '[data-si-err-look]') {
     siSetErr(st.m.q(errAt), e.message);
     return;
   }
+  st.owned = true;   // this window started this step
   siTake(st, r.job);
   siPoll(st);
 }
@@ -1029,18 +1247,25 @@ async function siWhereGo(st, from, btn, { orForget = false } = {}) {
 function stashImportOpen() {
   if (_siOpen && !_siOpen.m.closed) { shareFocus(_siOpen.m.q('[data-si-title]')); return _siOpen; }
   const st = {
-    step: 'open', found: null, chosen: 0, from: null, job: null, ticked: {}, lookShown: false,
+    step: 'open', found: null, chosen: 0, from: null, job: null, jobId: null, owned: false, ticked: {}, lookShown: false,
     finishedShown: false, lastOptions: null, busy: false, timer: null, m: null,
   };
   st.close = () => {
     clearTimeout(st.timer);
     const wasRunning = siRunning(st.job);
+    const id = st.jobId;
     st.m.close();
     if (_siOpen === st) _siOpen = null;
+    // Only a job this window started or showed: a job another window runs is left alone.
+    if (!id) return;
+    // A job this window only came back to (another window's, or its own before a reload)
+    // keeps running when the window closes: only its Cancel button stops it.
+    if (wasRunning && !st.owned) return;
     // Stop what runs, then forget the Stash library on the server (and a backup's temp copy).
+    // { id }: the server does nothing when its job is another one by now.
     (async () => {
-      if (wasRunning) { try { await siApi('POST', '/api/stash/cancel', {}); } catch { /* close stops it too */ } }
-      try { await siApi('POST', '/api/stash/close', {}); } catch { /* locked or gone: nothing held */ }
+      if (wasRunning) { try { await siApi('POST', '/api/stash/cancel', { id }); } catch { /* close stops it too */ } }
+      try { await siApi('POST', '/api/stash/close', { id }); } catch { /* locked or gone: nothing held */ }
     })();
   };
   st.m = shareModal({ id: 'siDlg', labelledBy: 'siTitle', cls: 'si-dlg', onEsc: st.close, html: siOpenHtml() });
@@ -1090,7 +1315,7 @@ function stashImportOpen() {
     } else if (t.matches('[data-si-typed-use]')) {
       const i = Number(t.dataset.siTypedUse);
       const input = m.q(`[data-si-typed-input="${i}"]`);
-      const to = input ? input.value.trim() : '';
+      const to = input ? siUnquote(input.value) : '';
       if (!to) { siSetErr(m.q('[data-si-err-look]'), 'Type the folder path first.'); if (input) input.focus(); return; }
       siJobGo(st, '/api/stash/mapping', { from: siUnreachable(st, i), to });
     } else if (t.matches('[data-si-change]')) {
@@ -1103,7 +1328,8 @@ function stashImportOpen() {
     }
   });
   siLoadFound(st);
-  siLoadImports(st);
+  // A job that runs or just finished (another window, a reload) is shown instead of the Open step.
+  (async () => { await siLoadImports(st); await siResume(st); })();
   return st;
 }
 
@@ -1112,5 +1338,6 @@ if (typeof module !== 'undefined' && module.exports) {
     SI_OPTION_KEYS, SI_PHASES, siRows, siOptions, siLookHtml, siResultLines, siSkippedLines, siDoneHtml,
     siFoundHtml, siPhaseText, siOpenHtml, siFolderOf, siApi, siMissingHtml, siFacesOffer,
     siImportsHtml, siTakeOutMessage, siTakeOutDone, siTakeOutLists,
+    siUnquote, siFirstStep, siPicturesOut, siSeen, siResume, siApplyHint, SI_NO_PICTURES, SI_TAGS_WHERE, SI_TAGS_DONE,
   };
 }

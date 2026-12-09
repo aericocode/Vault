@@ -101,8 +101,8 @@ test('openSource: a database opens read-only and reads; the file is not changed'
 
 test('openSource: schema too old, dirty, newer, not Stash, not a database', async () => {
   const d = dir();
-  smallLibrary(path.join(d, 'old.sqlite'), { version: 69 }).close();
-  await assert.rejects(source.openSource(path.join(d, 'old.sqlite')), (e) => e.code === 'STASH_TOO_OLD' && /Open it in Stash once/.test(e.message));
+  smallLibrary(path.join(d, 'old.sqlite'), { version: 66 }).close();
+  await assert.rejects(source.openSource(path.join(d, 'old.sqlite')), (e) => e.code === 'STASH_TOO_OLD' && /older than 0.27. Update Stash/.test(e.message));
   smallLibrary(path.join(d, 'dirty.sqlite'), { version: 85, dirty: true }).close();
   await assert.rejects(source.openSource(path.join(d, 'dirty.sqlite')), { code: 'STASH_DIRTY' });
   smallLibrary(path.join(d, 'v70.sqlite'), { version: 70 }).close();
