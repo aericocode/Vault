@@ -67,6 +67,9 @@ try { if (localStorage.getItem('vaultFacesMode') === 'studios') FT.mode = 'studi
 
 const ftEsc = (s) => escapeHtml(String(s ?? ''));
 const ftOnTab = () => typeof currentTab !== 'undefined' && currentTab === 'faces';
+// People only (faces.js facesPeopleOnly): people in files without a face, face search off or not set up.
+const ftOn = () => (typeof facesPeopleOn === 'function' ? facesPeopleOn() : facesReady());
+const ftLite = () => typeof facesPeopleOnly === 'function' && facesPeopleOnly();
 const ftView = () => document.getElementById('facesView');
 const ftPlural = (n, one, many) => `${Number(n).toLocaleString()} ${n === 1 ? one : many}`;
 
@@ -171,7 +174,7 @@ function ftApplyMode() {
   if (!main) return;
   const studios = FT.mode === 'studios';
   const studio = studios && typeof studiosOpenId === 'function' && studiosOpenId() != null;
-  const person = !studios && FT.personId != null && facesReady();
+  const person = !studios && FT.personId != null && ftOn();
   main.classList.toggle('faces-home', !person && !studio);
   main.classList.toggle('faces-person', person);
   main.classList.toggle('faces-studio', studio);
@@ -208,11 +211,12 @@ function facesTabStatusChanged(readyFlipped) {
   if (!ftOnTab() || FT.mode === 'studios') return;   // Studios do not need face search
   if (readyFlipped) {
     ftApplyMode();
-    if (FT.personId != null && facesReady()) ftRenderPerson();
+    if (FT.personId != null && ftOn()) ftRenderPerson();
     else ftRenderHome();
     if (typeof applyFilters === 'function') applyFilters();
     return;
   }
+  if (ftLite()) return;   // people only: nothing here moves by itself
   if (!facesReady()) {
     // Off (or still setting up): the intro card follows the switch.
     const view = ftView();
@@ -337,15 +341,19 @@ function ftRenderHome() {
   if (!view) return;
   ftApplyMode();
   if (FT.mode === 'studios') { studiosRender(); ftPaintSelBar(); return; }
-  if (!facesReady()) {
+  if (!ftOn()) {
     view.innerHTML = ftOffViewHtml();
     ftPaintSelBar();
     ftLoadWaitingCount(true);
     return;
   }
-  if (!view.querySelector('.ft-home')) {
+  const lite = ftLite();
+  const home = view.querySelector('.ft-home');
+  if (!home || home.classList.contains('ft-lite') !== lite) {
+    // People only: the grid and its tools, one line offering face search, and
+    // nothing that needs face models (checking strip, Same person?, sharing).
     view.innerHTML = `
-      <div class="ft-home">
+      <div class="ft-home${lite ? ' ft-lite' : ''}">
         <section class="ft-panel">
           <div class="ft-row">
             ${ftModeSegHtml()}
@@ -355,8 +363,9 @@ function ftRenderHome() {
             </label>
             <button class="ft-pill" type="button" id="ftSortBtn" aria-haspopup="menu"></button>
             ${ftSizeHtml('ftSize', 'people', 'Card size')}
-            <button class="ft-btn ghost ft-btn-md" type="button" data-ft-share aria-haspopup="menu">Share people${facesIcon('caret', 'ft-caret') || ' ▾'}</button>
+            ${lite ? '' : `<button class="ft-btn ghost ft-btn-md" type="button" data-ft-share aria-haspopup="menu">Share people${facesIcon('caret', 'ft-caret') || ' ▾'}</button>`}
           </div>
+          ${lite ? ftLiteLineHtml() : ''}
           <div class="ft-row ft-chips" id="ftChips" role="group" aria-label="Show"></div>
           <div class="ft-row ft-wait-row" hidden></div>
           <div class="ft-checking" id="ftStrip" hidden></div>
@@ -434,6 +443,7 @@ function ftPaintChips() {
 function ftPaintStrip() {
   const el = document.getElementById('ftStrip');
   if (!el) return;
+  if (ftLite()) { el.hidden = true; el.innerHTML = ''; return; }
   const s = facesStatus || {};
   const c = s.counts || {};
   const q = s.queue || {};
@@ -473,8 +483,15 @@ async function ftQueue(act) {
   else await facesRefreshStatus();
 }
 
+/** People only: the one line offering face search (it finds their faces in your files). */
+function ftLiteLineHtml() {
+  const setup = !!(facesStatus && facesStatus.enabled);
+  return `<div class="ft-row ft-lite-line"><button type="button" class="ft-link" data-ft-turnon>${setup ? 'Finish setting up face search' : 'Turn on face search'}</button>
+    <span>to find their faces in your photos and videos.</span></div>`;
+}
+
 async function ftLoadPeople() {
-  if (!facesReady()) return;
+  if (!ftOn()) return;
   const seq = ++FT.seq;
   const qs = new URLSearchParams({ filter: FT.filter, sort: FT.sort, q: FT.q, offset: '0', limit: String(FT.limit) });
   let r;
@@ -501,7 +518,7 @@ async function ftLoadPeople() {
 /** "18 people" in the header while the tab is showing; database.js asks first. */
 function facesHeaderCount() {
   if (ftOnTab() && FT.mode === 'studios') return typeof studiosHeaderCount === 'function' && studiosHeaderCount();
-  if (!ftOnTab() || !facesReady() || !FT.counts) return false;
+  if (!ftOnTab() || !ftOn() || !FT.counts) return false;
   const el = document.getElementById('totalCount');
   if (el) el.textContent = ftPlural(Number(FT.counts.all || 0), 'person', 'people');
   return true;
@@ -791,6 +808,7 @@ function ftPaintReview({ refocus = false, pairEl = null } = {}) {
   // A name field is open in the strip: repaint when it closes.
   if (FT.naming && el.contains(FT.naming.host)) { FT.reviewDirty = true; return; }
   FT.reviewDirty = false;
+  if (ftLite()) { el.hidden = true; el.innerHTML = ''; return; }   // people only: no "Same person?"
   const a = document.activeElement;
   const hadFocus = refocus || (a && a !== document.body && el.contains(a));
   const fromPair = pairEl || (hadFocus && a && a.closest ? a.closest('.ft-pair') : null);
@@ -1018,6 +1036,7 @@ async function ftFacesOf(id) {
 }
 
 function ftFlipStart(tile) {
+  if (ftLite()) return;   // people only: no faces to flip through
   if (ftFlip && ftFlip.tile === tile) return;
   ftFlipStop();
   const id = Number(tile.dataset.person);
@@ -1549,7 +1568,7 @@ function ftClosePerson() {
 function ftRenderPerson() {
   const view = ftView();
   if (!view) return;
-  if (!facesReady()) { ftRenderHome(); return; }
+  if (!ftOn()) { ftRenderHome(); return; }
   view.innerHTML = '<div class="ft-person" id="ftPerson"></div>';
   ftPaintPerson();
   ftLoadPerson();
@@ -1575,9 +1594,12 @@ async function ftLoadPerson() {
     FT.person = person;
     if (typeof renderSelectionBar === 'function') renderSelectionBar();   // "Remove selected from <name>"
     if (!FT.counts) ftLoadPeople();   // the header's people count (opened straight into a person)
-    if (!FT.might || FT.might.personId !== id) ftLoadMight();
-    if (!FT.check || FT.check.personId !== id) ftLoadCheck();
-    if (!FT.namedAlso || FT.namedAlso.personId !== id) ftLoadNamedAlso(id);
+    // People only: "Might also be", "Check faces" and names in files need face search.
+    if (!ftLite()) {
+      if (!FT.might || FT.might.personId !== id) ftLoadMight();
+      if (!FT.check || FT.check.personId !== id) ftLoadCheck();
+      if (!FT.namedAlso || FT.namedAlso.personId !== id) ftLoadNamedAlso(id);
+    }
     FT.fileIds = (files.ids || []);
     FT.fileInfo = files.files || {};
     ftPaintPerson();
@@ -1635,7 +1657,8 @@ function ftPaintPerson() {
       <b class="ft-crumb-name${name ? '' : ' ft-muted'}">${name ? ftEsc(name) : 'Not named yet'}</b>${p.hidden ? '<span class="ft-tag">Hidden</span>' : ''}</div>
     <aside class="ft-head ft-side" aria-label="Profile">
       <div class="ft-info">
-        <button class="ft-cover" type="button" data-ft-cover aria-haspopup="dialog" aria-label="Change photo">${ftCropImg(p.coverUrl)}<span class="ft-cover-cap">Change photo</span></button>
+        ${ftLite() ? `<div class="ft-cover">${ftCropImg(p.coverUrl)}</div>`
+          : `<button class="ft-cover" type="button" data-ft-cover aria-haspopup="dialog" aria-label="Change photo">${ftCropImg(p.coverUrl)}<span class="ft-cover-cap">Change photo</span></button>`}
         <div class="ft-title" id="ftTitle">
           ${name ? `<h1>${ftEsc(name)}</h1>` : '<h1 class="ft-muted">Not named yet</h1>'}
           <button class="ft-icon-btn" type="button" data-ft-rename aria-label="${name ? 'Rename' : 'Add a name'}" title="${name ? 'Rename' : 'Add a name'}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" style="stroke: var(--text-secondary)" stroke-width="2" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path></svg></button>
@@ -1644,6 +1667,7 @@ function ftPaintPerson() {
         <div class="ft-stats"><span class="ft-stats-full">${ftEsc(stats.join(' · '))}</span><span class="ft-stats-short" title="${ftEsc(stats.join(' · '))}" aria-label="${ftEsc(stats.join(' · '))}">${ftEsc([stats[0], ...(t ? [`${t} on screen`] : [])].join(' · '))}</span></div>
         ${ftFromPack(p) ? FT_FROM_PACK_HTML : ''}
         ${ftPackNamedHtml(p)}
+        ${ftLite() ? ftLiteLineHtml() : ''}
         <div class="ft-named-also" id="ftNamedAlso"${ftNamedAlsoHtml() ? '' : ' hidden'}>${ftNamedAlsoHtml()}</div>
         <div class="ft-acts">
           <button class="ft-btn ft-btn-md" type="button" data-ft-play="0">${facesIcon('play', 'ft-bico') || '▶'} Play all</button>
@@ -1771,6 +1795,7 @@ const FT_DETAILS = [
   { key: 'studio', label: 'Studio', add: 'Add to a studio' },   // the studio picker, not a field
   { key: 'years', label: 'Years active', add: 'Add years' },
   { key: 'born', label: 'Born', add: 'Add a birth date' },
+  { key: 'measure', label: 'Measurements', add: 'Add measurements' },
   { key: 'links', label: 'Links', add: 'Add a link' },
   { key: 'desc', label: 'Description', add: 'Add a description' },
   { key: 'notes', label: 'Notes', add: 'Add a note (only for you)' },
@@ -1796,6 +1821,7 @@ function ftDetailNow(p, key) {
     case 'studio': return { studios: (p.studios || []).map(s => s.id) };
     case 'years': return { yearStart: p.yearStart ?? null, yearEnd: p.yearEnd ?? null };
     case 'born': return { born: p.born || null };
+    case 'measure': return { measurements: p.measurements || '' };
     case 'links': return { urls: ftLinkLines(p.urls) };
     case 'desc': return { description: p.description || '' };
     case 'notes': return { notes: p.notes || '' };
@@ -1813,6 +1839,7 @@ function ftDetailValueHtml(p, key) {
     }
     case 'years': return ftEsc(stYears(p.yearStart, p.yearEnd));
     case 'born': return p.born ? ftEsc(stBorn(p.born)) : '';
+    case 'measure': return p.measurements ? ftEsc(p.measurements) : '';
     case 'links': return stLinksHtml(p.urls);
     case 'desc': return p.description ? `<span class="ft-dtext">${ftEsc(p.description)}</span>` : '';
     case 'notes': return p.notes ? `<span class="ft-dtext">${ftEsc(p.notes)}</span>` : '';
@@ -1876,6 +1903,7 @@ function ftStartDetailEdit(key) {
     case 'aka': field = `<input class="ft-din m-field st-pm-field" id="${id}" type="text" data-st-aliases placeholder="${ST_ALIAS_PH}" value="${ftEsc(stAliasText(p))}">`; hint = `Separate names with commas. ${hint}`; break;
     case 'years': field = `<span class="ft-dyears"><input class="ft-din m-field" id="${id}" type="text" inputmode="numeric" maxlength="4" placeholder="Year" value="${v.yearStart ?? ''}"><span class="ft-dto">to</span><input class="ft-din m-field" id="${id}b" type="text" inputmode="numeric" maxlength="4" placeholder="Now" aria-label="Last year" value="${v.yearEnd ?? ''}"></span>`; break;
     case 'born': field = `<input class="ft-din m-field" id="${id}" type="text" maxlength="10" placeholder="1961-08-04" value="${ftEsc(v.born || '')}">`; hint = `1961, 1961-08 or 1961-08-04. ${hint}`; break;
+    case 'measure': field = `<input class="ft-din m-field st-pm-field" id="${id}" type="text" maxlength="200" placeholder="86-61-89" value="${ftEsc(v.measurements || '')}">`; break;
     case 'links': field = area(v.urls.join('\n'), 'https://', 2, false); hint = `One per line. ${lines}`; break;
     case 'desc': field = area(v.description, '', 3, true); hint = lines; break;
     case 'notes': field = area(v.notes, 'Only you see this', 3, true); hint = lines; break;
@@ -1927,6 +1955,8 @@ async function ftSaveDetail(st, byKey) {
     const b = val('input').trim();
     bad = ftBornError(b);
     patch = { born: b || null };
+  } else if (key === 'measure') {
+    patch = { measurements: val('input').replace(/\s+/g, ' ').trim() };
   } else if (key === 'links') {
     const l = stReadLinks(val('textarea'));
     bad = l.error || stTextTooLong([val('textarea')]);
@@ -1993,7 +2023,7 @@ async function ftReloadPersonDetails() {
   ftPaintPerson();
 }
 
-/** S5: Edit details (name, other names, years, born, links, description, notes). */
+/** S5: Edit details (name, other names, years, born, measurements, links, description, notes). */
 function ftEditDetails() {
   const p = FT.person;
   if (!p || typeof stOverlay !== 'function') return;
@@ -2005,6 +2035,7 @@ function ftEditDetails() {
       ${stAliasField('pdAka', p, 'Search finds them by any of these.')}
       ${stYearsInputs('pdY1', 'pdY2', p.yearStart, p.yearEnd)}
       <div><label class="st-lbl" for="pdBorn">Born (optional)</label><input class="st-in" id="pdBorn" type="text" maxlength="10" value="${v(p.born)}" placeholder="1961-08-04, 1961-08 or 1961"></div>
+      <div><label class="st-lbl" for="pdMeasure">Measurements (optional)</label><input class="st-in st-pm-field" id="pdMeasure" type="text" maxlength="200" value="${v(p.measurements)}" placeholder="86-61-89"></div>
       ${stLinksField('pdLinks', p.urls, 'Links')}
       <div><label class="st-lbl" for="pdDesc">Description</label><textarea class="st-in st-pm-field" id="pdDesc">${v(p.description)}</textarea></div>
       <div><label class="st-lbl" for="pdNotes">Notes (only for you)</label><textarea class="st-in st-pm-field" id="pdNotes">${v(p.notes)}</textarea></div>
@@ -2032,6 +2063,7 @@ function ftEditDetails() {
       aliases: stReadAliases(val('pdAka')),
       urls: links.list, description: val('pdDesc').trim(), notes: val('pdNotes').trim(),
       yearStart: yrs.a, yearEnd: yrs.b, born: born || null,
+      measurements: val('pdMeasure').replace(/\s+/g, ' ').trim(),
     };
     if (name !== (p.name || '')) patch.name = name;
     if (p.name && !name) {
@@ -2139,6 +2171,18 @@ function ftMoreMenu(anchor) {
   if (!p) return;
   const r = anchor.getBoundingClientRect();
   const cover = () => document.querySelector('#ftPerson [data-ft-cover]') || anchor;
+  // People only: what needs no face model (no "find more", photo, merge or "Not a face").
+  // A person with no face at all (in files only through an import, or just a name) can be removed.
+  const remove = p.hasFaces === false ? [{ label: 'Remove this person', run: () => ftRemovePerson(p) }] : [];
+  if (ftLite()) {
+    facesMenu(r.left, r.bottom + 4, [
+      { label: 'Edit details', run: () => ftEditDetails() },
+      ...(typeof stAddPersonToStudio === 'function' ? [{ label: 'Add to a studio', run: () => stAddPersonToStudio(anchor, FT.person) }] : []),
+      { label: p.hidden ? 'Unhide this person' : 'Hide this person', run: () => ftHidePerson(!p.hidden) },
+      ...remove,
+    ]);
+    return;
+  }
   facesMenu(r.left, r.bottom + 4, [
     { label: 'Edit details', run: () => ftEditDetails() },
     { label: 'Find more that might be them', run: () => ftFindMore() },
@@ -2147,7 +2191,36 @@ function ftMoreMenu(anchor) {
     { label: p.hidden ? 'Unhide this person' : 'Hide this person', run: () => ftHidePerson(!p.hidden) },
     { label: 'Merge with…', run: () => ftMergeWith(anchor) },
     { label: 'Not a face', run: async () => { if (await ftNotAFace([p])) ftClosePerson(); } },
+    ...remove,
   ]);
+}
+
+/**
+ * The question before removing a person with no face (the person page, Names
+ * waiting): what goes, and that their files stay. files = files they are in.
+ */
+function ftRemoveAskHtml(name, files) {
+  const who = name ? `<b class="ft-pm-name">${ftEsc(name)}</b>` : 'This person';
+  const off = files > 0 ? `, and taken off ${files === 1 ? 'the file' : `the ${Number(files).toLocaleString()} files`} they are in. The files themselves stay in your library` : '';
+  return `<p class="vault-modal-hint">${who} is removed from Vault, with their other names, links, details, studios and any face fingerprints from a people pack${off}. This cannot be undone.</p>`;
+}
+
+/** "Remove this person" on the person page: after a yes, the person goes and the page closes. */
+async function ftRemovePerson(p) {
+  if (!p || p.hasFaces) return;
+  const ok = await facesAsk({
+    title: ftPrivate() || !p.name ? 'Remove this person?' : `Remove ${p.name}?`,
+    html: ftRemoveAskHtml(ftPrivate() ? '' : p.name, p.files || 0),   // names private: the text says "This person" too
+    buttons: [{ label: 'Cancel', value: null }, { label: 'Remove person', value: 'go', danger: true }],
+  });
+  if (!ok) return;
+  try { await ftApi(`/api/faces/names/${p.id}/remove`, { method: 'POST' }); }
+  catch (err) { facesToastError(err); return; }
+  showToast(ftPrivate() || !p.name ? 'Person removed.' : `Removed ${p.name}.`);
+  if (FT.personId === p.id) ftClosePerson();
+  ftLoadWaitingCount(true);
+  // The last person in files without a face: people only may be over.
+  if (typeof facesRefreshStatus === 'function') facesRefreshStatus();
 }
 
 async function ftHidePerson(hidden) {
@@ -2569,10 +2642,20 @@ async function ftRemoveSelected() {
   if (!ok || FT.personId !== personId) return;
   const undos = [];
   let gone = false;
+  // Files with a face of theirs go through "Not this person" (its link goes too); files they are
+  // in only through a link (lib/faces/file-links.js) have the link taken off.
+  const linkOnly = (id) => !!FT.fileInfo[id] && !!FT.fileInfo[id].linked && !(FT.fileInfo[id].groupIds || []).length;
+  const faced = ids.filter(id => !linkOnly(id));
+  const linked = ids.filter(linkOnly);
   try {
-    for (let i = 0; i < ids.length; i += 500) {
-      const r = await ftApi(`/api/faces/people/${personId}/not-in`, { method: 'POST', json: { mediaIds: ids.slice(i, i + 500) } });
-      if (r.undo) undos.push(r.undo);
+    for (let i = 0; i < faced.length && !gone; i += 500) {
+      const r = await ftApi(`/api/faces/people/${personId}/not-in`, { method: 'POST', json: { mediaIds: faced.slice(i, i + 500) } });
+      if (r.undo) undos.push({ kind: 'restore', undo: r.undo });
+      if (!r.person) gone = true;
+    }
+    for (let i = 0; i < linked.length && !gone; i += 500) {
+      const r = await ftApi(`/api/faces/people/${personId}/unlink`, { method: 'POST', json: { mediaIds: linked.slice(i, i + 500) } });
+      if (r.undo) undos.push({ kind: 'unlink/undo', undo: r.undo });
       if (!r.person) gone = true;
     }
   } catch (err) { facesToastError(err); if (FT.personId === personId) ftLoadPerson(); return; }
@@ -2591,8 +2674,8 @@ async function ftRemoveSelected() {
     // Each batch's exact state before, newest first.
     let changed = 0;
     try {
-      for (const undo of undos.reverse()) {
-        const u = await ftApi(`/api/faces/people/${personId}/restore`, { method: 'POST', json: { undo } });
+      for (const { kind, undo } of undos.reverse()) {
+        const u = await ftApi(`/api/faces/people/${personId}/${kind}`, { method: 'POST', json: { undo } });
         changed += (u && u.changed) || 0;
       }
     } catch (err) { facesToastError(err); return; }
@@ -2604,12 +2687,55 @@ async function ftRemoveSelected() {
 
 /* ── Person grid tiles: "from 0:04", "Not this person" ─────────────────── */
 
+/**
+ * "Not in this file" on a file the person is in only through a link
+ * (lib/faces/file-links.js): the link goes and stays gone (an import does not
+ * put it back), with Undo.
+ */
+async function facesNotInFile(mediaId) {
+  const personId = FT.personId;
+  if (personId == null || !(FT.fileIds || []).includes(mediaId)) return;
+  const p = FT.person;
+  let r;
+  try { r = await ftApi(`/api/faces/people/${personId}/unlink`, { method: 'POST', json: { mediaIds: [mediaId] } }); }
+  catch (err) { facesToastError(err); if (FT.personId === personId) ftLoadPerson(); return; }
+  if (!r.person) {
+    if (typeof hideUndoToast === 'function') hideUndoToast();
+    showToast('That was their last file, so they are no longer in Faces.');
+    if (FT.personId === personId) ftClosePerson();
+    return;
+  }
+  if (FT.personId === personId) {
+    const at = FT.fileIds.indexOf(mediaId);
+    if (at >= 0) FT.fileIds.splice(at, 1);
+    delete FT.fileInfo[mediaId];
+    if (FT.person) ftMergePerson(r.person);
+    ftPaintPerson();
+    applyFilters({ keepPage: true });
+  }
+  if (!r.undo) return;
+  const name = ftPrivate() ? '' : ftName(r.person || p);
+  showUndoToast(name ? `Took this file off ${ftEsc(name)}.` : 'Took this file off this person.', async () => {
+    try { await ftApi(`/api/faces/people/${personId}/unlink/undo`, { method: 'POST', json: { undo: r.undo } }); }
+    catch (err) { facesToastError(err); return; }
+    if (FT.personId === personId) ftLoadPerson();
+  }, 8000);
+}
+
 function facesTileExtrasHtml(media) {
   // Library: the face results' tags (faces.js).
   if (!ftOnTab()) return typeof facesResultTagHtml === 'function' ? facesResultTagHtml(media) : '';
   if (FT.mode !== 'people' || FT.personId == null || !media) return '';
   const info = FT.fileInfo[media.id];
   if (!info) return '';
+  // In the file without a face of theirs (said by the user or an import):
+  // a plain label, and no "Not this person" (that takes faces out).
+  if (ftLite() || (info.linked && !(info.groupIds || []).length)) {
+    if (!info.linked || (info.groupIds || []).length) return '';   // people only: no "Not this person" (it takes faces out)
+    // In the file without a face of theirs: a plain label, and "Not in this file" takes the link off.
+    return `<span class="ft-linked" title="This person was added to this file by hand or by an import. Vault has not found their face in it.">No face found yet</span><button class="ft-notme" type="button" onclick="event.stopPropagation(); facesNotInFile(${media.id})"
+    title="This person is not in this file" aria-label="Not in this file">${facesIcon('close', 'ft-notme-ico') || '✕'}<span class="ft-notme-text"> Not in this file</span></button>`;
+  }
   // Same rule as facesStartAt: under a second is just the start of the file.
   const from = media.media_type === 'video' && info.firstTimeS != null && info.firstTimeS >= 1
     ? `<span class="ft-from" title="This person first shows up at ${ftTime(info.firstTimeS)}">${facesIcon('play', 'ft-from-ico') || '▶'} from ${ftTime(info.firstTimeS)}</span>` : '';
@@ -2640,6 +2766,7 @@ async function facesNotThisPerson(mediaId) {
     if (FT.personId === personId) ftClosePerson();
     return;
   }
+  // A link to the file (lib/faces/file-links.js) went with its faces.
   if (FT.personId === personId) {
     const at = FT.fileIds.indexOf(mediaId);
     if (at >= 0) FT.fileIds.splice(at, 1);
@@ -2978,7 +3105,7 @@ async function ftWaitRemove(id) {
   if (!p) return;
   const ok = await facesAsk({
     title: ftPrivate() ? 'Remove this name?' : `Remove ${p.name}?`,
-    html: `<p class="vault-modal-hint"><b class="ft-pm-name">${ftEsc(p.name)}</b> has no faces in Faces. The name, its other names, links, studios and any face fingerprints from a people pack are removed. This cannot be undone.</p>`,
+    html: ftRemoveAskHtml(ftPrivate() ? '' : p.name, p.files || 0),   // names private: the text says "This person" too
     buttons: [{ label: 'Cancel', value: null }, { label: 'Remove name', value: 'go', danger: true }],
   });
   if (!ok) return;
@@ -2993,6 +3120,8 @@ async function ftWaitRemove(id) {
   if (count) count.textContent = Number(FT_WAIT.all).toLocaleString();
   ftPaintWaitingPill();
   document.getElementById('ftWaitSearch')?.focus();
+  // They were in files: the grid and people only follow.
+  if (p.files) { if (typeof facesRefreshStatus === 'function') facesRefreshStatus(); ftLoadPeople(); }
 }
 
 /* Person page: "Also named in N files where Vault found no face of them". */
@@ -3157,7 +3286,7 @@ function ftWire() {
     const p = FT.people.find(x => x.id === id) || (FT.pin && FT.pin.id === id ? FT.pin : null);
     if (!p) return;
     e.preventDefault();
-    facesMenu(e.clientX, e.clientY, [
+    facesMenu(e.clientX, e.clientY, ftLite() ? [{ label: 'Open', run: () => facesOpenPerson(id) }] : [
       { label: 'Open', run: () => facesOpenPerson(id) },
       { label: 'Not a face', run: async () => {
         if (!await ftNotAFace([p])) return;

@@ -83,6 +83,20 @@ function facesReady() {
   return !!(facesStatus && facesStatus.enabled && facesStatus.modelsReady);
 }
 
+/**
+ * People only: face search is off or not set up yet, and a named person is
+ * in files without a face (a Stash import, lib/faces/file-links.js). The
+ * Faces tab then shows the people list and person pages, and a file's People
+ * row shows those people; everything that needs face models stays hidden.
+ */
+function facesPeopleOnly() {
+  return !facesReady() && !!(facesStatus && facesStatus.linkedPeople);
+}
+/** The people list, person pages and People rows show (with face search, or people only). */
+function facesPeopleOn() {
+  return facesReady() || facesPeopleOnly();
+}
+
 /* ── Look helpers: line icons (player-lib/icons.js) with plain fallbacks ── */
 
 /** One line icon, or '' when icons.js is missing. */
@@ -132,12 +146,12 @@ async function facesRefreshStatus({ background = true } = {}) {
 }
 
 function facesSetStatus(s) {
-  const was = facesReady();
+  const was = `${facesReady()}|${facesPeopleOn()}`;
   const prev = facesStatus;
   facesStatus = s;
   // Only the first setup: a face model download later runs with modelsReady already true.
   if (prev && !prev.modelsReady && prev.download && prev.download.running && s.modelsReady) showToast('Face search is ready.');
-  const flipped = was !== facesReady();
+  const flipped = was !== `${facesReady()}|${facesPeopleOn()}`;
   if (flipped) facesApplyState();
   facesSettingsPaint();
   if (typeof facesTabStatusChanged === 'function') facesTabStatusChanged(flipped);
@@ -148,6 +162,7 @@ function facesSetStatus(s) {
 function facesApplyState() {
   const on = facesReady();
   if (!on) {
+    // People only: the People rows are drawn again below, with linked people alone.
     document.querySelectorAll('.faces-section').forEach(el => el.remove());
     facesCloseMenu();
     facesClosePopover();
@@ -155,7 +170,7 @@ function facesApplyState() {
     if (facesFocus && typeof clearFocusIds === 'function') clearFocusIds();
     facesInfo.clear();
   }
-  if (on) facesAddToOpenSurfaces();
+  if (facesPeopleOn()) facesAddToOpenSurfaces();
   const btn = document.getElementById('facesFrameBtn');
   if (btn) btn.hidden = !on;
   if (typeof renderFilterChipRow === 'function') renderFilterChipRow();
@@ -172,7 +187,7 @@ function facesApplyState() {
  * library modal and the player sidebar can both be open (see musicBoxes).
  */
 function renderFacesSection(media) {
-  if (!facesReady() || !media || !FACES_KINDS.includes(media.media_type)) return '';
+  if (!facesPeopleOn() || !media || !FACES_KINDS.includes(media.media_type)) return '';
   // A fresh surface (opened, re-rendered, next file) drops any half-asked hide.
   facesConfirm = null;
   setTimeout(() => facesLoad(media.id), 0);
@@ -226,7 +241,8 @@ function facesPaint(mediaId) {
   // The Modern Info panel's People tab shows how many people were found.
   const info = facesInfo.get(mediaId);
   if (typeof detailPanelSetCount === 'function') {
-    detailPanelSetCount(mediaId, 'people', info && info.indexed ? (info.groups || []).length : null);
+    const linked = info && info.linked ? info.linked.length : 0;
+    detailPanelSetCount(mediaId, 'people', info && info.indexed ? (info.groups || []).length + linked : (linked || null));
   }
 }
 
@@ -239,20 +255,41 @@ function facesTip(g) {
   return name ? `${name}. ${seen}` : seen;
 }
 
+/**
+ * People in this file with no face of theirs found in it, said by the user
+ * or an import (lib/faces/file-links.js): a chip with their picture (or the
+ * blank one) and their name under it, which opens them in Faces.
+ */
+function facesLinkedHtml(mediaId, info) {
+  const list = (info && info.linked) || [];
+  if (!list.length) return '';
+  return `<div class="face-chips face-linked-row">${list.map(p => {
+    const name = p.personName || 'Not named yet';
+    const tip = facesNames() ? 'No face found in this file yet' : `${name}. No face found in this file yet`;
+    return `<span class="face-linked"><button type="button" class="face-chip face-chip-linked" data-face-person="${p.personId}"
+        data-face-media="${mediaId}" aria-label="Open in Faces" title="${escapeHtml(tip)}">${p.coverUrl
+        ? `<img class="face-crop" src="${escapeHtml(p.coverUrl)}" alt="" loading="lazy">`
+        : `<span class="face-chip-blank" aria-hidden="true">${typeof vaultPanelIconSwap === 'function' ? vaultPanelIconSwap('👤', 'person') : '👤'}</span>`}</button>
+      <span class="face-linked-name">${p.personName ? facesPmName(p.personName) : name}</span></span>`;
+  }).join('')}</div>`;
+}
+
 function facesBoxHtml(mediaId, info) {
   if (facesBusy.has(mediaId)) {
     return '<span class="faces-busy"><span class="faces-spinner" aria-hidden="true"></span>Looking for faces…</span>';
   }
-  if (!info || !info.eligible) return '';
+  // People only (face search off or not set up): the people said to be here, nothing else.
+  if (!info || !info.eligible || facesPeopleOnly()) return facesLinkedHtml(mediaId, info);
+  const linked = facesLinkedHtml(mediaId, info);
   if (!info.indexed) {
     if (info.error) {
-      return `<span class="faces-hint">Could not check this file for faces.</span>
+      return `${linked}<span class="faces-hint">Could not check this file for faces.</span>
         <button type="button" class="settings-link faces-retry" data-faces-find="${mediaId}">Try again</button>`;
     }
-    return `<button type="button" class="faces-find-btn" data-faces-find="${mediaId}">Find faces in this file</button>`;
+    return `${linked}<button type="button" class="faces-find-btn" data-faces-find="${mediaId}">Find faces in this file</button>`;
   }
   const groups = info.groups || [];
-  if (!groups.length) return facesJustEmpty.has(mediaId) ? '<span class="faces-hint">No faces found</span>' : '';
+  if (!groups.length) return linked + (facesJustEmpty.has(mediaId) ? '<span class="faces-hint">No faces found</span>' : '');
 
   const all = facesExpanded.has(mediaId) || groups.length <= FACES_CHIPS_SHOWN + 1;
   const shown = all ? groups : groups.slice(0, FACES_CHIPS_SHOWN);
@@ -270,7 +307,7 @@ function facesBoxHtml(mediaId, info) {
       <button type="button" class="faces-confirm-btn is-danger" data-faces-hide="${pending}" data-face-media="${mediaId}">Hide</button>
       <button type="button" class="faces-confirm-btn" data-faces-hide-cancel data-face-media="${mediaId}">Cancel</button>
     </div>`;
-  return `<div class="face-chips">${chips}${more}</div>${confirm}`;
+  return `<div class="face-chips">${chips}${more}</div>${linked}${confirm}`;
 }
 
 /**
@@ -313,6 +350,26 @@ async function facesHide(mediaId, groupId) {
   const info = facesInfo.get(mediaId);
   if (info) info.groups = (info.groups || []).filter(g => g.id !== groupId);
   facesPaint(mediaId);
+}
+
+/** "Not in this file" from a file's People row: the link goes (an import does not put it back), with Undo. */
+async function facesLinkedOff(mediaId, personId) {
+  const info = facesInfo.get(mediaId);
+  const p = info && (info.linked || []).find(l => l.personId === personId);
+  let r;
+  try { r = await facesApi(`/api/faces/people/${personId}/unlink`, { method: 'POST', json: { mediaIds: [mediaId] } }); }
+  catch (err) { facesToastError(err); facesLoad(mediaId); return; }
+  if (info) info.linked = (info.linked || []).filter(l => l.personId !== personId);
+  facesPaint(mediaId);
+  const name = p && p.personName && !facesNames() ? p.personName : '';
+  const text = name ? `Took ${escapeHtml(name)} off this file.` : 'Took this person off this file.';
+  if (r.undo && typeof showUndoToast === 'function') {
+    showUndoToast(text, async () => {
+      try { await facesApi(`/api/faces/people/${personId}/unlink/undo`, { method: 'POST', json: { undo: r.undo } }); }
+      catch (err) { facesToastError(err); return; }
+      facesLoad(mediaId);
+    }, 8000);
+  } else showToast(name ? `Took ${name} off this file.` : 'Took this person off this file.');
 }
 
 /** A chip was chosen: person focus, then get the surface out of the way. */
@@ -2303,6 +2360,11 @@ document.addEventListener('click', (e) => {
   if (findChip) { if (document.getElementById('facesPop')) facesClosePopover(); else facesOpenPopover(findChip); return; }
   const chip = t.closest('.face-chip[data-face-group]');
   if (chip) { facesChipFocus(chip); return; }
+  const linkedChip = t.closest('.face-chip[data-face-person]');
+  if (linkedChip) {
+    if (typeof facesOpenPerson === 'function' && !facesTabHidden()) facesOpenInFaces(linkedChip, Number(linkedChip.dataset.facePerson));
+    return;
+  }
   const find = t.closest('[data-faces-find]');
   if (find) { facesFindNow(Number(find.dataset.facesFind)); return; }
   const more = t.closest('[data-faces-more]');
@@ -2326,7 +2388,20 @@ document.addEventListener('click', (e) => {
 // Right-click: a face chip gets its menu; a tile gets "Find faces" only
 // while the feature is on, otherwise the browser's own menu is untouched.
 document.addEventListener('contextmenu', (e) => {
-  if (!facesReady() || !(e.target instanceof Element)) return;
+  if (!(e.target instanceof Element)) return;
+  // A person in the file without a face (lib/faces/file-links.js): open them, or take them off this file.
+  const linkedChip = typeof facesPeopleOn === 'function' && facesPeopleOn() && e.target.closest('.face-chip[data-face-person]');
+  if (linkedChip) {
+    e.preventDefault();
+    const pid = Number(linkedChip.dataset.facePerson);
+    const mediaId = Number(linkedChip.dataset.faceMedia);
+    facesMenu(e.clientX, e.clientY, [
+      ...(typeof facesOpenPerson === 'function' && !facesTabHidden() ? [{ label: 'Open in Faces', run: () => facesOpenInFaces(linkedChip, pid) }] : []),
+      { label: 'Not in this file', run: () => facesLinkedOff(mediaId, pid) },
+    ]);
+    return;
+  }
+  if (!facesReady()) return;
   const chip = e.target.closest('.face-chip[data-face-group]');
   if (chip) {
     e.preventDefault();

@@ -296,7 +296,8 @@ function renderDetailPanel(media, opts = {}) {
     file,
   };
 
-  const faces = typeof facesReady === 'function' && facesReady();
+  // People only (lib/faces/file-links.js) shows the People tab too.
+  const faces = typeof facesPeopleOn === 'function' ? facesPeopleOn() : (typeof facesReady === 'function' && facesReady());
   const tabs = PanelLayout.tabsFor(type, { faces, fingerprinted: false, upNext: !lib && typeof UpNext !== 'undefined' });
   const active = PanelLayout.pickTab(tabs, detailPanelTab[ctx]);
   const errDot = errorSection ? ' mpp-tab--alert' : '';
@@ -430,7 +431,7 @@ function detailPanelTabKey(e) {
  */
 function detailPanelSync(onlyRoot = null) {
   if (typeof PanelLayout === 'undefined') return;
-  const faces = typeof facesReady === 'function' && facesReady();
+  const faces = typeof facesPeopleOn === 'function' ? facesPeopleOn() : (typeof facesReady === 'function' && facesReady());
   for (const root of onlyRoot ? [onlyRoot] : detailPanelRoots()) {
     const tabs = PanelLayout.tabsFor(root.dataset.mppType, { faces, fingerprinted: root.dataset.fp === '1',
       upNext: root.dataset.mppCtx === 'player' && typeof UpNext !== 'undefined' });

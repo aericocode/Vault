@@ -482,6 +482,12 @@ svg.ft-favico { width: 16px; height: 16px; }
   padding: 1px 7px; border-radius: 4px; pointer-events: none; z-index: 1;
 }
 .tile-thumb:has(.ft-from) .tile-hotdone { bottom: 26px; }
+/* In the file without a face of theirs (lib/faces/file-links.js): a plain label. */
+.ft-linked {
+  position: absolute; left: 6px; bottom: 6px; font-size: 0.6875rem; background: var(--ov-black-80); color: var(--text-secondary);
+  padding: 1px 7px; border-radius: 4px; z-index: 1;
+}
+.tile-thumb:has(.ft-linked) .tile-hotdone { bottom: 26px; }
 .ft-notme {
   position: absolute; top: 6px; right: 6px; z-index: 3;
   font: inherit; font-size: 0.75rem; padding: 3px 9px; border-radius: 6px;
@@ -790,3 +796,9 @@ body.pm-names .ft-dlinks { pointer-events: none; user-select: none; }
 
 /* The person icon stays centred in a blank face, whatever box it fills. */
 .ft-f2 .ft-blank, .ft-cover .ft-blank, .ft-thumb .ft-blank { display: flex; }
+
+/* People only (face search off or not set up, people in files without a face):
+   no selecting for merges, and one quiet line offering face search. */
+.ft-lite .ft-check { display: none; }
+.ft-lite-line { gap: 0.35rem; font-size: 0.8125rem; color: var(--text-secondary); flex-wrap: wrap; align-items: baseline; }
+.ft-info .ft-lite-line { margin-top: 6px; }

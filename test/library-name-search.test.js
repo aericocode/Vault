@@ -553,3 +553,45 @@ test('page source: onlyText is sent only for the text it was chosen for, and the
   // Declared before the spec builder uses it.
   assert.ok(src.indexOf('let _onlyTextFor = null;') < src.indexOf('function currentQuerySpec('));
 });
+
+// ── People in files without a face (lib/faces/file-links.js, Import from Stash) ──
+
+test('a person in files without a face: the linked files join the search once, trashed ones and hidden people stay out', async () => {
+  const links = require('../lib/faces/file-links');
+  person('linkP', 'Mara Linden');
+  person('linkHidden', 'Veil Hidden', { hidden: true });
+  media('linkOnly', 'clip_0900.mp4');
+  media('linkBoth', 'clip_0901.mp4');
+  media('linkTrashed', 'clip_0902.mp4');
+  media('linkOfHidden', 'clip_0903.mp4');
+  sql().prepare('UPDATE media SET user_trashed = 1 WHERE id = ?').run(ID.linkTrashed);
+  face('linkBoth', 'linkP');
+  assert.deepStrictEqual(await keys('Mara Linden'), ['linkBoth']);
+  links.linkFiles(ID.linkP, [ID.linkOnly, ID.linkBoth, ID.linkTrashed], 'stash');
+  assert.deepStrictEqual(await keys('Mara Linden'), ['linkBoth', 'linkOnly']);
+  links.linkFiles(ID.linkHidden, [ID.linkOfHidden], 'stash');
+  assert.deepStrictEqual(await keys('Veil Hidden'), []);
+  // A person whose only files are linked widens too (widenUseful sees the links).
+  person('linkOnlyP', 'Odile Fenwick');
+  media('odile', 'clip_0904.mp4');
+  links.linkFiles(ID.linkOnlyP, [ID.odile], 'user');
+  const r = await q.query(q.normalizeSpec({ search: { text: 'Odile Fenwick' } }));
+  assert.deepStrictEqual(r.search.names.matches, [{ kind: 'person', id: ID.linkOnlyP, name: 'Odile Fenwick' }]);
+  assert.deepStrictEqual(keysOf(r.page.ids), ['odile']);
+  // Taking the link away is seen by the next search.
+  links.unlinkFiles(ID.linkOnlyP, [ID.odile]);
+  assert.deepStrictEqual(await keys('Odile Fenwick'), []);
+});
+
+test('no-match guarantee holds with links in the library: same SQL as the feature off', async () => {
+  assert.ok(require('../lib/faces/file-links').hasAny(sql()));
+  for (const body of NON_NAME) {
+    const spec = q.normalizeSpec(body);
+    let off, on;
+    const a = await withFeature(false, () => capture(async () => { off = [...(await q.allIds(spec)).ids]; }));
+    const b = await withFeature(true, () => capture(async () => { on = [...(await q.allIds(spec)).ids]; }));
+    assert.deepStrictEqual(on, off, JSON.stringify(body));
+    assert.deepStrictEqual(b.log, a.log, `SQL: ${JSON.stringify(body)}`);
+    for (const line of b.tagged) assert.ok(!line.includes('media_people'), `no link read for a search that names nobody: ${line}`);
+  }
+});

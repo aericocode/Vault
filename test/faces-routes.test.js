@@ -90,7 +90,7 @@ test('feature off: status answers, everything else but settings/delete-all is FA
   const s = await get('/api/faces/status');
   assert.strictEqual(s.status, 200);
   assert.deepStrictEqual(Object.keys(s.body).sort(),
-    ['activeModel', 'autoIndex', 'counts', 'download', 'enabled', 'faceModels', 'facesModel', 'intervalS', 'lastModelSwitch', 'maxFrames',
+    ['activeModel', 'autoIndex', 'counts', 'download', 'enabled', 'faceModels', 'facesModel', 'intervalS', 'lastModelSwitch', 'linkedPeople', 'maxFrames',
       'missing', 'missingReasons', 'modelSwitch', 'modelsReady', 'needsModel', 'people', 'queue'].sort());
   assert.deepStrictEqual(Object.keys(s.body.people).sort(), ['pending', 'sorting', 'suggestions', 'total']);
   assert.strictEqual(s.body.maxFrames, 2000);

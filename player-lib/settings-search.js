@@ -122,6 +122,11 @@ const SETTINGS_INDEX = [
         : 'What the trash button does: soft to the trash folder, the System Trash, or permanent.';
     },
     keywords: ['trash', 'recycle bin', 'system trash', 'remove', 'erase', 'permanent'] },
+  // Import from Stash (player-lib/stash-import.js)
+  { page: 'library', id: 'stashImport', label: 'Import from Stash',
+    desc: 'Bring your notes, tags, ratings, views, people, studios and groups over from Stash.',
+    keywords: ['stash', 'stashapp', 'import', 'move', 'switch', 'migrate', 'transfer', 'tags', 'performers',
+      'studios', 'ratings', 'o counter', 'groups', 'movies', 'saved filters', 'backup', 'sqlite'] },
   { page: 'library', id: 'mig-prefix', label: 'Quick move',
     desc: 'Moved your files to a new drive or folder? Change the start of their paths, no rescan.',
     keywords: ['relink', 'move', 'moved', 'migrate', 'drive', 'path', 'prefix', 'moved your files'] },

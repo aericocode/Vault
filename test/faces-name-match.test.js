@@ -426,7 +426,7 @@ test('remove a name: refused for a person with faces (hidden ones too); an empty
     assert.ok(sql().prepare('SELECT 1 FROM face_people WHERE id = ?').get(id));
   }
   const ok = await post(`/api/faces/names/${w}/remove`);
-  assert.deepStrictEqual([ok.status, ok.body], [200, { removed: w }]);
+  assert.deepStrictEqual([ok.status, ok.body], [200, { removed: w, files: 0 }]);
   assert.strictEqual(sql().prepare('SELECT 1 FROM face_people WHERE id = ?').get(w), undefined);
   assert.strictEqual((await post(`/api/faces/names/${w}/remove`)).status, 404);
 });
@@ -453,7 +453,7 @@ test('routes: waiting list shape, paging, search, pack hint; status and run', as
   let r = await get('/api/faces/names/waiting?limit=10');
   assert.deepStrictEqual([r.body.all, r.body.total, r.body.people.length], [41, 41, 10]);
   const top = r.body.people[0];
-  assert.deepStrictEqual(Object.keys(top).sort(), ['aliases', 'candidates', 'coverUrl', 'fromPack', 'hiddenFaces', 'id', 'name', 'named']);
+  assert.deepStrictEqual(Object.keys(top).sort(), ['aliases', 'candidates', 'coverUrl', 'files', 'fromPack', 'hiddenFaces', 'id', 'name', 'named']);
   assert.deepStrictEqual([top.name, top.aliases, top.fromPack, top.named.count], ['Nova Lee', ['Nova'], true, 2], 'most named first');
   assert.strictEqual(r.body.people[1].fromPack, false);
   r = await get('/api/faces/names/waiting?limit=10&offset=40');

@@ -1,0 +1,122 @@
+/* =========================================================================
+   IMPORT FROM STASH (player-lib/stash-import.js): its window, opened from
+   Settings > Library and files. The window sits on the share dialog shell
+   (css/share.css, css/vault.css); this file only adds what is new.
+   Theme colours only (css/variables.css). Badges are rounded rectangles.
+   ========================================================================= */
+
+.share-dlg.si-dlg { width: min(720px, 96vw); display: flex; flex-direction: column; gap: 12px; }
+:where(body.layout-modern) .share-dlg.si-dlg { width: min(720px, 100%); }
+.si-panel { display: flex; flex-direction: column; gap: 12px; }
+.si-panel[hidden], .si-prog[hidden] { display: none; }
+.si-head-right { display: flex; align-items: center; gap: 12px; flex: none; }
+.si-steps { display: flex; gap: 10px; margin: 0; padding: 0; list-style: none; font-size: 0.8rem; color: var(--text-secondary); }
+.si-steps li[aria-current="step"] { color: var(--accent-fg); font-weight: 600; }
+.si-h { margin: 0; font-size: 0.9rem; font-weight: 600; color: var(--text-primary); }
+.si-panel p { margin: 0; line-height: 1.5; }
+
+/* Open */
+.si-found { display: flex; flex-direction: column; gap: 8px; }
+.si-found-wait { font-size: 0.86rem; }
+.si-file, .si-found-pick > span, .si-choose-text { display: flex; flex-direction: column; min-width: 0; }
+.si-file-name { color: var(--text-primary); overflow-wrap: anywhere; }
+.si-file small, .si-found-pick small, .si-choose-text small { font-size: 0.78rem; color: var(--text-secondary); overflow-wrap: anywhere; }
+.si-found-act { display: flex; justify-content: flex-end; }
+.si-choose { display: flex; align-items: center; gap: 16px; }
+.si-choose-text { flex: 1 1 auto; }
+
+/* Progress */
+.si-prog { display: flex; flex-direction: column; gap: 8px; }
+.si-prog-text { font-size: 0.88rem; color: var(--text-primary); }
+.si-bar { height: 6px; border-radius: 3px; background: var(--bg-tertiary); overflow: hidden; }
+.si-bar > i { display: block; height: 100%; background: var(--accent); transition: width 0.3s; }
+.si-bar-busy > i { width: 30% !important; animation: si-busy 1.4s ease-in-out infinite; }
+@keyframes si-busy { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) {
+  .si-bar > i { transition: none; }
+  .si-bar-busy > i { animation: none; width: 100% !important; opacity: 0.5; }
+}
+
+/* Look */
+.si-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: 10px; }
+.si-tiles > div { border: 1px solid var(--border); border-radius: 8px; background: var(--bg-primary); padding: 0.5rem 0.75rem; }
+.si-tiles b { display: block; font-size: 1.15rem; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.si-tiles span { font-size: 0.78rem; color: var(--text-secondary); }
+.si-note { font-size: 0.86rem; }
+.si-map { font-size: 0.86rem; overflow-wrap: anywhere; }
+.si-map code, .si-folders code { font-size: 0.8rem; color: var(--text-primary); overflow-wrap: anywhere; }
+.si-missing { display: flex; flex-direction: column; gap: 8px; }
+.si-missing p { font-size: 0.86rem; }
+.si-folders { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; max-height: 9rem; overflow-y: auto; }
+.si-folders li { display: flex; justify-content: space-between; gap: 12px; }
+.si-folders li span { flex: none; color: var(--text-secondary); font-size: 0.8rem; }
+
+.si-addrow { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+.si-addrow-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.si-addrow-text small { font-size: 0.78rem; color: var(--text-secondary); }
+.si-facesopt { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 0.85rem; color: var(--text-secondary); cursor: pointer; }
+.si-facesopt input { margin: 0; }
+/* Add them to Vault: stands out, but less than the window's primary Add to my library. */
+.si-btn-strong { flex: none; border-color: var(--accent); color: var(--accent-fg); }
+.si-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 4px; }
+.si-btns .share-link-btn { font-size: 0.8rem; }
+.si-where li, .si-hand li { display: flex; flex-direction: column; padding: 6px 0; border-top: 1px solid var(--border); }
+.si-where-row { display: flex; justify-content: space-between; gap: 12px; }
+.si-where-row span { flex: none; color: var(--text-secondary); font-size: 0.8rem; }
+.si-folders.si-where, .si-folders.si-hand { max-height: none; }
+.si-typed { display: flex; gap: 8px; margin-top: 6px; }
+.si-typed[hidden] { display: none; }
+.si-typed .vault-input { flex: 1 1 auto; min-width: 0; }
+.si-hand li { font-size: 0.84rem; overflow-wrap: anywhere; }
+.si-hand li b { font-weight: 600; color: var(--text-primary); }
+.si-hand li.is-off b { color: var(--m-danger-text); }
+.si-added { color: var(--text-primary); }
+.si-fold > summary { cursor: pointer; font-size: 0.84rem; color: var(--accent-fg); width: fit-content; }
+.si-fold summary:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
+.si-fold[open] { display: flex; flex-direction: column; gap: 8px; }
+.si-split { border-collapse: collapse; font-size: 0.82rem; width: 100%; }
+.si-split th, .si-split td { padding: 4px 8px; text-align: right; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+.si-split th[scope="row"], .si-split thead th:first-child { text-align: left; }
+.si-split thead th { color: var(--text-secondary); font-weight: 500; }
+
+.si-rows { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-primary); }
+.si-row { display: flex; align-items: flex-start; gap: 10px; padding: 8px 12px; cursor: pointer; }
+.si-row + .si-row { border-top: 1px solid var(--border); }
+.si-row-sub { padding-left: 40px; }
+.si-row input[type="checkbox"] { width: 18px; height: 18px; margin: 2px 0 0; flex: none; accent-color: var(--accent-native); }
+.si-row-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.si-row-title { font-size: 0.88rem; color: var(--text-primary); }
+.si-row-text small { font-size: 0.78rem; color: var(--text-secondary); overflow-wrap: anywhere; }
+.si-badge {
+  flex: none; max-width: 40%; padding: 1px 7px; border-radius: 4px; border: 1px solid var(--border);
+  font-size: 0.74rem; color: var(--text-secondary); background: var(--bg-tertiary); text-align: right;
+}
+.si-row.is-none { cursor: default; }
+.si-row.is-none .si-row-title, .si-row.is-none .si-row-text small { color: var(--text-secondary); opacity: 0.75; }
+.si-row.is-none .si-badge { background: transparent; }
+.si-nofit ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 0.82rem; }
+.si-nofit li { display: flex; flex-direction: column; }
+.si-nofit li b { color: var(--text-primary); font-weight: 500; overflow-wrap: anywhere; }
+.si-nofit li span { color: var(--text-secondary); overflow-wrap: anywhere; }
+.si-promise { margin-top: 4px !important; }
+
+/* Add */
+.si-lead { color: var(--text-primary); }
+.si-result { margin: 0; padding: 0 0 0 1.1rem; display: flex; flex-direction: column; gap: 4px; font-size: 0.88rem; }
+.si-result li { overflow-wrap: anywhere; }
+
+@media (max-width: 560px) {
+  .si-head-right .si-steps { display: none; }
+  .si-choose, .si-addrow { flex-direction: column; align-items: stretch; }
+  .si-row { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; }
+  .si-row-sub { padding-left: 28px; }
+  .si-badge { grid-column: 2; justify-self: start; max-width: none; margin-top: 4px; text-align: left; }
+}
+
+/* Take out: what was brought in before (Open step), quiet. */
+.si-imports { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.si-imports-head { margin: 0; }
+.si-imports-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.si-imports-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 0.85rem; color: var(--text-secondary); }
+.si-imports-list li > span { min-width: 0; overflow-wrap: anywhere; }
+.si-takeout-btn { flex: 0 0 auto; }

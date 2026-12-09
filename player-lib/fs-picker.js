@@ -8,7 +8,7 @@
    this instead:
 
      const picked = await vaultFsPicker.fromReply(reply, { kind });
-       kind: 'folder' | 'files' | 'playlist' | 'findFolder' | 'save' | 'peoplepack' | 'mpv'
+       kind: 'folder' | 'files' | 'playlist' | 'findFolder' | 'save' | 'peoplepack' | 'mpv' | 'stash' | 'stashFolder'
        → a path (string), an array of paths (kind 'files'), or null (Cancel)
 
    It lists one folder at a time through GET /api/fs/list (read-only on the
@@ -65,6 +65,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { decodeUr
     playlist: { mode: 'file', title: 'Import a playlist',
       sub: 'Pick an .m3u, .m3u8, .xspf, .pls or .dpl file.',
       primary: 'Import playlist', empty: 'No playlists in this folder.' },
+    stash: { mode: 'file', title: 'Choose your Stash library',
+      sub: 'Pick stash-go.sqlite, or a backup from Stash (a .zip, or a file named like stash-go.sqlite.20261208_105800).',
+      primary: 'Open', empty: 'No files here.' },
+    stashFolder: { mode: 'folder', title: 'Where is this folder?',
+      sub: 'Pick the folder on this computer that holds the files Stash keeps in that folder.',
+      primary: 'Use this folder', empty: 'No folders here.' },
     save: { mode: 'save', title: 'Save playlist as',
       sub: 'Pick a folder and a name. Other players can open the file.',
       primary: 'Save', empty: 'No playlists in this folder yet.' },

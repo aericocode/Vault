@@ -38,6 +38,11 @@
 .face-chip.is-pending { border-color: var(--danger); }
 .face-chip-lg { width: 72px; height: 72px; border-radius: 12px; }
 .face-chip-blank { font-size: 1.2rem; opacity: 0.5; }
+/* A person in the file with no face found (lib/faces/file-links.js): dashed edge, name under it. */
+.face-chip-linked { border-style: dashed; }
+.face-linked-row { margin: 0.4rem 0; align-items: flex-start; }
+.face-linked { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; max-width: 72px; }
+.face-linked-name { font-size: 0.6875rem; color: var(--text-secondary); max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .face-crop {
   width: 100%;

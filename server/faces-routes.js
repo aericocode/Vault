@@ -69,6 +69,21 @@ function requireEnabled(req, res, next) {
   res.status(409).json({ error: 'Face search is turned off.', code: 'FACES_OFF' });
 }
 
+/*
+ * People who are in files without a face (lib/faces/file-links.js: a Stash
+ * import, the user) are usable with face search off: their list, page, files,
+ * details and a file's People row. Only these routes; nothing they run needs
+ * a face model or starts a job (the sorting job does nothing while face
+ * search is off). With no such person, off answers FACES_OFF as before.
+ */
+function requirePeople(req, res, next) {
+  if (svc().getSettings().enabled) return next();
+  let ok = false;
+  try { ok = require('../lib/faces/file-links').namedLinked(); } catch { /* DB closed */ }
+  if (ok) return next();
+  res.status(409).json({ error: 'Face search is turned off.', code: 'FACES_OFF' });
+}
+
 // The model files' hashes are checked once per process, off the main thread
 // (lib/faces/download.js): a route that answers about them, or that needs
 // them, waits for that check, so it never answers "not downloaded" for a
@@ -99,6 +114,7 @@ function buildRouter() {
   const router = express.Router();
   const on = requireEnabled;
   const ready = [requireEnabled, requireModels];
+  const ppl = requirePeople;
 
   router.get('/faces/status', h(() => svc().statusChecked()));
 
@@ -123,14 +139,14 @@ function buildRouter() {
   router.post('/faces/queue/resume', ...ready, h(() => svc().resume()));
   router.post('/faces/queue/cancel', on, h(() => svc().cancel()));
 
-  router.get('/media/:id/faces', on, idParam('id'), h((req) => svc().fileFaces(req.faceId)));
+  router.get('/media/:id/faces', ppl, idParam('id'), h((req) => svc().fileFaces(req.faceId)));
 
   router.post('/media/:id/find-faces', on, idParam('id'),
     h((req) => svc().findFacesNow(req.faceId, { force: req.body?.force === true })));
 
   // Plain library: ids are never reused (AUTOINCREMENT), so the bytes behind a
   // crop URL never change. Vault mode: never cached, like thumbnails.
-  router.get('/faces/crop/:groupId', on, idParam('groupId'), h((req, res) => {
+  router.get('/faces/crop/:groupId', ppl, idParam('groupId'), h((req, res) => {
     const buf = svc().groupCrop(req.faceId);
     const secure = require('../lib/secure-assets').enabled();
     sendJpeg(res, buf, secure ? 'no-store' : 'private, max-age=31536000, immutable');
@@ -172,14 +188,17 @@ function buildRouter() {
 
   // People across the library (FACES_PEOPLE_SPEC section 3). Pure database
   // work: the feature must be on, the models need not be present.
-  router.get('/faces/people', on, h((req) => svc().listPeople(req.query || {})));
+  router.get('/faces/people', ppl, h((req) => svc().listPeople(req.query || {})));
   router.post('/faces/people', on, h((req) => svc().createPerson(req.body || {})));
   router.post('/faces/people/merge', on, h((req) => svc().mergePeople(req.body || {})));
-  router.get('/faces/people/:id', on, idParam('id'), h((req) => svc().getPerson(req.faceId)));
-  router.get('/faces/people/:id/files', on, idParam('id'), h((req) => svc().personFiles(req.faceId, req.query.kind)));
+  router.get('/faces/people/:id', ppl, idParam('id'), h((req) => svc().getPerson(req.faceId)));
+  router.get('/faces/people/:id/files', ppl, idParam('id'), h((req) => svc().personFiles(req.faceId, req.query.kind)));
   router.get('/faces/people/:id/faces', on, idParam('id'), h((req) => svc().personFaces(req.faceId, req.query.limit)));
-  router.post('/faces/people/:id', on, idParam('id'), h((req) => svc().updatePerson(req.faceId, req.body || {})));
+  router.post('/faces/people/:id', ppl, idParam('id'), h((req) => svc().updatePerson(req.faceId, req.body || {})));
   router.post('/faces/people/:id/not-in', on, idParam('id'), h((req) => svc().notInPerson(req.faceId, req.body || {})));
+  // A person in files without a face (lib/faces/file-links.js): "Not in this file", and its Undo.
+  router.post('/faces/people/:id/unlink', ppl, idParam('id'), h((req) => svc().unlinkPerson(req.faceId, req.body || {})));
+  router.post('/faces/people/:id/unlink/undo', ppl, idParam('id'), h((req) => svc().relinkPerson(req.faceId, req.body || {})));
   router.post('/faces/people/:id/restore', on, idParam('id'), h((req) => svc().restorePerson(req.faceId, req.body || {})));
   // Round 3 (FACES_FEEDBACK_SPEC E2, E4, E6).
   router.post('/faces/people/:id/add', on, idParam('id'), h((req) => svc().addToPerson(req.faceId, req.body || {})));

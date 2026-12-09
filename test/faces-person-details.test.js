@@ -66,11 +66,11 @@ test('Born: year, year-month or a real date', () => {
   }
 });
 
-test('Details count: seven rows, empty ones do not count', () => {
-  assert.strictEqual(ftDetailCount({}), '· 0 of 7 filled');
+test('Details count: eight rows (Measurements since 2026-12-08), empty ones do not count', () => {
+  assert.strictEqual(ftDetailCount({}), '· 0 of 8 filled');
   const p = { aliasList: ['Poki'], yearStart: 2013, yearEnd: null, born: '1996', urls: 'https://a.example\n', description: 'x', notes: '' };
-  assert.strictEqual(ftDetailCount(p), '· 5 of 7 filled');
-  assert.strictEqual(ftDetailCount({ ...p, studios: [{ id: 3, name: 'S' }] }), '· 6 of 7 filled');
+  assert.strictEqual(ftDetailCount(p), '· 5 of 8 filled');
+  assert.strictEqual(ftDetailCount({ ...p, studios: [{ id: 3, name: 'S' }] }), '· 6 of 8 filled');
   assert.strictEqual(ftDetailFilled({ studios: [] }, 'studio'), false);
   assert.strictEqual(ftDetailFilled(p, 'notes'), false);
   assert.strictEqual(ftDetailFilled({ yearEnd: 2017 }, 'years'), true);

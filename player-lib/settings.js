@@ -2703,6 +2703,11 @@
         sfind: 'dbFile', title: '<span id="settingsDbName">This library</span>',
         desc: '<span id="settingsDbFile">Asking the server…</span>',
       }) })}
+      ${settingsCardHtml({ title: 'Import', sfind: 'stashImport', body: settingsRowHtml({
+        title: 'Import from Stash',
+        desc: 'Bring your notes, tags, ratings, views, people, studios and groups over from Stash. You see what Vault found before anything is added.',
+        control: '<button type="button" class="settings-btn settings-btn-quiet" data-stash-import-open>Import from Stash</button>',
+      }) })}
       ${settingsCardHtml({ title: 'Moved your files?', body: settingsRowHtml({
         title: 'Point Vault at the new place',
         desc: `Quick move swaps one folder for another. Deep search finds renamed and reorganised files.
@@ -3008,6 +3013,10 @@
 
     if (typeof window.vaultWireThumbSettings === 'function') window.vaultWireThumbSettings();
     if (typeof window.vaultWireWatchSettings === 'function') window.vaultWireWatchSettings();
+    // Import from Stash (player-lib/stash-import.js opens its own window)
+    document.querySelector('#settingsBody [data-stash-import-open]')?.addEventListener('click', () => {
+      if (typeof stashImportOpen === 'function') stashImportOpen();
+    });
 
     document.querySelectorAll('[data-delete-mode]').forEach(btn => {
       btn.addEventListener('click', () => {

@@ -4259,6 +4259,7 @@ const peoplepackRouter = require('./peoplepack-routes').buildRouter({
   }),
 });
 app.use('/api', peoplepackRouter);
+app.use('/api', require('./stash-routes').buildRouter({ spawnPicker, pickCancel: PICK_CANCEL, scriptParts: { top: PICKER_CS_TOP, bottom: PICKER_CS_BOTTOM, clientGuid: PICKER_CLIENT_GUID } }));   // Import from Stash (lib/stash/)
 
 // ── Stream tags (lanes of the user's own labels for stream sets, kept apart
 //    from the library's tags — see lib/stream-tags.js) ─────────────────────

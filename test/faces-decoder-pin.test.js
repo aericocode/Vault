@@ -42,7 +42,8 @@ test('the decoder arguments name the demuxer and allow only the pipe protocol', 
   // Studio covers pass the format their bytes start like; nothing else calls it with another format.
   const studios = fs.readFileSync(path.join(__dirname, '..', 'lib', 'studios.js'), 'utf8');
   assert.match(studios, /sniffBufferFormat\(buf\)/);
-  assert.match(studios, /decodeImageBuffer\(buf, \{ maxSide: COVER_SIDE, format \}\)/);
+  // timeoutMs is 0 (no limit) unless Import from Stash names one (lib/stash/apply.js).
+  assert.match(studios, /decodeImageBuffer\(buf, \{ maxSide: COVER_SIDE, format, timeoutMs \}\)/);
 });
 
 test('sniffing: JPEG, PNG and WebP by their first bytes, anything else none', () => {
