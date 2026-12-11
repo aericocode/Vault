@@ -9,6 +9,8 @@
    Three parts, left to right:
      - what is on Stage: a small still (a click brings Stage to the front),
        the name (a click shows its tile in the grid, player-lib/now-playing.js),
+       the file's favorite heart and rating stars after it (on a narrow bar
+       one star with the number, the five in a picker above it),
        the status pill (On Stage / Holding / Finished / Locked),
        Preview (the file on Stage in the preview pane, StagePreview), Back
        to Stage,
@@ -76,6 +78,28 @@ const StageBarRules = (() => {
   // the other pieces do. A bar that cannot be centred has both in the Stage
   // menu (show.back).
   const BACK_LABEL_WIDTH = 980;
+  // The file on Stage's five rating stars sit after its name on a bar at
+  // least this wide (the name then keeps about 140 px); narrower, one star
+  // with the number, the five in a picker above it. By the width, like
+  // Back to Stage's words: never in and out as the other pieces go.
+  const STARS_WIDTH = 880;
+
+  /** The five stars fit after the name at a bar this wide (else the "★ 4" button and its picker). */
+  function starsFit(width) {
+    return (Number(width) || 0) >= STARS_WIDTH;
+  }
+  // Narrower than this, the heart and the rating are not shown at all: the
+  // name never loses to them. Measured on the long name, full and Basic
+  // Stage, with Back to Stage or not: from 780 px up the name keeps at least
+  // 146 px beside them (about the 140 px the five stars leave it at 880) and
+  // nothing is cut off or overlaps the middle; at 770 the full Stage's name
+  // would have 136 px, at 640 none.
+  const RATE_MIN_WIDTH = 780;
+
+  /** The heart and the rating show beside the name at a bar this wide. */
+  function rateFits(width) {
+    return (Number(width) || 0) >= RATE_MIN_WIDTH;
+  }
 
   /** The seek bar's width at a bar this wide, before anything has to give: never smaller for a wider bar. */
   function seekWant(width) {
@@ -303,6 +327,31 @@ const StageBarRules = (() => {
     };
   }
 
+  /**
+   * The file on Stage's favorite and rating, beside its name.
+   *   s.rate   { starred, rating } from the library's row for s.id, or null
+   *            while that row is not known (not loaded yet, not in the
+   *            library): nothing shows then, never a guess
+   * Hidden with no file and while Stage is locked; shown in privacy mode
+   * (they say nothing of the name). A click on the star that is the rating
+   * now clears it (sends 0), as in the preview pane (notes.js).
+   */
+  function rateView(s) {
+    const r = s.rate && typeof s.rate === 'object' ? s.rate : null;
+    const show = !!s.hasFile && !!s.id && !s.locked && !!r;
+    const starred = show && !!r.starred;
+    const rating = show ? Math.max(0, Math.min(5, Math.round(Number(r.rating) || 0))) : 0;
+    const stars = [1, 2, 3, 4, 5].map((n) => ({
+      n, filled: n <= rating, sends: n === rating ? 0 : n, title: n === rating ? 'Clear rating' : `${n}/5`,
+    }));
+    return {
+      show, starred, rating, stars,
+      fave: { title: starred ? 'Remove from favorites' : 'Add to favorites' },
+      pick: { label: rating ? `Rating: ${rating} of 5. Click to change` : 'Not rated. Click to rate', text: rating ? String(rating) : 'Rate' },
+      value: rating ? `${rating}/5` : 'Not rated',
+    };
+  }
+
   function view(s) {
     const fmt = typeof s.fmt === 'function' ? (x) => s.fmt(x) || '0:00' : clock;
     const picture = s.mediaType === 'image' || s.mediaType === 'gif';
@@ -361,6 +410,8 @@ const StageBarRules = (() => {
       subs: subsView(s),
       // Toy on Stage: mpv Stage only, once the server reports the toy.
       toy: toyView(s),
+      // The file's favorite and rating, after its name.
+      rate: rateView(s),
       volume: {
         silent, value: silent ? 0 : vol, max,
         title: silent ? `Unmute${where}` : (s.basic ? 'Mute' : 'Mute Stage'),
@@ -382,7 +433,7 @@ const StageBarRules = (() => {
     };
   }
 
-  return { SEEK_MIN, SEEK_MAX, NOMINAL, DROP_ORDER, TIME_PIECES, BACK_LABEL_WIDTH, TOY_LABELS, seekWant, layout, previewAt, thumbSrc, reserve, view, clock };
+  return { SEEK_MIN, SEEK_MAX, NOMINAL, DROP_ORDER, TIME_PIECES, BACK_LABEL_WIDTH, STARS_WIDTH, RATE_MIN_WIDTH, TOY_LABELS, seekWant, starsFit, rateFits, rateView, layout, previewAt, thumbSrc, reserve, view, clock };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = StageBarRules;
@@ -434,6 +485,7 @@ const StageBar = (typeof document === 'undefined') ? null : (() => {
     const bar = $('stageBar');
     if (!on) return;
     on = false;
+    closeRatePop();
     if (bar) bar.hidden = true;
     document.body.classList.remove('stage-bar-on');
     document.documentElement.style.removeProperty('--stagebar-h');
@@ -503,6 +555,15 @@ const StageBar = (typeof document === 'undefined') ? null : (() => {
     for (const [k, c] of Object.entries(NO_CLASSES)) bar.classList.toggle(c, !plan.show[k]);
     bar.classList.toggle('sb-uncentered', plan.mid == null);
     bar.classList.toggle('sb-sized', plan.seek != null);
+    // Five stars after the name, or "★ 4" and its picker (whose button is gone on a wide bar).
+    // Too narrow for either: neither (the name keeps its room).
+    const bw = bar.clientWidth || window.innerWidth;
+    const stars = StageBarRules.starsFit(bw);
+    const rate = StageBarRules.rateFits(bw);
+    bar.classList.toggle('sb-no-stars', !stars);
+    bar.classList.toggle('sb-no-rate', !rate);
+    if (stars || !rate) closeRatePop();
+    else if (ratePopOpen()) placeRatePop();
     if (bar.style && bar.style.setProperty) {
       if (plan.mid == null) bar.style.removeProperty('--sb-mid');
       else bar.style.setProperty('--sb-mid', `${plan.mid}px`);
@@ -549,8 +610,155 @@ const StageBar = (typeof document === 'undefined') ? null : (() => {
       case 'close': if (SC) SC.closeStageAndStop(); break;
       // + Tag: the file on Stage's stream tags (player-lib/stream-tags.js).
       case 'tag': if (typeof StreamTags !== 'undefined') StreamTags.stageMenu(e.target.closest('[data-sb-act]')); break;
+      // The file on Stage's favorite and rating (StageControl: notes.js toggleStar / setRating).
+      case 'fave': if (SC && SC.rateFave && last && last.rate && last.rate.show) SC.rateFave(); break;
+      case 'rate': {
+        const b = e.target.closest('[data-rate]');
+        if (SC && SC.rateSet && b && last && last.rate && last.rate.show) SC.rateSet(Number(b.dataset.rate));
+        break;
+      }
+      case 'ratepick':
+        if (ratePopOpen()) {
+          const mouse = !!(e && e.detail > 0);
+          closeRatePop({ focus: !mouse });
+          if (mouse) blurBar();
+        } else openRatePop({ keyboard: !(e && e.detail > 0) });
+        break;
       default: break;
     }
+  }
+
+  /* ── The rating picker (a narrow bar's "★ 4" button) ─────────────────── */
+
+  const ratePopOpen = () => { const p = $('stageBarRatePop'); return !!p && !p.hidden; };
+
+  /** Stars as a view's rate says: filled, ★ or ☆, what a click sends and its words. */
+  function paintStars(box, rate) {
+    if (!box) return;
+    const btns = box.querySelectorAll('.sb-star');
+    rate.stars.forEach((s, i) => {
+      const b = btns[i];
+      if (!b) return;
+      b.classList.toggle('filled', s.filled);
+      const glyph = s.filled ? '★' : '☆';
+      if (b.textContent !== glyph) b.textContent = glyph;
+      b.dataset.rate = String(s.sends);
+      if (b.title !== s.title) { b.title = s.title; b.setAttribute('aria-label', s.title); }
+    });
+  }
+
+  /** Above the "★ 4" button, inside the window. */
+  function placeRatePop() {
+    const pop = $('stageBarRatePop');
+    const r = anchorRect('ratepick');
+    if (!pop || !r) return;
+    const w = pop.offsetWidth || 160;
+    pop.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, r.left - 8))}px`;
+    pop.style.bottom = `${Math.max(0, window.innerHeight - r.top + 6)}px`;
+  }
+
+  function openRatePop({ keyboard = false } = {}) {
+    const pop = $('stageBarRatePop');
+    const btn = $('stageBarRatePick');
+    if (!pop || !btn || !last || !last.rate || !last.rate.show) return;
+    paintRatePop(last.rate);
+    pop.hidden = false;
+    btn.setAttribute('aria-expanded', 'true');
+    placeRatePop();
+    if (!pop._sbBound) {
+      pop._sbBound = true;
+      pop.addEventListener('click', (e) => {
+        const b = e.target.closest && e.target.closest('[data-rate]');
+        if (!b || !last || !last.rate || !last.rate.show) return;
+        const SC = typeof StageControl !== 'undefined' ? StageControl : null;
+        if (SC && SC.rateSet) SC.rateSet(Number(b.dataset.rate));
+        // A pick closes it. From the keyboard, focus goes back to the button;
+        // with the mouse no focus is left on the bar, so Space, N and P go to
+        // Stage (as after a click on the heart or a star).
+        const mouse = e.detail > 0;
+        closeRatePop({ focus: !mouse });
+        if (mouse) blurBar();
+      });
+      // The arrows move between the stars, Escape closes; none of these
+      // reach the page's keys (Space plays and pauses, the digits seek).
+      pop.addEventListener('keydown', (e) => {
+        const stars = [...pop.querySelectorAll('.sb-star')];
+        const i = stars.indexOf(document.activeElement);
+        let to = null;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowUp') to = Math.min(stars.length - 1, i + 1);
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') to = Math.max(0, i - 1);
+        else if (e.key === 'Home') to = 0;
+        else if (e.key === 'End') to = stars.length - 1;
+        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeRatePop({ focus: true }); return; }
+        else if (e.key === ' ' || e.key === 'Enter') { e.stopPropagation(); return; }
+        else if (e.key === 'Tab') {
+          // Tab or Shift+Tab out of it closes it (focus may land where no
+          // focusout can tell: the page itself).
+          setTimeout(() => { if (ratePopOpen() && !pop.contains(document.activeElement)) closeRatePop(); }, 0);
+          return;
+        } else { e.stopPropagation(); return; }
+        if (to == null) return;
+        e.preventDefault();
+        e.stopPropagation();
+        stars[Math.max(0, to)]?.focus();
+      });
+      // Tabbing out of it closes it.
+      pop.addEventListener('focusout', (e) => {
+        const to = e.relatedTarget;
+        if (to && !pop.contains(to) && to !== $('stageBarRatePick')) closeRatePop();
+      });
+    }
+    if (!document._sbRateOutside) {
+      document._sbRateOutside = true;
+      // A press anywhere else closes it (its own button toggles it).
+      document.addEventListener('pointerdown', (e) => {
+        if (!ratePopOpen()) return;
+        const t = e.target;
+        if (t && t.closest && (t.closest('#stageBarRatePop') || t.closest('#stageBarRatePick'))) return;
+        closeRatePop();
+      }, true);
+      // Escape with the picker open and the focus elsewhere (opened by a click).
+      document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape' || !ratePopOpen() || pop.contains(document.activeElement)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        closeRatePop({ focus: document.activeElement === btn });
+      }, true);
+    }
+    if (keyboard) {
+      const stars = [...pop.querySelectorAll('.sb-star')];
+      (stars[Math.max(0, last.rate.rating - 1)] || stars[0])?.focus({ preventScroll: true });
+    }
+  }
+
+  function paintRatePop(rate) {
+    paintStars($('stageBarRatePopStars'), rate);
+    const val = $('stageBarRatePopValue');
+    if (val && val.textContent !== rate.value) val.textContent = rate.value;
+  }
+
+  /** No focus left on the bar or its picker (a mouse pick): Space, N and P go to Stage. */
+  function blurBar() {
+    const a = document.activeElement;
+    const pop = $('stageBarRatePop');
+    if (a && a.blur && (contains(a) || (pop && pop.contains(a)))) { try { a.blur(); } catch {} }
+  }
+  const contains = (el) => !!el && !!$('stageBar')?.contains(el);
+
+  /**
+   * Close the picker. focus true: back on its button (Escape, a pick from the
+   * keyboard); false: never; unset: back on the button only if focus was in
+   * the picker (it would be lost otherwise).
+   */
+  function closeRatePop({ focus } = {}) {
+    const pop = $('stageBarRatePop');
+    const btn = $('stageBarRatePick');
+    if (!pop || pop.hidden) return;
+    const inside = pop.contains(document.activeElement);
+    pop.hidden = true;
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+    const want = focus === undefined ? inside : focus;
+    if (btn && want && on && btn.offsetParent !== null) { try { btn.focus({ preventScroll: true }); } catch {} }
   }
 
   function bindOnce(bar) {
@@ -562,7 +770,12 @@ const StageBar = (typeof document === 'undefined') ? null : (() => {
       act(b.dataset.sbAct, e);
       // A mouse press leaves no focus on the button, so Space, N and P
       // (app.js) go to Stage, not to the last button pressed.
-      if (e.detail > 0 && b.dataset.sbAct !== 'menu' && b.dataset.sbAct !== 'subs' && b.dataset.sbAct !== 'toy' && b.dataset.sbAct !== 'upnext' && b.dataset.sbAct !== 'tag' && b.dataset.sbAct !== 'log') b.blur();
+      if (e.detail > 0 && b.dataset.sbAct !== 'menu' && b.dataset.sbAct !== 'subs' && b.dataset.sbAct !== 'toy' && b.dataset.sbAct !== 'upnext' && b.dataset.sbAct !== 'tag' && b.dataset.sbAct !== 'log' && b.dataset.sbAct !== 'ratepick') b.blur();
+    });
+    // The heart and the stars from the keyboard: Space presses the one in
+    // hand (the page's Space would play or pause Stage instead), Enter as ever.
+    $('stageBarRate')?.addEventListener('keydown', (e) => {
+      if (e.key === ' ' && e.target.closest && e.target.closest('button')) e.stopPropagation();
     });
     $('stageBarMenu')?.addEventListener('contextmenu', (e) => act('menu', e));
     const slider = $('stageBarVol');
@@ -816,6 +1029,33 @@ const StageBar = (typeof document === 'undefined') ? null : (() => {
       slider.max = String(v.volume.max);
       slider.value = String(v.volume.value);
     }
+    // The file's favorite and rating, after its name: nothing until its row is
+    // known (a new file shows its own values at once, or none), never another's.
+    const rateBox = $('stageBarRate');
+    if (rateBox && v.rate) {
+      const r = v.rate;
+      if (r.show) {
+        const fave = $('stageBarFave');
+        if (fave) {
+          fave.classList.toggle('on', r.starred);
+          fave.setAttribute('aria-pressed', r.starred ? 'true' : 'false');
+          if (fave.title !== r.fave.title) { fave.title = r.fave.title; fave.setAttribute('aria-label', r.fave.title); }
+        }
+        paintStars($('stageBarStars'), r);
+        const pick = $('stageBarRatePick');
+        if (pick) {
+          pick.classList.toggle('rated', r.rating > 0);
+          const star = pick.querySelector('.pk-star');
+          const glyph = r.rating ? '★' : '☆';
+          if (star && star.textContent !== glyph) star.textContent = glyph;
+          const num = pick.querySelector('.pk-num');
+          if (num && num.textContent !== r.pick.text) num.textContent = r.pick.text;
+          if (pick.title !== r.pick.label) { pick.title = r.pick.label; pick.setAttribute('aria-label', r.pick.label); }
+        }
+        if (ratePopOpen()) paintRatePop(r);
+      } else closeRatePop();
+      rateBox.hidden = !r.show;
+    }
     // + Tag shows the file on Stage's stream tags.
     if (typeof StreamTags !== 'undefined') StreamTags.paintStage(v.hasFile ? v.id : null);
   }
@@ -843,7 +1083,7 @@ const StageBar = (typeof document === 'undefined') ? null : (() => {
     const bar = $('stageBar');
     if (!on || !bar) return null;
     const b = bar.getBoundingClientRect();
-    const btn = kind === 'upnext' ? $('stageBarUpNext') : kind === 'menu' ? $('stageBarMenu') : kind === 'log' ? $('stageBarLog') : kind === 'subs' ? $('stageBarSubs') : kind === 'toy' ? $('stageBarToy') : null;
+    const btn = kind === 'upnext' ? $('stageBarUpNext') : kind === 'menu' ? $('stageBarMenu') : kind === 'log' ? $('stageBarLog') : kind === 'subs' ? $('stageBarSubs') : kind === 'toy' ? $('stageBarToy') : kind === 'ratepick' ? $('stageBarRatePick') : null;
     const r = btn ? btn.getBoundingClientRect() : { left: b.right - 380, right: b.right - 12 };
     return { left: r.left, right: r.right, top: b.top, bottom: b.bottom, width: r.right - r.left, height: b.height };
   }
@@ -855,7 +1095,7 @@ const StageBar = (typeof document === 'undefined') ? null : (() => {
     return on ? out : {};
   }
 
-  return { show, hide, paint, relayout, dropped, plan: () => lastPlan, setFlowText, flowText: () => flowText, anchorRect, shown: () => on, contains: (el) => !!el && !!$('stageBar')?.contains(el) };
+  return { show, hide, paint, relayout, dropped, plan: () => lastPlan, setFlowText, closeRatePop, ratePopOpen, flowText: () => flowText, anchorRect, shown: () => on, contains: (el) => !!el && !!$('stageBar')?.contains(el) };
 })();
 
 if (typeof window !== 'undefined') { window.StageBarRules = StageBarRules; window.StageBar = StageBar; }

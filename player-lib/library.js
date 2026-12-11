@@ -30,6 +30,7 @@
      vault:facets-changed    new library-wide counts
      vault:index-state       the search index started or finished building
      vault:row-updated       a cached row changed (detail.id)
+     vault:rows-removed      records left the library here (forget, detail.ids)
    ========================================================================= */
 
 const Library = (() => {
@@ -943,13 +944,20 @@ const Library = (() => {
 
   /** A record left the library (delete, forget): drop it from the cache. */
   function forget(ids) {
-    for (const id of ids) {
+    const list = [...(ids || [])];
+    for (const id of list) {
       const r = cache.get(id);
       if (r && byPath.get(r.filepath) === id) byPath.delete(r.filepath);
       cache.delete(id);
       stale.delete(id);
       gone.add(id);
     }
+    if (list.length) emit('vault:rows-removed', { ids: list });
+  }
+
+  /** The server said this record does not exist (asked since the last library change). */
+  function isGone(id) {
+    return gone.has(id);
   }
 
   const api = {
@@ -970,7 +978,7 @@ const Library = (() => {
     facets: null,
     QueryFailed, RowsUnavailable,
     length, known, idAt, typeAt, indexOf, rowAt, allIds, waitIds,
-    row, rowByPath, eachCachedRow, fetchRows, needsFetch, rowsForRange, putRow, patchRow, forget, pin, isPinned,
+    row, rowByPath, eachCachedRow, fetchRows, needsFetch, rowsForRange, putRow, patchRow, forget, isGone, pin, isPinned,
     query, settled, queryOnce, setEmpty, firstPageShown, shuffle, idsSummary,
     refreshFacets, boot, resumeDeferred, ownWrite, clear,
     afterFirstPictures, firstPicturesShown, afterPicturesIn, picturesShown,

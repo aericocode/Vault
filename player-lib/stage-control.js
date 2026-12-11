@@ -252,7 +252,8 @@ const StageControl = (() => {
       // The player's toy panel follows a toy change saved in another tab.
       if (typeof ToyLink !== 'undefined' && ToyLink && typeof ToyLink.heard === 'function') { try { ToyLink.heard(s); } catch {} }
     });
-    on('locked', () => { locked = true; makeDrop(); subsMenuClose(); toyMenuClose(); });
+    // Drawn at once: the pill says Locked, the file's heart and stars (and their picker) go.
+    on('locked', () => { locked = true; makeDrop(); subsMenuClose(); toyMenuClose(); paint(); });
     // The toy on Stage (lib/toys/stage-driver.js): how it is, on each change.
     on('toy', (r) => { takeToy(r); paint(); toyMenuRedraw(); });
     on('cmd', onOtherControl);
@@ -1310,8 +1311,73 @@ const StageControl = (() => {
   function syncBar() {
     const b = bar();
     if (!b) return;
-    if (remoteShown || basic) { b.show(); paint(); } else b.hide();
+    if (remoteShown || basic) { b.show(); paint(); } else { b.hide(); ratePin(null); }
   }
+
+  /* ── The file on Stage's favorite and rating (the bar, after its name) ── */
+
+  // The file on Stage is pinned in the library's row cache (never pushed out,
+  // refetched with a "row-updated" when the library changes elsewhere), and
+  // fetched once if it is not there: the bar shows nothing until it is known.
+  let ratePinned = null;
+  let rateAsked = null;
+  function ratePin(id) {
+    const want = id || null;
+    if (ratePinned === want || typeof Library === 'undefined' || !Library.pin) return;
+    ratePinned = want;
+    try { Library.pin('stage', want ? [want] : null); } catch {}
+  }
+  /** { starred, rating } of the file with this id, from the library's row, or null while not known. */
+  // Records the server said are gone (removed here, by another window, or a
+  // save refused for want of the row): never shown again (ids are not reused).
+  const rateGone = new Set();
+  function rateFor(id) {
+    ratePin(id);
+    if (!id || typeof Library === 'undefined' || !Library.row) return null;
+    if (Library.isGone && Library.isGone(id)) rateGone.add(id);
+    if (rateGone.has(id)) return null;
+    const r = Library.row(id);
+    if (!r && Library.fetchRows && (!Library.needsFetch || Library.needsFetch(id)) && rateAsked !== id) {
+      rateAsked = id;
+      Library.fetchRows([id]).then(() => { if (stageFileId() === id) paint(); }).catch(() => {});
+    }
+    return r ? { starred: !!r.user_starred, rating: Number(r.user_rating) || 0 } : null;
+  }
+  /** The cached row of the file on Stage, findable by its path (notes.js looks rows up by path). */
+  function rateRow() {
+    const id = stageFileId();
+    const r = id && typeof Library !== 'undefined' ? Library.row(id) : null;
+    if (!r || !r.filepath) return null;
+    if (Library.rowByPath && Library.putRow && Library.rowByPath(r.filepath) !== r) Library.putRow(r);
+    return r;
+  }
+  /** The bar's heart: the same as the grid's and the preview pane's (notes.js toggleStar). */
+  function rateFave() {
+    const r = rateRow();
+    if (!r || (!basic && locked) || typeof toggleStar !== 'function') return;
+    toggleStar(r.filepath);
+    paint();
+  }
+  /** The bar's stars (0 clears): notes.js setRating, as the preview pane. */
+  function rateSet(n) {
+    const v = Number(n);
+    const r = rateRow();
+    if (!r || (!basic && locked) || !(v >= 0 && v <= 5) || typeof setRating !== 'function') return;
+    setRating(r.filepath, v);
+    paint();
+  }
+  // A change made elsewhere (the grid, the preview pane, another tab) shows on
+  // the bar at once, also while Stage is paused.
+  window.addEventListener('vault:row-updated', (e) => {
+    if ((remoteShown || basic) && e.detail && e.detail.id != null && e.detail.id === stageFileId()) paint();
+  });
+  // The file on Stage left the library (removed here, or a save refused because
+  // the server no longer has it): its heart and stars go at once.
+  window.addEventListener('vault:rows-removed', (e) => {
+    const ids = (e.detail && e.detail.ids) || [];
+    for (const id of ids) rateGone.add(id);
+    if ((remoteShown || basic) && ids.includes(stageFileId())) paint();
+  });
 
   /** The bar's view of what is on Stage (StageBarRules.view), for either Stage. */
   function barState() {
@@ -1326,6 +1392,7 @@ const StageControl = (() => {
       const el = basicEl();
       const miniOn = !!$('miniPlayer')?.classList.contains('active');
       const data = miniOn && el ? basicRow() : null;
+      base.rate = rateFor(data && data.id);
       const silent = typeof playerIsSilent === 'function' ? playerIsSilent() : !!(el && el.muted);
       return {
         ...base, basic: true, hasFile: !!data, id: data && data.id, filename: data && data.filename, mediaType: data ? 'video' : null,
@@ -1339,7 +1406,7 @@ const StageControl = (() => {
     const row = cur && cur.row;
     const n = note && (note.sticky || Date.now() < note.until) ? note.text : null;
     return {
-      ...base, basic: false, hasFile: !!row, id: row && row.id, filename: row && row.filename, mediaType: row && row.media_type,
+      ...base, rate: rateFor(row && row.id), basic: false, hasFile: !!row, id: row && row.id, filename: row && row.filename, mediaType: row && row.media_type,
       t, d, paused, hold, finished, locked, note: n,
       loading: !!(cur && statusKey !== cur.key && loadingSince && Date.now() - loadingSince > LOADING_NOTE_MS),
       pictureLive: !!(cur && statusKey === cur.key),
@@ -2468,7 +2535,7 @@ const StageControl = (() => {
   return {
     proxy, intercept, on: () => open && remoteShown, isOpen: () => open, basicOn: () => basic, lockStop, passOver, notePassed, miniClosing, basicMediaFailed,
     openStage, openFromPlayer, playCollectionOnStage, stageButton, closeStage, closeStageAndStop, menu, subsMenu, toyMenu, toyOwnsDevice, front, setSize,
-    toggleHold, setVolume, toggleMute, paintVolume: paint, key, hideRemote,
+    toggleHold, setVolume, toggleMute, paintVolume: paint, key, hideRemote, rateFave, rateSet,
     upNextChanged, repeatChanged, showTips,
     queueList, fileOpened, backToStage, countText, playsInText, knownBad,
     /** The id of the file on Stage now, or null (the Flow chart's playhead reads proxy for its time). */

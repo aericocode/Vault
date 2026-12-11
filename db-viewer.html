@@ -537,8 +537,17 @@
     <div class="sb-now">
       <button type="button" class="sb-thumb" id="stageBarFront" data-sb-act="front" title="Bring Stage to the front" aria-label="Bring Stage to the front"><img id="stageBarThumbImg" alt="" draggable="false" hidden><span class="sb-thumb-ic" aria-hidden="true"><span class="vi-w" data-vi="stage">📺</span></span></button>
       <div class="sb-text">
-        <!-- A click brings the file's tile on screen (player-lib/now-playing.js) -->
-        <button type="button" class="sb-title" id="stageBarTitle" data-sb-act="find">Stage is open</button>
+        <div class="sb-line">
+          <!-- A click brings the file's tile on screen (player-lib/now-playing.js) -->
+          <button type="button" class="sb-title" id="stageBarTitle" data-sb-act="find">Stage is open</button>
+          <!-- The file on Stage's favorite and rating (notes.js toggleStar / setRating, StageControl.rateFave / rateSet):
+               five stars on a wide bar, one star with the number and a picker on a narrow one (StageBarRules.starsFit) -->
+          <span class="sb-rate" id="stageBarRate" hidden>
+            <button type="button" class="sb-fave" id="stageBarFave" data-sb-act="fave" title="Add to favorites" aria-label="Add to favorites" aria-pressed="false"><span class="vi-w" data-vi="heart">🤍</span></button>
+            <span class="sb-stars" id="stageBarStars" role="group" aria-label="Rating"><button type="button" class="sb-star" data-sb-act="rate" data-rate="1" title="1/5" aria-label="1/5">☆</button><button type="button" class="sb-star" data-sb-act="rate" data-rate="2" title="2/5" aria-label="2/5">☆</button><button type="button" class="sb-star" data-sb-act="rate" data-rate="3" title="3/5" aria-label="3/5">☆</button><button type="button" class="sb-star" data-sb-act="rate" data-rate="4" title="4/5" aria-label="4/5">☆</button><button type="button" class="sb-star" data-sb-act="rate" data-rate="5" title="5/5" aria-label="5/5">☆</button></span>
+            <button type="button" class="sb-rate-pick" id="stageBarRatePick" data-sb-act="ratepick" title="Not rated. Click to rate" aria-label="Not rated. Click to rate" aria-haspopup="dialog" aria-expanded="false"><span class="pk-star" aria-hidden="true">☆</span><span class="pk-num">Rate</span></button>
+          </span>
+        </div>
         <div class="sb-sub">
           <span class="sb-pill sb-pill-live" id="stageBarPill"><i aria-hidden="true"></i><span class="sb-pill-word">On Stage</span></span>
           <!-- Preview: the file on Stage in the preview pane, or its details (StagePreview.previewPlaying) -->
@@ -590,6 +599,11 @@
       <button type="button" class="sb-btn sb-stage" id="stageBarMenu" data-sb-act="menu" title="Stage menu: bring to front, size, close" aria-label="Stage menu" aria-haspopup="menu"><span class="vi-w" data-vi="stage">📺</span></button>
       <button type="button" class="sb-btn sb-close" id="stageBarClose" data-sb-act="close" title="Close Stage and stop playing" aria-label="Close Stage"><span class="vi-w" data-vi="close">✕</span></button>
     </div>
+  </div>
+  <!-- The Stage bar's five-star picker, above its "★ 4" button on a narrow bar (stage-bar.js openRatePop) -->
+  <div class="sb-rate-pop" id="stageBarRatePop" role="dialog" aria-label="Rating" hidden>
+    <div class="pop-head"><span>Rating</span><span id="stageBarRatePopValue">Not rated</span></div>
+    <span class="sb-stars" id="stageBarRatePopStars" role="group" aria-label="Rating"><button type="button" class="sb-star" data-rate="1" title="1/5" aria-label="1/5">☆</button><button type="button" class="sb-star" data-rate="2" title="2/5" aria-label="2/5">☆</button><button type="button" class="sb-star" data-rate="3" title="3/5" aria-label="3/5">☆</button><button type="button" class="sb-star" data-rate="4" title="4/5" aria-label="4/5">☆</button><button type="button" class="sb-star" data-rate="5" title="5/5" aria-label="5/5">☆</button></span>
   </div>
 
   <!-- Jump back to the top of the grid (continuous layout only) -->

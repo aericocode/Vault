@@ -2,8 +2,9 @@
    NOTES / FLAGS - User fields persisted through the viewer server API
 
    Writes are optimistic: the in-memory item updates immediately (snappy UI),
-   then the change POSTs to /api/media/:id/flags. On failure a toast shows
-   and the server value is restored on next reload.
+   then the change POSTs to /api/media/:id/flags, one save at a time per file
+   (postFlags). On failure a toast shows and the server's value is read back
+   at once.
 
    The old File System Access API machinery (file handles, manual save,
    auto-save, download fallback, Firefox warning) is gone — the server owns
@@ -23,30 +24,84 @@ function _panelGlyph(emoji, icon) {
  *   action reports once, for all of them)
  * @returns {Promise<boolean>} whether the server saved it
  */
+/* Saves for one file go out one at a time, in the order they were made (the
+   next waits for the answer to the one before), and an answer never puts
+   back a field the page has changed again since (a newer save of that field
+   is still waiting or on its way). So what was clicked last is what ends up
+   saved and shown, however fast the clicks and however slow the answers.
+   id -> { chain: the last save's promise, pending: Map(field -> saves not done) } */
+const _flagSaves = new Map();
+
 async function postFlags(item, fields, { quiet = false } = {}) {
+  let st = _flagSaves.get(item.id);
+  if (!st) { st = { chain: Promise.resolve(), pending: new Map() }; _flagSaves.set(item.id, st); }
+  const keys = Object.keys(fields || {});
+  for (const k of keys) st.pending.set(k, (st.pending.get(k) || 0) + 1);
+  // A newer save of this field than this one is waiting or on its way.
+  const newer = (k) => (st.pending.get(k) || 0) > (keys.includes(k) ? 1 : 0);
+  const done = () => {
+    for (const k of keys) {
+      const n = (st.pending.get(k) || 0) - 1;
+      if (n > 0) st.pending.set(k, n); else st.pending.delete(k);
+    }
+  };
+  const run = st.chain.then(async () => {
+    try {
+      // An edit of ours bumps the library version like any other change; the
+      // grid does not re-run its search for it (Library.ownWrite), as before.
+      const resp = await Library.ownWrite(fetch(`/api/media/${item.id}/flags`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(fields),
+      }));
+      if (!resp.ok) throw new Error(`Server returned ${resp.status}`);
+      // Sync canonical values back (cheap safety net for races), but never
+      // clobber last_position unless this request actually wrote it (it
+      // changes continuously during playback), nor a field changed again since
+      const updated = await resp.json();
+      if (!('last_position' in fields)) delete updated.last_position;
+      for (const k of ['embedding', 'audio_transcription']) delete updated[k];
+      for (const k of Object.keys(updated)) if (newer(k)) delete updated[k];
+      Object.assign(item, updated);
+      done();
+      Library.patchRow(item);
+      return true;
+    } catch (err) {
+      console.error('[Flags] Save failed:', err);
+      if (!quiet) showToast('⚠ Save failed: ' + err.message);
+      // The page must not keep showing a value the server does not have.
+      await _flagsResync(item, keys.filter((k) => !newer(k)));
+      done();
+      return false;
+    }
+  });
+  st.chain = run.catch(() => {});
+  return run;
+}
+
+/**
+ * After a failed save: the server's values for these fields back on the
+ * page. A file the server no longer has leaves the cache (Library.forget,
+ * which tells the page: vault:rows-removed).
+ */
+async function _flagsResync(item, keys) {
   try {
-    // An edit of ours bumps the library version like any other change; the
-    // grid does not re-run its search for it (Library.ownWrite), as before.
-    const resp = await Library.ownWrite(fetch(`/api/media/${item.id}/flags`, {
+    const resp = await fetch('/api/media/rows', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(fields),
-    }));
-    if (!resp.ok) throw new Error(`Server returned ${resp.status}`);
-    // Sync canonical values back (cheap safety net for races) — but never
-    // clobber last_position unless this request actually wrote it (it
-    // changes continuously during playback)
-    const updated = await resp.json();
-    if (!('last_position' in fields)) delete updated.last_position;
-    for (const k of ['embedding', 'audio_transcription']) delete updated[k];
-    Object.assign(item, updated);
-    Library.patchRow(item);
-    return true;
-  } catch (err) {
-    console.error('[Flags] Save failed:', err);
-    if (!quiet) showToast('⚠ Save failed: ' + err.message);
-    return false;
-  }
+      headers: { 'Content-Type': 'application/json', 'X-Vault-Background': '1' },
+      body: JSON.stringify({ ids: [item.id] }),
+    });
+    if (!resp.ok) return;
+    const row = ((await resp.json()).rows || []).find((r) => r && r.id === item.id);
+    if (!row) {
+      if (Library.forget) Library.forget([item.id]);
+    } else {
+      for (const k of keys) if (k in row) item[k] = row[k];
+      Library.patchRow(item);
+    }
+  } catch { return; }
+  if (item.filepath && typeof refreshAllStarRatingSections === 'function') refreshAllStarRatingSections(item.filepath);
+  if (typeof renderResults === 'function') renderResults();
 }
 
 /**

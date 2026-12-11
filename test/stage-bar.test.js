@@ -370,7 +370,7 @@ test('Up next, the Stage menu and the tips open above the bar while it shows; th
   const sc = read('player-lib/stage-control.js');
   assert.match(sc, /placeNear\(el, 'menu'\)/);
   assert.match(sc, /placeNear\(el, 'tips'\)/);
-  assert.match(sc, /if \(remoteShown \|\| basic\) \{ b\.show\(\); paint\(\); \} else b\.hide\(\);/);
+  assert.match(sc, /if \(remoteShown \|\| basic\) \{ b\.show\(\); paint\(\); \} else \{ b\.hide\(\); ratePin\(null\); \}/);
   assert.match(sc, /Press the picture on the Stage bar to show Stage\./);
   const bar = read('player-lib/stage-bar.js');
   assert.match(bar, /case 'close': if \(SC\) SC\.closeStageAndStop\(\); break;/);
@@ -816,4 +816,420 @@ test('the list Stage plays from: an Up next file that is also on screen (the Lib
   const core = read('player-lib/player/player-core.js');
   assert.match(core, /StageControl\.fileOpened\(\{ inStageList, fromUpNext, keep: keepAnchor, auto: source === 'auto' \}\)/);
   assert.match(core, /playMedia\(\{ id: row\.id, filepath: row\.filepath, filename: row\.filename, media_type: row\.media_type \},\s*\{ source: 'auto', fromUpNext: true \}\);/);
+});
+
+/* ── The file on Stage's favorite and rating, after its name ───────────── */
+
+const known = { ...playing, id: 7, rate: { starred: false, rating: 0 } };
+
+test('rateView: shown for a file whose row is known, also in privacy mode and on Basic Stage; hidden with no file, no id, locked, or the row not known', () => {
+  assert.strictEqual(R.rateView(known).show, true);
+  assert.strictEqual(R.rateView({ ...known, namesHidden: true }).show, true, 'privacy mode: they say nothing of the name');
+  assert.strictEqual(R.rateView({ ...known, basic: true }).show, true);
+  assert.strictEqual(R.rateView({ ...known, hasFile: false }).show, false, 'no file on Stage');
+  assert.strictEqual(R.rateView({ ...known, id: null }).show, false);
+  assert.strictEqual(R.rateView({ ...known, locked: true }).show, false, 'locked');
+  assert.strictEqual(R.rateView({ ...known, rate: null }).show, false, 'row not known yet (or not in the library): nothing, never a guess');
+  const hidden = R.rateView({ ...known, locked: true, rate: { starred: true, rating: 4 } });
+  assert.deepStrictEqual([hidden.starred, hidden.rating], [false, 0], 'a hidden view carries no values');
+  assert.strictEqual(R.view(known).rate.show, true, 'view() carries it');
+  assert.strictEqual(R.view({ ...known, hasFile: false }).rate.show, false);
+});
+
+test('rateView: the app\'s words: Add to / Remove from favorites, n/5, and Clear rating on the star that is the rating now (a click there sends 0)', () => {
+  const none = R.rateView(known);
+  assert.strictEqual(none.fave.title, 'Add to favorites');
+  assert.deepStrictEqual(none.stars.map(s => [s.title, s.sends, s.filled]), [['1/5', 1, false], ['2/5', 2, false], ['3/5', 3, false], ['4/5', 4, false], ['5/5', 5, false]]);
+  assert.deepStrictEqual([none.pick.label, none.pick.text, none.value], ['Not rated. Click to rate', 'Rate', 'Not rated']);
+  const four = R.rateView({ ...known, rate: { starred: 1, rating: 4 } });
+  assert.strictEqual(four.starred, true);
+  assert.strictEqual(four.fave.title, 'Remove from favorites');
+  assert.deepStrictEqual(four.stars.map(s => [s.title, s.sends, s.filled]), [['1/5', 1, true], ['2/5', 2, true], ['3/5', 3, true], ['Clear rating', 0, true], ['5/5', 5, false]]);
+  assert.deepStrictEqual([four.pick.label, four.pick.text, four.value], ['Rating: 4 of 5. Click to change', '4', '4/5']);
+  assert.strictEqual(R.rateView({ ...known, rate: { rating: 9 } }).rating, 5, 'kept in 0 to 5');
+  assert.strictEqual(R.rateView({ ...known, rate: { rating: 'x' } }).rating, 0);
+  for (const s of [none, four]) for (const t of [s.fave.title, s.pick.label, ...s.stars.map(x => x.title)]) assert.doesNotMatch(t, /—|–/);
+});
+
+test('starsFit: five stars from 880 px, "★ 4" and its picker below; the fold changes nothing else the bar drops', () => {
+  assert.strictEqual(R.STARS_WIDTH, 880);
+  assert.strictEqual(R.starsFit(880), true);
+  assert.strictEqual(R.starsFit(879), false);
+  assert.strictEqual(R.starsFit(0), false);
+  for (const w of [879, 880]) {
+    const l = R.layout(w, SIZES);
+    assert.deepStrictEqual(Object.keys(l.show).sort(), Object.keys(ALL).sort(), `${w}: no new piece in the plan`);
+  }
+  assert.deepStrictEqual(R.layout(879, SIZES).show, R.layout(880, SIZES).show, 'the same pieces either side of the fold');
+});
+
+/** The bar on a fake page with the rating controls in it. */
+function ratePage(width) {
+  const p = fakePage();
+  const mk = (id, extra = {}) => {
+    const set = new Set();
+    const e = { id, hidden: true, textContent: '', title: '', dataset: {}, attrs: {}, style: {}, _cls: set,
+      classList: { add: (c) => set.add(c), remove: (c) => set.delete(c), contains: (c) => set.has(c), toggle: (c, on) => { if (on === undefined ? !set.has(c) : on) set.add(c); else set.delete(c); } },
+      setAttribute(k, v) { this.attrs[k] = String(v); }, getAttribute(k) { return this.attrs[k]; }, addEventListener() {}, contains: () => false, focus() {}, ...extra };
+    p.els[id] = e;
+    return e;
+  };
+  const stars = [1, 2, 3, 4, 5].map(n => mk(`s${n}`, { textContent: '☆', dataset: { rate: String(n) } }));
+  const popStars = [1, 2, 3, 4, 5].map(n => mk(`p${n}`, { textContent: '☆', dataset: { rate: String(n) } }));
+  mk('stageBarRate');
+  mk('stageBarFave');
+  mk('stageBarStars', { querySelectorAll: () => stars });
+  const pkStar = { textContent: '☆' };
+  const pkNum = { textContent: 'Rate' };
+  mk('stageBarRatePick', { querySelector: (s) => (s === '.pk-star' ? pkStar : s === '.pk-num' ? pkNum : null) });
+  mk('stageBarRatePop');
+  mk('stageBarRatePopStars', { querySelectorAll: () => popStars });
+  mk('stageBarRatePopValue');
+  p.els.stageBar.clientWidth = width;
+  return { ...p, stars, popStars, pkStar, pkNum };
+}
+
+test('paint: the heart and stars follow the view; a view with the row not known hides them; the bar folds to "★ 4" below 880 px', () => {
+  const p = ratePage(1500);
+  p.SB.show();
+  assert.ok(!p.els.stageBar._cls.has('sb-no-stars'), '1500: five stars');
+  p.SB.paint(R.view({ ...known, rate: { starred: true, rating: 3 } }));
+  assert.strictEqual(p.els.stageBarRate.hidden, false);
+  assert.ok(p.els.stageBarFave._cls.has('on'));
+  assert.deepStrictEqual([p.els.stageBarFave.attrs['aria-pressed'], p.els.stageBarFave.title], ['true', 'Remove from favorites']);
+  assert.deepStrictEqual(p.stars.map(s => [s.textContent, s._cls.has('filled'), s.title, s.dataset.rate]),
+    [['★', true, '1/5', '1'], ['★', true, '2/5', '2'], ['★', true, 'Clear rating', '0'], ['☆', false, '4/5', '4'], ['☆', false, '5/5', '5']]);
+  assert.deepStrictEqual([p.pkStar.textContent, p.pkNum.textContent, p.els.stageBarRatePick.title], ['★', '3', 'Rating: 3 of 5. Click to change']);
+  // The next file, its row not known yet: hidden at once, no values from the last file shown
+  p.SB.paint(R.view({ ...known, id: 8, rate: null }));
+  assert.strictEqual(p.els.stageBarRate.hidden, true);
+  p.SB.paint(R.view({ ...known, id: 8, rate: { starred: false, rating: 0 } }));
+  assert.strictEqual(p.els.stageBarRate.hidden, false);
+  assert.ok(!p.els.stageBarFave._cls.has('on'));
+  assert.ok(p.stars.every(s => s.textContent === '☆' && !s._cls.has('filled')));
+  p.SB.paint(R.view({ ...known, locked: true }));
+  assert.strictEqual(p.els.stageBarRate.hidden, true, 'locked');
+  const q = ratePage(879);
+  q.SB.show();
+  assert.ok(q.els.stageBar._cls.has('sb-no-stars'), '879: the "★ 4" button');
+  q.els.stageBar.clientWidth = 880;
+  q.SB.relayout();
+  assert.ok(!q.els.stageBar._cls.has('sb-no-stars'), '880: five stars');
+});
+
+test('markup and CSS: the heart, the stars and the picker button on the name\'s row, a row no taller than the name; the picker outside the bar', () => {
+  const html = read('db-viewer.html');
+  const bar = html.slice(html.indexOf('id="stageBar"'), html.indexOf('<!-- Jump back to the top'));
+  assert.match(bar, /<div class="sb-line">\s*<!--[^>]*-->\s*<button type="button" class="sb-title" id="stageBarTitle" data-sb-act="find">/, 'the name first, still a button that finds the tile');
+  assert.match(bar, /<span class="sb-rate" id="stageBarRate" hidden>/, 'hidden until a file\'s row is known');
+  assert.match(bar, /id="stageBarFave" data-sb-act="fave" title="Add to favorites" aria-label="Add to favorites" aria-pressed="false"><span class="vi-w" data-vi="heart">/);
+  for (let n = 1; n <= 5; n++) assert.ok(bar.includes(`data-sb-act="rate" data-rate="${n}" title="${n}/5"`), `star ${n}`);
+  assert.match(bar, /id="stageBarRatePick" data-sb-act="ratepick" title="Not rated\. Click to rate"[^>]*aria-haspopup="dialog" aria-expanded="false"/);
+  assert.match(bar, /class="sb-rate-pop" id="stageBarRatePop" role="dialog" aria-label="Rating" hidden/);
+  const css = read('css/stage-remote.css');
+  assert.match(css, /\.sb-line \{ display: flex; align-items: center; gap: 8px; min-width: 0; height: 1\.35em; \}/, 'as tall as the name\'s line: the bar keeps its height');
+  assert.match(css, /\.sb-line > \.sb-title \{ flex: 0 1 auto; \}/, 'the name gives up width first');
+  assert.match(css, /\.sb-fave\.on \.vi-heart \{ color: var\(--danger, #ef4444\); fill: currentColor; \}/, 'the red heart of the grid and the preview');
+  assert.match(css, /\.sb-star\.filled \{ color: var\(--yellow-soft\); \}/, 'the preview pane\'s star colour');
+  assert.match(css, /\.stage-bar\.sb-no-stars #stageBarStars \{ display: none; \}\s*\.stage-bar\.sb-no-stars #stageBarRatePick \{ display: inline-flex; \}/);
+  const rules = css.slice(css.indexOf('.sb-line {'), css.indexOf('.sb-note {'));
+  for (const c of rules.match(/#[0-9a-f]{3,8}\b|rgba?\(/gi) || []) assert.ok(['#ef4444', '#818cf8'].includes(c), `only tokens (and the fallbacks the bar already uses): ${c}`);
+});
+
+test('the bar\'s keys: a mouse click leaves no focus (Space, N and P go to Stage), the picker button keeps it; Space presses a focused heart or star', () => {
+  const src = read('player-lib/stage-bar.js');
+  assert.match(src, /b\.dataset\.sbAct !== 'log' && b\.dataset\.sbAct !== 'ratepick'\) b\.blur\(\);/);
+  assert.match(src, /\$\('stageBarRate'\)\?\.addEventListener\('keydown', \(e\) => \{\s*if \(e\.key === ' ' && e\.target\.closest && e\.target\.closest\('button'\)\) e\.stopPropagation\(\);/);
+  assert.match(src, /else if \(e\.key === 'Escape'\) \{ e\.preventDefault\(\); e\.stopPropagation\(\); closeRatePop\(\{ focus: true \}\); return; \}/, 'Escape closes the picker, focus back on its button');
+  assert.match(src, /case 'fave': if \(SC && SC\.rateFave && last && last\.rate && last\.rate\.show\) SC\.rateFave\(\); break;/);
+});
+
+/* stage-control.js on a fake page (the pattern of test/stage-toy-ui.test.js
+   controlPage): the bar's rate follows the file on Stage and the library. */
+function rateControlPage({ rows }) {
+  const views = [];
+  const posts = [];
+  const streams = [];
+  const winListeners = {};
+  const calls = { pin: [], fetch: [], star: [], rating: [] };
+  class FakeEventSource {
+    constructor() { this.on = {}; this.readyState = 1; streams.push(this); }
+    addEventListener(name, fn) { this.on[name] = fn; }
+    close() { this.readyState = 2; }
+    emit(name, data) { if (this.on[name]) this.on[name]({ data: JSON.stringify(data) }); }
+  }
+  FakeEventSource.CLOSED = 2;
+  const cls = () => { const s = new Set(); return { contains: (c) => s.has(c), add: (c) => s.add(c), remove: (c) => s.delete(c), toggle() {} }; };
+  const els = { miniPlayer: { classList: cls(), getBoundingClientRect: () => ({ left: 0, top: 400, right: 300, bottom: 600, width: 300, height: 200 }) }, miniPlayerMedia: { innerHTML: '' } };
+  const cache = new Map(rows.map(r => [r.id, r]));
+  let fetchGate = null;
+  const lib = {
+    length: () => 1, idAt: () => 101, indexOf: () => 0, ids: Uint32Array.from([101]),
+    row: (id) => cache.get(id) || null,
+    rowAt: () => cache.get(101) || { id: 101, filename: '101.mp4', media_type: 'video' },
+    rowsForRange: async () => [],
+    needsFetch: (id) => !cache.has(id),
+    pin: (owner, ids) => calls.pin.push([owner, ids]),
+    fetchRows: async (ids) => { calls.fetch.push(ids); if (fetchGate) await fetchGate.promise; return ids.map(id => cache.get(id) || null); },
+  };
+  const StageBar = new Proxy({ paint: (v) => views.push(v) }, { get: (o, k) => (k in o ? o[k] : () => {}) });
+  const ctx = {
+    document: {
+      body: { classList: cls(), appendChild() {} }, addEventListener() {}, removeEventListener() {},
+      documentElement: { clientWidth: 1200, clientHeight: 800 }, activeElement: null,
+      getElementById: (id) => els[id] || null, querySelector: () => null, querySelectorAll: () => [],
+      createElement: () => ({ style: {}, addEventListener() {}, setAttribute() {}, querySelector: () => null }),
+    },
+    window: { addEventListener: (n, fn) => { (winListeners[n] = winListeners[n] || []).push(fn); }, dispatchEvent() {} },
+    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
+    console: { ...console, warn() {} }, setTimeout: (fn, ms) => { const h = setTimeout(fn, ms); h.unref(); return h; }, clearTimeout, setInterval: () => 0, clearInterval() {},
+    Promise, JSON, Math, Date, Error, TypeError, Event, EventTarget, Map, Set, Uint32Array, Uint8Array, Array,
+    MutationObserver: class { observe() {} }, EventSource: FakeEventSource,
+    sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    showToast() {}, showErrorToast() {},
+    currentMediaState: { type: 'video', currentIndex: 0 }, Library: lib,
+    UpNext: { items: () => [], count: () => 0, ids: () => [], take: async () => {}, add() {}, playerChanged() {}, closePopover() {} },
+    listAnchorIndex: () => 0, repeatMode: () => 'off', noteFileOpened() {}, queueNav: (fn) => fn(), miniPlayerOpen() {},
+    StageBar, StageBarRules: R, requestAnimationFrame: () => 0,
+    toggleStar: (fp) => { calls.star.push(fp); const r = [...cache.values()].find(x => x.filepath === fp); r.user_starred = r.user_starred ? 0 : 1; },
+    setRating: (fp, n) => { calls.rating.push([fp, n]); const r = [...cache.values()].find(x => x.filepath === fp); r.user_rating = n; },
+    fetch: async (url, o = {}) => {
+      if (o.body) posts.push({ url, body: JSON.parse(o.body) });
+      const answer = url === '/api/stage/state' ? { open: false, mpv: { found: true, choice: 'mpv' }, settings: { tips: false } }
+        : url === '/api/stage/open' ? { ok: true, mode: 'mpv' } : { ok: true };
+      return { ok: true, status: 200, json: async () => answer };
+    },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(`${read('player-lib/stage-rules.js')}\n${read('player-lib/stage-subs.js')}\n${read('player-lib/stage-toy.js')}\n${read('player-lib/stage-control.js')}\nglobalThis.__sc = StageControl;`, ctx);
+  const stream = () => streams[streams.length - 1];
+  const sync = (id, key) => stream().emit('sync', { open: true, volume: 1, current: { key, id, filename: `${id}.mp4`, media_type: 'video' }, status: { key, t: 3, d: 30, paused: false, state: 'playing' } });
+  return {
+    SC: ctx.__sc, views, calls, cache, winListeners, stream, sync,
+    gate() { let open; fetchGate = { promise: new Promise(r => { open = r; }) }; return () => { fetchGate = null; open(); }; },
+    async open() { await tick(10); await ctx.__sc.openStage(); sync(101, 'k1'); await tick(150); },
+    rowUpdated(id) { for (const fn of winListeners['vault:row-updated'] || []) fn({ detail: { id } }); },
+  };
+}
+const tick = (ms = 20) => new Promise(r => setTimeout(r, ms));
+
+test('page, mpv Stage: the bar shows the file on Stage\'s heart and rating, pinned in the row cache; the next file shows its own at once, or nothing until its row is fetched', async () => {
+  const p = rateControlPage({ rows: [
+    { id: 101, filepath: 'C:/v/101.mp4', filename: '101.mp4', media_type: 'video', user_starred: 1, user_rating: 4 },
+    { id: 102, filepath: 'C:/v/102.mp4', filename: '102.mp4', media_type: 'video', user_starred: 0, user_rating: 2 },
+  ] });
+  await p.open();
+  let r = p.views.at(-1).rate;
+  assert.deepStrictEqual([r.show, r.starred, r.rating], [true, true, 4]);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(p.calls.pin.at(-1))), ['stage', [101]], 'the file on Stage stays in the cache and is refetched on a change elsewhere');
+  // Stage moves on to a file whose row is cached: its values in the first paint
+  p.sync(102, 'k2');
+  await tick(20);
+  r = p.views.at(-1).rate;
+  assert.deepStrictEqual([r.show, r.starred, r.rating], [true, false, 2]);
+  assert.ok(p.views.filter(v => v.id === 102).every(v => v.rate.rating === 2), 'never the last file\'s values on the new one');
+  // A file the cache does not have (another filter, another tab): nothing until its row comes
+  const release = p.gate();
+  p.sync(103, 'k3');
+  await tick(20);
+  assert.ok(p.views.filter(v => v.id === 103).every(v => !v.rate.show), 'hidden while its row is fetched');
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(p.calls.fetch.at(-1))), [103]);
+  p.cache.set(103, { id: 103, filepath: 'C:/v/103.mp4', filename: '103.mp4', media_type: 'video', user_starred: 1, user_rating: 5 });
+  release();
+  await tick(20);
+  r = p.views.at(-1).rate;
+  assert.deepStrictEqual([r.show, r.starred, r.rating], [true, true, 5], 'drawn as soon as it is known');
+});
+
+test('page: the bar\'s heart and stars save through notes.js (the grid, the preview and the table follow); a change elsewhere repaints the bar; a lock hides them (removal: the real-Library tests below)', async () => {
+  const p = rateControlPage({ rows: [{ id: 101, filepath: 'C:/v/101.mp4', filename: '101.mp4', media_type: 'video', user_starred: 0, user_rating: 0 }] });
+  await p.open();
+  p.SC.rateFave();
+  assert.deepStrictEqual(p.calls.star, ['C:/v/101.mp4']);
+  assert.strictEqual(p.views.at(-1).rate.starred, true, 'drawn at once');
+  p.SC.rateSet(3);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(p.calls.rating)), [['C:/v/101.mp4', 3]]);
+  assert.strictEqual(p.views.at(-1).rate.rating, 3);
+  p.SC.rateSet(9);
+  assert.strictEqual(p.calls.rating.length, 1, 'out of range: nothing');
+  // Changed in the grid or the preview pane (the row is patched, vault:row-updated)
+  p.cache.get(101).user_rating = 1;
+  const n = p.views.length;
+  p.rowUpdated(101);
+  assert.strictEqual(p.views.length, n + 1, 'repainted, even while paused');
+  assert.strictEqual(p.views.at(-1).rate.rating, 1);
+  p.rowUpdated(555);
+  assert.strictEqual(p.views.length, n + 1, 'another file: no paint');
+  p.stream().emit('locked', {});
+  assert.strictEqual(p.views.at(-1).rate.show, false, 'locked: drawn at once without them');
+  p.SC.rateFave();
+  assert.strictEqual(p.calls.star.length, 1, 'locked: no save');
+});
+
+/* The real page's pieces together: player-lib/library.js (the row cache,
+   version polling, forget), player-lib/notes.js (toggleStar, setRating,
+   postFlags) and stage-control.js, against a fake server that keeps the
+   rows. Only the bar's drawing (StageBar) and the server are stand-ins. */
+function realPage() {
+  const views = [];
+  const toasts = [];
+  const streams = [];
+  const winListeners = {};
+  const posts = [];
+  const server = {
+    version: 1,
+    rows: new Map([101, 102].map((id) => [id, { id, filepath: `C:/v/${id}.mp4`, filename: `${id}.mp4`, media_type: 'video', user_starred: 0, user_rating: 0 }])),
+  };
+  class FakeEventSource {
+    constructor() { this.on = {}; this.readyState = 1; streams.push(this); }
+    addEventListener(name, fn) { this.on[name] = fn; }
+    close() { this.readyState = 2; }
+    emit(name, data) { if (this.on[name]) this.on[name]({ data: JSON.stringify(data) }); }
+  }
+  FakeEventSource.CLOSED = 2;
+  const cls = () => { const s = new Set(); return { contains: (c) => s.has(c), add: (c) => s.add(c), remove: (c) => s.delete(c), toggle() {} }; };
+  const els = { miniPlayer: { classList: cls(), getBoundingClientRect: () => ({ left: 0, top: 400, right: 300, bottom: 600, width: 300, height: 200 }) }, miniPlayerMedia: { innerHTML: '' } };
+  const json = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
+  const StageBar = new Proxy({ paint: (v) => views.push(v) }, { get: (o, k) => (k in o ? o[k] : () => {}) });
+  const ctx = {
+    document: {
+      hidden: false,
+      body: { classList: cls(), appendChild() {} }, addEventListener() {}, removeEventListener() {},
+      documentElement: { clientWidth: 1200, clientHeight: 800 }, activeElement: null,
+      getElementById: (id) => els[id] || null, querySelector: () => null, querySelectorAll: () => [],
+      createElement: () => ({ style: {}, addEventListener() {}, setAttribute() {}, querySelector: () => null }),
+    },
+    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
+    console: { ...console, warn() {}, error() {}, log() {} },
+    setTimeout: (fn, ms) => { const h = setTimeout(fn, ms); h.unref(); return h; }, clearTimeout, setInterval: () => 0, clearInterval() {},
+    Promise, JSON, Math, Date, Error, TypeError, Event, EventTarget, Map, Set, Uint32Array, Uint8Array, DataView, Array, Object, Number, String, RegExp, parseInt,
+    MutationObserver: class { observe() {} }, EventSource: FakeEventSource,
+    sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    CSS: { escape: (x) => x }, escapeHtml: (x) => String(x),
+    showToast: (t) => toasts.push(t), showErrorToast() {}, renderResults() {},
+    currentMediaState: { type: 'video', currentIndex: 0 },
+    UpNext: { items: () => [], count: () => 0, ids: () => [], take: async () => {}, add() {}, playerChanged() {}, closePopover() {} },
+    listAnchorIndex: () => 0, repeatMode: () => 'off', noteFileOpened() {}, queueNav: (fn) => fn(), miniPlayerOpen() {},
+    StageBar, StageBarRules: R, requestAnimationFrame: () => 0,
+    fetch: async (url, o = {}) => {
+      const body = o.body ? JSON.parse(o.body) : null;
+      if (body) posts.push({ url, body });
+      const flags = /^\/api\/media\/(\d+)\/flags$/.exec(url);
+      if (flags) {
+        const r = server.rows.get(Number(flags[1]));
+        if (!r) return json(400, { error: 'no valid fields or row not found' });
+        Object.assign(r, body);
+        server.version++;
+        return json(200, { ...r });
+      }
+      if (url === '/api/media/rows') return json(200, { rows: body.ids.map((id) => server.rows.get(id)).filter(Boolean).map((r) => ({ ...r })) });
+      if (url === '/api/library/query') return json(200, { qid: 'q1', version: server.version, complete: true, page: { ids: [...server.rows.keys()], rows: [...server.rows.values()].map((r) => ({ ...r })) } });
+      if (url === '/api/library/version') return json(200, { version: server.version, index: { state: 'ready' } });
+      if (url === '/api/stage/state') return json(200, { open: false, mpv: { found: true, choice: 'mpv' }, settings: { tips: false } });
+      if (url === '/api/stage/open') return json(200, { ok: true, mode: 'mpv' });
+      if (url === '/api/stage/cmd') return json(200, { ok: true });
+      return json(404, {});
+    },
+  };
+  ctx.window = {
+    addEventListener: (n, fn) => { (winListeners[n] = winListeners[n] || []).push(fn); },
+    dispatchEvent: (e) => { for (const fn of winListeners[e.type] || []) fn(e); return true; },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(`${read('player-lib/library.js')}\n${read('player-lib/notes.js')}\n${read('player-lib/stage-rules.js')}\n${read('player-lib/stage-subs.js')}\n${read('player-lib/stage-toy.js')}\n${read('player-lib/stage-control.js')}\nglobalThis.__sc = StageControl; globalThis.__lib = Library;`, ctx);
+  const stream = () => streams[streams.length - 1];
+  return {
+    SC: ctx.__sc, Library: ctx.__lib, views, toasts, posts, server, stream,
+    rate: () => views.at(-1).rate,
+    async open() {
+      await ctx.__lib.query({});
+      await tick(10);
+      await ctx.__sc.openStage();
+      stream().emit('sync', { open: true, volume: 1, current: { key: 'k1', id: 101, filename: '101.mp4', media_type: 'video' }, status: { key: 'k1', t: 3, d: 30, paused: true, state: 'paused' } });
+      await tick(150);
+    },
+  };
+}
+
+test('real page: a heart and a rating click on the bar save through notes.js (postFlags, the flags route) and show at once', async () => {
+  const p = realPage();
+  await p.open();
+  assert.strictEqual(p.rate().show, true);
+  p.SC.rateFave();
+  assert.strictEqual(p.rate().starred, true, 'drawn at once');
+  p.SC.rateSet(4);
+  assert.strictEqual(p.rate().rating, 4);
+  await tick(50);
+  const flags = p.posts.filter((x) => x.url === '/api/media/101/flags').map((x) => x.body);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(flags)), [{ user_starred: 1 }, { user_rating: 4 }]);
+  assert.deepStrictEqual([p.server.rows.get(101).user_starred, p.server.rows.get(101).user_rating], [1, 4]);
+  assert.deepStrictEqual([p.Library.row(101).user_starred, p.Library.row(101).user_rating], [1, 4], 'the row every view draws from');
+  // The current star again clears it (the bar sends 0)
+  const clear = p.rate().stars[3];
+  assert.strictEqual(clear.sends, 0);
+  p.SC.rateSet(clear.sends);
+  await tick(50);
+  assert.strictEqual(p.server.rows.get(101).user_rating, 0);
+  assert.strictEqual(p.rate().rating, 0);
+});
+
+test('real page: removed with the app\'s own Remove from library (Library.forget): the heart and stars go at once', async () => {
+  const p = realPage();
+  await p.open();
+  assert.strictEqual(p.rate().show, true);
+  p.server.rows.delete(101);
+  p.Library.forget([101]);
+  assert.strictEqual(p.rate().show, false);
+});
+
+test('real page: removed by another window: the version poll finds it gone and the heart and stars go', async () => {
+  const p = realPage();
+  await p.open();
+  assert.strictEqual(p.rate().show, true);
+  p.server.rows.delete(101);
+  p.server.version++;
+  await p.Library.checkServer();
+  await tick(30);
+  assert.strictEqual(p.rate().show, false, 'gone');
+  // and they stay gone on later polls (the server's gone list is cleared on every change)
+  p.server.version++;
+  await p.Library.checkServer();
+  await tick(30);
+  p.SC.paintVolume();
+  assert.strictEqual(p.rate().show, false);
+});
+
+test('real page: a save refused because the file is gone (no poll yet): the toast as before, the heart and stars go, no lit heart', async () => {
+  const p = realPage();
+  await p.open();
+  p.server.rows.delete(101);
+  p.SC.rateFave();
+  await tick(60);
+  assert.deepStrictEqual(p.toasts, ['⚠ Save failed: Server returned 400']);
+  assert.strictEqual(p.rate().show, false);
+  assert.strictEqual(p.Library.row(101), null, 'out of the cache');
+});
+
+test('rateFits: below 780 px the heart and the rating are not shown at all (the name keeps its room); the bar says so with sb-no-rate', () => {
+  assert.strictEqual(R.RATE_MIN_WIDTH, 780);
+  assert.strictEqual(R.rateFits(780), true);
+  assert.strictEqual(R.rateFits(779), false);
+  assert.ok(R.RATE_MIN_WIDTH < R.STARS_WIDTH, 'the "★ n" form has a stretch of its own');
+  for (const w of [779, 780]) assert.deepStrictEqual(Object.keys(R.layout(w, SIZES).show).sort(), Object.keys(ALL).sort(), `${w}: nothing else changes`);
+  const p = ratePage(779);
+  p.SB.show();
+  assert.ok(p.els.stageBar._cls.has('sb-no-rate') && p.els.stageBar._cls.has('sb-no-stars'));
+  p.els.stageBar.clientWidth = 780;
+  p.SB.relayout();
+  assert.ok(!p.els.stageBar._cls.has('sb-no-rate') && p.els.stageBar._cls.has('sb-no-stars'), '780: the "★ n" button');
+  assert.match(read('css/stage-remote.css'), /\.stage-bar\.sb-no-rate #stageBarRate \{ display: none; \}/);
+});
+
+test('the picker and the keys: a mouse pick (or a mouse click that closes it) leaves no focus on the bar; Tab or Shift+Tab out of it closes it', () => {
+  const src = read('player-lib/stage-bar.js');
+  const pick = src.slice(src.indexOf("pop.addEventListener('click'"), src.indexOf("pop.addEventListener('keydown'"));
+  assert.match(pick, /const mouse = e\.detail > 0;\s*closeRatePop\(\{ focus: !mouse \}\);\s*if \(mouse\) blurBar\(\);/);
+  assert.match(src, /case 'ratepick':\s*if \(ratePopOpen\(\)\) \{\s*const mouse = !!\(e && e\.detail > 0\);\s*closeRatePop\(\{ focus: !mouse \}\);\s*if \(mouse\) blurBar\(\);/);
+  assert.match(src, /else if \(e\.key === 'Tab'\) \{[\s\S]{0,200}setTimeout\(\(\) => \{ if \(ratePopOpen\(\) && !pop\.contains\(document\.activeElement\)\) closeRatePop\(\); \}, 0\);/);
+  assert.match(src, /const want = focus === undefined \? inside : focus;/);
 });

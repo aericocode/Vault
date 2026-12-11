@@ -119,6 +119,55 @@ button.sb-title:focus-visible { outline: 2px solid var(--accent-hover, #818cf8);
   white-space: nowrap;
 }
 body.layout-modern .sb-sub { color: var(--m-muted); }
+/* The name's row: the name, then the file's favorite and rating
+   (stage-bar.js paint, v.rate). The row is exactly as tall as the name's
+   line, so the bar keeps its height with the controls shown or hidden; the
+   name gives up width first and keeps its ellipsis. */
+.sb-line { display: flex; align-items: center; gap: 8px; min-width: 0; height: 1.35em; }
+.sb-line > .sb-title { flex: 0 1 auto; }
+.sb-rate { flex: none; display: inline-flex; align-items: center; gap: 2px; }
+.sb-rate[hidden] { display: none; }
+.sb-fave, .sb-star, .sb-rate-pick {
+  padding: 0; border: 0; background: none; color: var(--m-muted); font: inherit; line-height: 1; cursor: pointer;
+}
+/* The heart: the app's line heart, red and filled while it is a favorite (css/icons.css) */
+.sb-fave { display: inline-grid; place-items: center; width: 22px; height: 18px; border-radius: 5px; transition: background 0.12s, color 0.12s; }
+.sb-fave .vi { width: 14px; height: 14px; stroke-width: 2.1; }
+.sb-fave:hover { background: var(--tint-12); color: var(--text-strong); }
+.sb-fave.on .vi-heart { color: var(--danger, #ef4444); fill: currentColor; }
+/* The stars: the preview pane's (css/notes.css .rating-star), sized for the bar */
+.sb-stars { display: inline-flex; align-items: center; }
+.sb-star { display: inline-grid; place-items: center; width: 16px; height: 18px; border-radius: 4px; font-size: 14px; transition: color 0.1s, transform 0.1s; }
+.sb-star.filled { color: var(--yellow-soft); }
+.sb-star:hover { transform: scale(1.2); }
+.sb-star:not(.filled):hover { color: var(--yellow-soft); opacity: 0.6; }
+.sb-fave:focus-visible, .sb-star:focus-visible, .sb-rate-pick:focus-visible { outline: 2px solid var(--accent-hover, #818cf8); outline-offset: 1px; }
+/* A narrow bar (StageBarRules.starsFit): one star with the number, the five in a picker above it */
+.sb-rate-pick {
+  display: none; align-items: center; gap: 3px; height: 18px; padding: 0 6px; border-radius: 5px;
+  background: var(--tint-06); font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums;
+  transition: background 0.12s, color 0.12s;
+}
+.sb-rate-pick .pk-star { font-size: 12px; color: var(--m-muted); }
+.sb-rate-pick.rated { color: var(--m-text); }
+.sb-rate-pick.rated .pk-star { color: var(--yellow-soft); }
+.sb-rate-pick:hover { background: var(--tint-12); color: var(--text-strong); }
+.sb-rate-pick[aria-expanded="true"] { background: var(--accent-bg); color: var(--accent-hover-fg); box-shadow: inset 0 0 0 1px var(--accent); }
+/* Too narrow for them at all (StageBarRules.rateFits): the name keeps its room */
+.stage-bar.sb-no-rate #stageBarRate { display: none; }
+.stage-bar.sb-no-stars #stageBarStars { display: none; }
+.stage-bar.sb-no-stars #stageBarRatePick { display: inline-flex; }
+.sb-rate-pop {
+  position: fixed;
+  z-index: 9002;              /* over the Stage bar, as the Stage menu */
+  display: flex; flex-direction: column; gap: 4px; padding: 8px 10px 7px;
+  background: var(--m-surface-solid); border: 1px solid var(--pl-line-strong); border-radius: 10px;
+  box-shadow: 0 14px 36px var(--shade-60); color: var(--m-text); font-size: 12px; white-space: nowrap;
+}
+.sb-rate-pop[hidden] { display: none; }
+.sb-rate-pop .sb-stars { gap: 2px; }
+.sb-rate-pop .sb-star { width: 26px; height: 26px; font-size: 20px; border-radius: 6px; }
+.sb-rate-pop .pop-head { display: flex; justify-content: space-between; gap: 12px; color: var(--m-muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .sb-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sb-note:empty { display: none; }
 /* Flow order's "tempo · energy" (StageBar.setFlowText) */
@@ -356,7 +405,7 @@ body.pm-names #stageBarTitle {
 
 @media (prefers-reduced-motion: reduce) {
   .sb-pill.sb-pill-live > i { animation: none; }
-  .sb-btn, .sb-fill::after, .sb-preview { transition: none; }
+  .sb-btn, .sb-fill::after, .sb-preview, .sb-fave, .sb-star, .sb-rate-pick { transition: none; }
 }
 
 /* ── The Stage button's menu ─────────────────────────────────────────── */
