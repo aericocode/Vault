@@ -4517,6 +4517,46 @@
     .xnotes { margin-top: .6rem; border: 1px solid var(--border); border-radius: 8px; padding: .45rem .6rem; color: var(--text-secondary); line-height: 1.5 }
     @media(max-width:480px) { .xpd { display: none } .xfield { flex-wrap: wrap } }
 
+    /* ---------- Import from Stash, the Look step (player-lib/stash-import.js) ---------- */
+    .xdlg.xsi { max-width: 520px }
+    .xsi .xsihd { display: flex; align-items: center; gap: .6rem; margin-bottom: .55rem }
+    .xsi .xsihd h6 { margin: 0 }
+    .xsi .xsteps { margin-left: auto; color: var(--text-secondary); white-space: nowrap; display: inline-flex; gap: .5rem; align-items: center }
+    .xsi .xsteps b { color: var(--accent-text); font-weight: 600 }
+    .xsi .xsteps .vi { color: var(--text-muted) }
+    .xsistats { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem }
+    .xsistats > div { border: 1px solid var(--border); border-radius: 8px; background: var(--bg-primary); padding: .4rem .55rem; min-width: 0 }
+    .xsistats b { display: block; font-size: .86rem }
+    .xsistats span { color: var(--text-secondary); font-size: .58rem }
+    .xsinew { display: flex; align-items: center; gap: .6rem; margin-top: .45rem; border: 1px solid var(--border); border-radius: 8px; padding: .45rem .55rem }
+    .xsinew > div { min-width: 0 }
+    .xsinew small { display: block; color: var(--text-muted); font-size: .56rem; line-height: 1.4 }
+    .xsinew .xbtn { margin-left: auto; flex: none }
+    .xsirows { margin-top: .45rem; border: 1px solid var(--border); border-radius: 8px; overflow: hidden }
+    .xsirow { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: .5rem; align-items: start; padding: .32rem .55rem }
+    .xsirow + .xsirow { border-top: 1px solid var(--border) }
+    .xsirow.xsisub { padding-left: 1.5rem }
+    .xsirow .ck { width: 12px; height: 12px; border-radius: 3px; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; font-size: 9px; margin-top: 1px }
+    .xsirow .ck .vi { stroke-width: 3 }
+    .xsirow small { display: block; color: var(--text-muted); font-size: .56rem; line-height: 1.4 }
+    .xsirow .bdg { font-size: .56rem; padding: 0 .4rem; border: 1px solid var(--border); border-radius: 5px; color: var(--text-secondary); white-space: nowrap }
+    .xsifoot { margin-top: .45rem; color: var(--text-secondary); font-size: .58rem }
+    @media(max-width:480px) { .xsirow small, .xsinew small { display: none } .xsi .xsteps span { display: none } }
+
+    /* Stage bar: heart and stars after the name; the Stage window's subtitle line */
+    .xsb-nmrow { display: flex; align-items: center; gap: .45rem; min-width: 0 }
+    .xsb-rate { display: inline-flex; align-items: center; gap: .3rem; flex: none }
+    .xsb-rate .vi { color: var(--danger); font-size: 11px }
+    .xsb-rate .st { color: #f5b301; letter-spacing: 1px; font-size: .64rem }
+    .xsb-rate .st .off { color: var(--text-muted) }
+    .xsb-rate .one { display: none; border: 1px solid var(--border); border-radius: 6px; padding: 0 .3rem; letter-spacing: 0 }
+    @media(max-width:880px) { .xsb-rate .five { display: none } .xsb-rate .one { display: inline-block } }
+    @media(max-width:560px) { .xsb-rate { display: none } }
+    .xsw .sb { position: absolute; left: 50%; bottom: 19%; transform: translateX(-50%); color: #fff; font-size: clamp(.6rem, 1.3vw, .8rem);
+      background: rgba(0, 0, 0, .55); padding: 1px 7px; border-radius: 4px; white-space: nowrap }
+    .nc p a { color: var(--accent-text) }
+    @media(max-width:760px) { .nav-links a.nav-opt { display: none } }
+
     /* ---------- Settings cards: Themes picker, AI scan row ---------- */
     .xsp { padding: .8rem; background: var(--bg-primary); font-size: .66rem }
     .xscard { border: 1px solid var(--border); border-radius: 10px; background: var(--bg-secondary); padding: .7rem .8rem }
@@ -4667,6 +4707,7 @@
       </div>
       <nav class="nav-links">
         <a class="txt" href="#features">Features</a>
+        <a class="txt nav-opt" href="#stash">From Stash</a>
         <a class="txt" href="#wall">Wall</a>
         <a class="txt" href="#stage">Stage</a>
         <a class="txt" href="#share">Share</a>
@@ -4686,7 +4727,7 @@
           <span class="lockbox" style="width:22px;height:22px"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.4" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>
           <span class="dot"></span>
           <span class="label"><b>18+</b></span>
-        </div><a class="newchip" href="#share"><b>New in 3.12</b> Share privately and Themes <span aria-hidden="true">&rarr;</span></a>
+        </div><a class="newchip" href="#stash"><b>New in 3.14</b> Import from Stash <span aria-hidden="true">&rarr;</span></a>
         <h1>Vault In.<br><span class="hl"> Press Play.</span>
         </h1>
         <p class="sub">Vault is a private, local library and player for your porn collection - it lives entirely
@@ -4846,6 +4887,55 @@
               <div class="mtags"><span>pov</span><span>amateur</span><span>bedroom</span><span>slow-burn</span><span>close-up</span></div>
             </div>
           </aside>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= IMPORT FROM STASH (new, 3.14) ================= -->
+  <!-- Drawn after the Look step of Import from Stash (player-lib/stash-import.js): what it found,
+       the files not in Vault yet, and what Add to my library would bring in. -->
+  <section class="feature" id="stash">
+    <div class="container split">
+      <div class="col-copy">
+        <span class="eyebrow"><span class="ln"></span>Import from Stash · New in 3.14</span>
+        <h2>Coming from Stash? Bring your library with you.</h2>
+        <p class="lead">Point Vault at your Stash library and your notes, tags, ratings, play counts, markers, studios,
+          groups and performers land on the same files in Vault. Your Stash is <strong>only read, never
+          changed</strong>, and Stash in Docker or moved folders are fine too.</p>
+        <ul class="flist">
+          <li><svg class="vi"><use href="#i-check"/></svg> Finds Stash on its own, or choose stash-go.sqlite or a Stash backup. Needs Stash 0.27 or newer, and Stash can stay open</li>
+          <li><svg class="vi"><use href="#i-check"/></svg> Look before you add: everything it found is on screen before anything is written</li>
+          <li><svg class="vi"><use href="#i-check"/></svg> Notes and details, markers as clickable times, ratings as stars, play counts and resume points, and the O counter as Finishers</li>
+          <li><svg class="vi"><use href="#i-check"/></svg> Tags arrive as a note on each file that the library search finds, and your 10 most used become quick notes</li>
+          <li><svg class="vi"><use href="#i-check"/></svg> Studios with their pictures, groups as collections, saved filters that fit as saved searches, and performers as people with their pictures and details</li>
+          <li><svg class="vi"><use href="#i-check"/></svg> Files not in Vault yet are added where they are, nothing copied or moved. It never replaces a rating, note or studio you already set, and Take out removes what an import added</li>
+        </ul>
+        <p class="mrel"><a href="https://github.com/aericocode/Vault/blob/main/SETUP.md#7b-coming-from-stash">The full walkthrough <svg class="vi"><use href="#i-chevron"/></svg></a></p>
+      </div>
+      <div class="col-view">
+        <div class="frame" role="img" aria-label="Import from Stash, step 2 of 3, Look: what Vault found in a Stash library, 41 files not in Vault yet, and what Add to my library would bring in, all ticked.">
+          <div class="frame-bar">
+            <span class="ftitle">Vault · localhost:8765</span><span class="wctl" aria-hidden="true"><span><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></span><span><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9"/></svg></span><span class="x"><svg viewBox="0 0 10 10"><path d="M.5.5l9 9M9.5.5l-9 9"/></svg></span></span>
+          </div>
+          <div class="xdback"><div class="xdlg xsi">
+            <div class="xsihd"><h6>Bring in your Stash library</h6><span class="xsteps"><span>1 Open</span><b>2 Look</b><span>3 Add</span><svg class="vi"><use href="#i-close"/></svg></span></div>
+            <div class="xsistats"><div><b>7,906</b><span>Stash scenes and images found in your library</span></div><div><b>41</b><span>files not in Vault yet</span></div></div>
+            <div class="xsinew"><div>41 files are in Stash but not in Vault yet.<small>Add them to Vault puts the files in your library where they are, without an AI scan.</small></div><span class="xbtn pri">Add them to Vault</span></div>
+            <div class="xsirows">
+              <div class="xsirow"><span class="ck"><svg class="vi"><use href="#i-check"/></svg></span><div>Notes and details<small>Title, details, date, links and markers become one note per file. Marker times stay clickable.</small></div><span class="bdg">7,412 files</span></div>
+              <div class="xsirow"><span class="ck"><svg class="vi"><use href="#i-check"/></svg></span><div>Ratings<small>Stash ratings become 1 to 5 stars, on files you have not rated.</small></div><span class="bdg">2,318 files</span></div>
+              <div class="xsirow"><span class="ck"><svg class="vi"><use href="#i-check"/></svg></span><div>Views, resume points and finishers<small>Added to what Vault already counted. Your O counter becomes finishers.</small></div><span class="bdg">4,102 views</span></div>
+              <div class="xsirow"><span class="ck"><svg class="vi"><use href="#i-check"/></svg></span><div>Tags<small>As one note per file, for example: pov, amateur, close-up, outdoor. They are in each file's notes, not in the Tags filter. Type a tag name in the library search to find its files.</small></div><span class="bdg">7,688 files</span></div>
+              <div class="xsirow xsisub"><span class="ck"><svg class="vi"><use href="#i-check"/></svg></span><div>Also add my 10 most used tags as quick notes<small>pov, amateur, close-up, outdoor, solo, couple, slow-burn, bedroom, pool, cosplay</small></div><span class="bdg">10 new</span></div>
+              <div class="xsirow"><span class="ck"><svg class="vi"><use href="#i-check"/></svg></span><div>People<small>296 new, 16 you already have. Each one is linked to their files.</small></div><span class="bdg">312 people</span></div>
+              <div class="xsirow"><span class="ck"><svg class="vi"><use href="#i-check"/></svg></span><div>Studios<small>64 new studios, 2,904 files get a studio. A file only gets a studio when it has none.</small></div><span class="bdg">64 studios</span></div>
+              <div class="xsirow"><span class="ck"><svg class="vi"><use href="#i-check"/></svg></span><div>Groups as collections<small>In a folder called Stash groups, in their Stash order.</small></div><span class="bdg">18 groups</span></div>
+              <div class="xsirow"><span class="ck"><svg class="vi"><use href="#i-check"/></svg></span><div>Saved filters<small>9 of 14 fit and become saved searches.</small></div><span class="bdg">9 searches</span></div>
+            </div>
+            <div class="xsifoot">Vault never replaces a rating, note or studio you already set. Your Stash library is only read, never changed.</div>
+            <div class="xact"><span class="xbtn">Cancel</span><span class="xbtn pri">Add to my library</span></div>
+          </div></div>
         </div>
       </div>
     </div>
@@ -5103,9 +5193,12 @@
           <li><svg class="vi"><use href="#i-check"/></svg> "Plays in 12:30" in the preview pane tells you how long until a file is up</li>
           <li><svg class="vi"><use href="#i-check"/></svg> The set log writes down what played and when, so you can answer "what was that 35 minutes ago?" and copy it as a list or as chapters</li>
           <li><svg class="vi"><use href="#i-check"/></svg> Click a file to look at it without interrupting; double-click sends it to Stage</li>
+          <li><svg class="vi"><use href="#i-check"/></svg> Subtitles on the full Stage, with your own size, place and look. None yet? Make subtitles now from the Stage bar</li>
+          <li><svg class="vi"><use href="#i-check"/></svg> A Lovense toy can follow the beat while Stage plays, and the next files' beats are found ahead of time</li>
+          <li><svg class="vi"><use href="#i-check"/></svg> A heart and stars beside the name on the Stage bar: favorite or rate what is playing without leaving Stage</li>
         </ul>
       </div>
-      <div class="frame big" role="img" aria-label="A collection playing on Stage: the playing file marked, the preview pane saying when the selected file plays, and the Stage bar with On Stage, the track count, time left and end time.">
+      <div class="frame big" role="img" aria-label="A collection playing on Stage: the playing file marked, the preview pane saying when the selected file plays, and the Stage bar with a heart and rating stars after the name, On Stage, the track count, time left and end time.">
         <div class="frame-bar">
             <span class="ftitle">Vault · localhost:8765</span><span class="wctl" aria-hidden="true"><span><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></span><span><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9"/></svg></span><span class="x"><svg viewBox="0 0 10 10"><path d="M.5.5l9 9M9.5.5l-9 9"/></svg></span></span>
           </div>
@@ -5174,17 +5267,17 @@
           </aside>
         </div>
         <div class="xsbar">
-          <div class="xsb-l"><span class="xsb-th g8"></span><span style="min-width:0"><span class="xsb-nm">cabin_weekend_cut.mkv</span><br><span class="xpill live">On Stage</span></span></div>
+          <div class="xsb-l"><span class="xsb-th g8"></span><span style="min-width:0"><span class="xsb-nmrow"><span class="xsb-nm">cabin_weekend_cut.mkv</span><span class="xsb-rate"><svg class="vi fill"><use href="#i-heart"/></svg><span class="st five">★★★★<span class="off">★</span></span><span class="st one">★ 4</span></span></span><span class="xpill live">On Stage</span></span></div>
           <div class="xsb-c"><span class="xsb-btns"><svg class="vi"><use href="#i-prev-file"/></svg><span class="xsb-play"><svg class="vi"><use href="#i-pause-bold"/></svg></span><svg class="vi"><use href="#i-next-file"/></svg></span><span class="xsb-prog">6:22 <i></i> 15:12</span></div>
           <div class="xsb-r"><span class="cnt">Track 14 of 32 · 1:12:30 left · ends 11:40 PM</span><span class="xbtn">+ Tag</span><span class="xbtn">Log</span><svg class="vi"><use href="#i-repeat"/></svg><svg class="vi"><use href="#i-volume"/></svg><span class="xsb-vol"></span><svg class="vi"><use href="#i-pip"/></svg><svg class="vi"><use href="#i-close"/></svg></div>
         </div>
       </div>
       <div class="shotpair">
-        <div class="frame" role="img" aria-label="The Stage window: only the picture, with 20 minutes left in the top corner, the file name and a progress line.">
+        <div class="frame" role="img" aria-label="The Stage window: only the picture, with 20 minutes left in the top corner, a subtitle line, the file name and a progress line.">
           <div class="frame-bar">
             <span class="ftitle">Vault Stage</span><span class="wctl" aria-hidden="true"><span><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></span><span><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9"/></svg></span><span class="x"><svg viewBox="0 0 10 10"><path d="M.5.5l9 9M9.5.5l-9 9"/></svg></span></span>
           </div>
-          <div class="xsw"><div class="xswpic g8"></div><span class="cd">20 minutes left</span><span class="nm">cabin_weekend_cut</span><span class="pr"></span></div>
+          <div class="xsw"><div class="xswpic g8"></div><span class="cd">20 minutes left</span><span class="sb">The rain only just stopped.</span><span class="nm">cabin_weekend_cut</span><span class="pr"></span></div>
         </div>
         <div class="frame" role="img" aria-label="The set log: what played tonight and when, one file skipped early, and a hover saying how long ago a file played.">
           <div class="xlog">
@@ -5429,8 +5522,9 @@ pass: ••••••••••••••••</span><span class="xbtn p
           <li><svg class="vi"><use href="#i-check"/></svg> Search with a photo, or pause a video and find who's on screen</li>
           <li><svg class="vi"><use href="#i-check"/></svg> Name people once; "Same person?" asks before it merges anyone</li>
           <li><svg class="vi"><use href="#i-check"/></svg> Two face models: a fast one for the first pass, a sharper one to tell people apart</li>
-          <li><svg class="vi"><use href="#i-check"/></svg> Studios group files and people by where they come from</li>
+          <li><svg class="vi"><use href="#i-check"/></svg> Studios group files and people by where they come from, and the library search finds files by person or studio name</li>
           <li><svg class="vi"><use href="#i-check"/></svg> Off until you turn it on. One download of about 213 MB, then it works offline and uploads nothing</li>
+          <li><svg class="vi"><use href="#i-check"/></svg> People packs: share people, studios and, if you choose, face fingerprints with another Vault user in one password-locked file. A pack never holds files, file names, notes, ratings or what you watched</li>
         </ul>
       </div>
       <div class="col-view">
@@ -5940,10 +6034,11 @@ pass: ••••••••••••••••</span><span class="xbtn p
             <div class="nc"><div class="hd"><svg class="vi"><use href="#i-clock"/></svg><h5>Resume and view tracking</h5></div><p>Picks up where you left off; counts real engagement, not thumbnail flips. Hot and Done mark the moments that nearly did you in.</p></div>
             <div class="nc"><div class="hd"><svg class="vi"><use href="#i-gif"/></svg><h5>Hover scrubbing</h5></div><p>YouTube-style frame previews on every card - in the library, the game picker, and the studio.</p></div>
             <div class="nc"><div class="hd"><svg class="vi"><use href="#i-video"/></svg><h5>Plays almost anything</h5></div><p>AVI, TS, FLV and MKV play right in the app, with AC3 and DTS audio converted on the fly.</p></div>
-            <div class="nc"><div class="hd"><svg class="vi"><use href="#i-vibe"/></svg><h5>Toy sync</h5></div><p>Lovense support rides the same beat grid as the beat bar - your hardware follows the music.</p></div>
+            <div class="nc"><div class="hd"><svg class="vi"><use href="#i-vibe"/></svg><h5>Toy sync</h5></div><p>Lovense support rides the same beat grid as the beat bar - your hardware follows the music, now on the full Stage too. Toys have their own section in Settings.</p></div>
             <div class="nc"><div class="hd"><svg class="vi"><use href="#i-copy"/></svg><h5>Import and export playlists</h5></div><p>Turn a VLC or PotPlayer playlist into a collection, or export one to play where Vault isn't.</p></div>
       </div>
       <div class="newgrid mpanel" role="tabpanel" id="mp-library" aria-labelledby="mt-library" hidden>
+            <div class="nc"><div class="hd"><svg class="vi"><use href="#i-download"/></svg><h5>Import from Stash</h5></div><p>Notes, tags, ratings, markers, studios, groups and performers from your Stash library, onto the same files. <a href="#stash">How it works</a></p></div>
             <div class="nc"><div class="hd"><svg class="vi"><use href="#i-eye"/></svg><h5>Folder watchers</h5></div><p>Added, changed, moved and deleted files are picked up on their own. The eye in the header shows what changed.</p></div>
             <div class="nc"><div class="hd"><svg class="vi"><use href="#i-download"/></svg><h5>Drag and drop import</h5></div><p>Drop files or folders onto the window, or use the folder picker, and cards appear while the AI catches up. On Windows, hold still for a second to drop them exactly where they go.</p></div>
             <div class="nc"><div class="hd"><svg class="vi"><use href="#i-filter"/></svg><h5>Saved searches</h5></div><p>One-click colored chips for the filter combos you use most.</p></div>
@@ -5958,6 +6053,8 @@ pass: ••••••••••••••••</span><span class="xbtn p
       </div>
       <div class="newgrid mpanel" role="tabpanel" id="mp-privacy" aria-labelledby="mt-privacy" hidden>
             <div class="nc"><div class="hd"><svg class="vi"><use href="#i-lock"/></svg><h5>Privacy mode, your way</h5></div><p>Choose exactly what it hides, from file paths and notes to thumbnails and file names.</p></div>
+            <div class="nc"><div class="hd"><svg class="vi"><use href="#i-lock"/></svg><h5>Unlocks in seconds</h5></div><p>A password-locked library opens in seconds, even on a slow drive, and unlocking again takes under a second. A ring around the lock shows each step.</p></div>
+            <div class="nc"><div class="hd"><svg class="vi"><use href="#i-person"/></svg><h5>People packs</h5></div><p>Send your people, studios and, if you like, face fingerprints to a friend in one password-locked file. It never holds your files, file names, notes or ratings.</p></div>
             <div class="nc"><div class="hd"><svg class="vi"><use href="#i-image"/></svg><h5>Thumbnail settings</h5></div><p>Make them for every file, only when shown, or not at all, and cap the space they take.</p></div>
             <div class="nc"><div class="hd"><svg class="vi"><use href="#i-box"/></svg><h5>One portable app</h5></div><p>A single executable. No installer, no services, no registry - your library is a folder you can copy, back up, or shred.</p></div>
       </div>
@@ -5967,7 +6064,7 @@ pass: ••••••••••••••••</span><span class="xbtn p
             <div class="nc"><div class="hd"><svg class="vi"><use href="#i-keyboard"/></svg><h5>Keyboard shortcuts</h5></div><p>Press ? anywhere for the full list. The keys for the screen you are on come first.</p></div>
             <div class="nc"><div class="hd"><svg class="vi"><use href="#i-refresh"/></svg><h5>Activity button</h5></div><p>One button in the top bar for everything running: AI scan, shares, face search, adding files and the trash queue.</p></div>
             <div class="nc"><div class="hd"><svg class="vi"><use href="#i-gear"/></svg><h5>Exit Vault</h5></div><p>A button at the bottom left of Settings stops Vault cleanly. It asks first, and it's the way to stop Vault on Linux when there is no window to close.</p></div>
-            <div class="nc"><div class="hd"><svg class="vi"><use href="#i-table"/></svg><h5>Built for big libraries</h5></div><p>Very large collections open without stalling.</p></div>
+            <div class="nc"><div class="hd"><svg class="vi"><use href="#i-table"/></svg><h5>Built for big libraries</h5></div><p>An 80,000 file library shows its first screen in about 0.4 s, and search reacts 150 ms after your last key.</p></div>
       </div>
       <p class="mrel"><a href="https://github.com/aericocode/Vault/releases">See every release <svg class="vi"><use href="#i-chevron"/></svg></a></p>
     </div>
