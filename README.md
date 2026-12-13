@@ -27,36 +27,36 @@ Made with 🌿 by [aericocode](https://ko-fi.com/aericocode)
 
 ## Quick start
 
-Vault runs on its own. You don't need LM Studio or any AI to browse, play,
-build playlists, stream on Stage or share. The AI is optional: if you want it,
-[AI setup](#ai-setup) and [SETUP.md §2](SETUP.md#2-ai-backend-lm-studio-or-ollama)
-walk you through it.
+Three steps, and that is all you need:
 
-### Windows
+1. **Download and unzip.** Get `Vault-v*-win-x64.zip` from
+   [Releases](../../releases/latest) and unzip it anywhere. There is no installer.
+2. **Run `Vault.exe`.** Windows warns the first time because the program is
+   not signed: click **More info**, then **Run anyway**. Vault opens in your
+   browser.
+3. **Add a folder.** Click **Add folder** (or drag files onto the window).
+   Your files stay where they are.
 
-1. Download `Vault-v*-win-x64.zip` from [Releases](../../releases/latest).
-2. Unzip it anywhere. It's portable, there is no installer.
-3. Run `Vault.exe`.
+Browsing, playing, playlists, Stage and sharing all work now. If Vault offers
+to download ffmpeg, click it: one click, for thumbnails and previews.
 
-The exe is unsigned, so Windows SmartScreen will warn you the first time:
-**More info → Run anyway**.
+The AI that describes and tags your files is optional, and takes a few
+more steps: see [AI setup](#ai-setup).
 
 ### Linux
 
-Ubuntu 22.04, Debian 12, Fedora 38, Mint 21 or newer, on x64.
+Ubuntu 22.04, Debian 12, Fedora 38, Mint 21 or newer, on x64. Download
+`Vault-v*-linux-x64.tar.gz` from [Releases](../../releases/latest), then:
 
-1. Download `Vault-v*-linux-x64.tar.gz` from [Releases](../../releases/latest).
-2. Extract it and start it from a terminal:
+```bash
+tar -xzf Vault-v*-linux-x64.tar.gz
+cd Vault
+./Vault
+```
 
-   ```bash
-   tar -xzf Vault-v*-linux-x64.tar.gz
-   cd Vault
-   ./Vault
-   ```
-
-3. For Stage, install mpv from your distro: `sudo apt install mpv`
-   (Fedora: `sudo dnf install mpv`, Arch: `sudo pacman -S mpv`). ffmpeg is
-   optional: Vault offers to download it.
+Then add a folder, as above. Optional: for the full Stage window, install mpv
+from your distro (`sudo apt install mpv`, Fedora: `sudo dnf install mpv`,
+Arch: `sudo pacman -S mpv`).
 
 More Linux notes (Wayland, folder watching, moving a library from Windows) are
 in [SETUP.md](SETUP.md#1b-linux).
@@ -75,11 +75,11 @@ macOS has no packaged build. Running from source may work, see
 
 **Nothing.** Browsing, playing, the Wall, playlists, Flow, Basic Stage, Share privately, tagging and organizing your library work out of the box. Share privately packs with 7-Zip, which comes with Vault.
 
-Each of the following features adds one optional dependency:
+The extras below are only for the feature in the same row. Skip any you don't want:
 
 | Feature | Needs |
 |---|---|
-| AI scanning / semantic search | a local vision model via [LM Studio](https://lmstudio.ai/download#lm-studio-download-heading), Ollama or vLLM: [step-by-step guide](SETUP.md#2-ai-backend-lm-studio-or-ollama) |
+| AI scanning / semantic search | free [LM Studio](https://lmstudio.ai/download#lm-studio-download-heading) and one small model, a few steps: [AI setup](#ai-setup) (Ollama and vLLM work too) |
 | Full Stage (the mpv window you share in Discord) | mpv. Without it, Stage runs as Basic, the browser's picture-in-picture (videos only) |
 | Thumbnails, hover-scrub, beat bar, Flow measuring | ffmpeg, **one click**: Vault offers to download it on first launch |
 | Subtitles / transcription | Python + faster-whisper |
@@ -87,6 +87,43 @@ Each of the following features adds one optional dependency:
 | Face search | face models (about 213 MB), one click when you turn it on: [guide](SETUP.md#7-face-search) |
 
 See [SETUP.md](SETUP.md) for the full walkthrough and model recommendations by VRAM.
+
+## AI setup
+
+Optional. Vault scans each file with a small vision model on your own PC and
+writes a description and tags. Until you set this up, new files simply wait
+for the AI and everything else works.
+
+1. **Install LM Studio and open it.** From
+   [lmstudio.ai/download](https://lmstudio.ai/download#lm-studio-download-heading),
+   take the classic **"Download LM Studio"** (*"Chat interface and
+   programmable API"*), **not** "LM Studio Bionic" listed above it.
+2. **Download the model.** In LM Studio open **Discover** (Ctrl+2), search for
+   `minicpm-v-4.6-abliterated-max` and download the **Q8_0** option. It is
+   the one model I recommend, whatever your graphics card. Any other vision
+   model works too, bigger or smaller. Have more VRAM? Load more than one
+   copy of it and scans run side by side: see
+   [Loading more than one copy of a model](SETUP.md#loading-more-than-one-copy-of-a-model).
+3. **Start LM Studio's server.** In the **Developer** tab, turn on the server
+   switch so it shows it is running on port 1234. No Developer tab? Turn on
+   **Developer Mode** in LM Studio's Settings, under **Developer**.
+4. **Choose the model in Vault, once.** In Vault open **Settings > Models and
+   scanning** and pick it under **Scan model**. From then on Vault loads it
+   in LM Studio, with the right settings, whenever files need scanning.
+   No NVIDIA card? Also choose **Always load it** under **When it is not
+   loaded**.
+5. **Add files.** New files get scanned; watch them under the Activity button.
+
+<details>
+<summary>Prefer to load the model yourself?</summary>
+
+You can load it in LM Studio by hand instead of step 4. Turn on **Developer
+Mode** (Settings, **Developer**), then in the **Developer** tab open the model
+loader, turn on **Manually choose model load parameters**, set **Context
+Length** to **32768** and load the model. The default of about 4k is too small:
+scans come back empty or wrong. Vault uses a model you loaded as it is.
+
+</details>
 
 ## Features
 
@@ -194,7 +231,7 @@ Start with `start.bat` (Windows) or `./start.sh` (Linux, macOS) to launch a full
 - **Activity button**: one button in the top bar for everything running: AI scan, shares, face search, adding files and the trash queue
 - **Exit Vault**: a button at the bottom left of Settings stops Vault cleanly. It asks first, and it's the way to stop Vault on Linux when there is no window to close
 - **Drop files in place** (Windows): with a collection open in playlist order, drag files in from your file manager, hold still for a second, then drop them exactly where they go
-- **🔌 Backend tab**: see your AI server at a glance, pick which model scans use, and load the same vision model more than once in LM Studio so Vault spreads scans across every loaded copy in parallel
+- **🔌 AI servers in Settings**: see your AI server at a glance, pick which model scans use, and load the same vision model more than once in LM Studio so Vault spreads scans across every loaded copy in parallel
 - **Note snippets**: reusable quick-notes ("Watch again", timestamps) with one-click, and clickable `MM:SS` timestamps that seek the player
 - **Resume playback**: remembers your position per file; view counts track real engagement (requires ≥75% watched for video/audio)
 - **Mini-player**: pop out and keep browsing while something plays
@@ -331,39 +368,10 @@ Windows: grab `chromaprint-fpcalc-*-windows-x86_64.zip` from
 https://github.com/acoustid/chromaprint/releases and drop `fpcalc.exe` somewhere
 on PATH. Verify with `node vault.js music check-tools`.
 
-### AI setup
+### Scanning from source
 
-**Step 1: Install and open LM Studio**
-
-Get it from [lmstudio.ai/download](https://lmstudio.ai/download#lm-studio-download-heading), then
-scroll past **"LM Studio Bionic"** to the classic **"Download LM Studio"**
-section (*"Chat interface and programmable API"*); Bionic doesn't expose the
-local server Vault needs. Then:
-
-1. **Settings** → **Developer** → turn on **Developer Mode** (it shows the
-   Developer tab's load settings used below)
-2. **Discover** (left sidebar, Ctrl+2) → search for
-   `minicpm-v-4.6-abliterated-max` and download the **Q8_0** option. It is
-   the one vision model for every GPU size
-   ([SETUP.md §3](SETUP.md#3-model-recommendations-by-gpu-size))
-3. **Developer** tab → load it with the **Manually choose model load
-   parameters** toggle on and **Context Length 32768** (the ~4k default
-   truncates the frames and produces empty/garbage scans)
-4. Same tab → turn the server on so it reads **Running** (port `1234`, the default)
-
-**More speed: load the model more than once.** LM Studio can load extra
-copies of the same vision model (they show up as `model`, `model:2`,
-`model:3`), and Vault spreads scan requests across all of them: three copies,
-about three times the speed. Vault checks what LM
-Studio has loaded when you open Settings > Backend, when you press Refresh
-there, and once a minute while a scan is running, so load or eject copies
-whenever you like. A second worker keeps each instance busy while the next
-file's frames are extracted, so scans stop waiting between files: a real gain
-from 1 to 2, and little beyond that. Rule of thumb: one copy up to 12 GB,
-2 workers per copy, then from 16 GB up add copies until the GPU memory is
-nearly full.
-
-Full click-by-click walkthrough: [SETUP.md §2](SETUP.md#2-ai-backend-lm-studio-or-ollama).
+**Step 1: Set up the AI** as in [AI setup](#ai-setup) above. More speed with
+extra copies of the model: [SETUP.md §2](SETUP.md#2-ai-backend-lm-studio-or-ollama).
 
 **Step 2: Run with parallel workers(parallel slots)**
 
@@ -456,9 +464,9 @@ as a fallback, so an existing `.env` keeps working.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `LM_STUDIO_URLS` | `http://localhost:1234/v1/chat/completions` | Comma-separated endpoints. Settings > Backend can set servers too, when this variable is unset |
+| `LM_STUDIO_URLS` | `http://localhost:1234/v1/chat/completions` | Comma-separated endpoints. Settings > AI servers can set servers too, when this variable is unset |
 | `MEDIA_TAGGER_PORT` | `8765` | Viewer port; Settings can set it too |
-| `AI_DISCOVERY_MS` | `60000` | How often Vault re-checks what your AI server has loaded, while a scan is running. `0` turns it off and leaves Refresh in Settings > Backend |
+| `AI_DISCOVERY_MS` | `60000` | How often Vault re-checks what your AI server has loaded, while a scan is running. `0` turns it off and leaves Refresh in Settings > AI servers |
 | `FRAME_WORKERS` | `4` | Parallel ffmpeg processes |
 | `VISION_WORKERS` | `1` | API workers per endpoint |
 | `DEDUPE_FRAMES` | `true` | Skip duplicate frames |

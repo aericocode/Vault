@@ -8,60 +8,54 @@ you agree to, an update check you click, or files you choose to share.
 
 ## 1. Quick start (5 minutes)
 
-No installer, no dev tools, nothing to configure. These steps are for
-Windows. **On Linux, see [§1b](#1b-linux).**
+Three steps, and that is all Vault needs. No installer, nothing to configure.
+These steps are for Windows. **On Linux, see [§1b](#1b-linux).**
 
-1. **Download `Vault-v*-win-x64.zip`** from the
-   [Releases page](../../releases/latest).
-2. **Unzip it anywhere.** It's portable. Everything Vault creates (database,
-   thumbnails, trash, models) is written next to the exe, so the whole folder
-   can be moved, copied, or backed up wholesale.
-3. **Run `Vault.exe`.** The build is unsigned, so Windows SmartScreen warns the
-   first time. That's expected: **More info → Run anyway**.
+1. **Download and unzip.** Get `Vault-v*-win-x64.zip` from the
+   [Releases page](../../releases/latest) and unzip it anywhere. It's
+   portable: everything Vault creates (database, thumbnails, trash, models)
+   is written next to the exe, so the whole folder can be moved, copied, or
+   backed up wholesale.
+2. **Run `Vault.exe`.** The build is unsigned, so Windows SmartScreen warns the
+   first time. That's expected: **More info → Run anyway**. A console window
+   opens: that's the server, leave it open (closing it stops Vault). The
+   viewer opens in your browser at **http://127.0.0.1:8765**.
    <!-- TODO screenshot: the two SmartScreen dialogs (initial warn + "Run anyway"
         after More info). Must be taken on a real machine, can't be automated. -->
-4. **A console window opens.** That's the server. Leave it open: closing it
-   stops Vault. The viewer opens in your browser at
-   **http://127.0.0.1:8765**.
-5. **First launch offers a password.** Optional: it encrypts the library
-   database. There is **no recovery if you lose it**: nobody, including you,
-   can unlock the database without it. Skip it and everything else works the
-   same.
+
+   The first launch offers a password. It is optional: it encrypts the
+   library database, and there is **no recovery if you lose it**. Skip it and
+   everything else works the same.
 
    ![First launch: the password offer, with the tool-download banner at the top](images/setup/first-launch-password.png)
 
-6. **If ffmpeg or fpcalc are missing**, the viewer shows a **⬇ Download**
-   banner: one click fetches them next to `Vault.exe` and they work
-   immediately, no PATH edits and no restart. (`winget install ffmpeg` works
-   too if you'd rather install system-wide.)
-
-   ![The ⬇ Download banner above an empty library, with 📄 Add files / 📁 Add folder in the header](images/setup/tool-banner-empty-library.png)
-
-7. **Add your media** with **📁 Add folder** / **📄 Add files**, or drag files
+3. **Add your media** with **📁 Add folder** / **📄 Add files**, or drag files
    onto the window. Files are referenced where they already are; Vault never
    copies or moves them.
 
 That's a working library: browsing, playing, tagging and organizing all work
-now. The steps below add the AI features.
+now.
 
 ### Optional tools (feature-by-feature)
 
-| Tool | Needed for | Install |
+Each one adds a feature. Skip any you don't want.
+
+| Tool | What it adds | How to get it |
 |---|---|---|
-| **ffmpeg + ffprobe** | thumbnails, duration probing, beat bar, subtitles, Music ID | **one click**: the ⬇ Download banner in the viewer (or `winget install ffmpeg`) |
-| **LM Studio** *or* **Ollama** | AI scanning, semantic search, chat-based translation fallback | see §2, step-by-step |
-| **fpcalc** (Chromaprint) | Music ID fingerprinting | **one click**: same banner (or [acoustid.org/chromaprint](https://acoustid.org/chromaprint) → PATH) |
+| **ffmpeg + ffprobe** | thumbnails, previews, beat bar, subtitles, Music ID | **one click**: the ⬇ Download banner in the viewer (or `winget install ffmpeg`) |
+| **LM Studio** | AI descriptions and tags, semantic search | five short steps, see [§2](#2-ai-backend-lm-studio-or-ollama) (Ollama works too) |
+| **fpcalc** (Chromaprint) | Music ID | **one click**: same banner (or [acoustid.org/chromaprint](https://acoustid.org/chromaprint) → PATH) |
 | **Face search models** | face search | **one click**: Vault offers them when you turn face search on (see §7) |
-| **mpv** | the full Stage (the window you share in Discord); without it Stage runs as Basic, the browser's picture-in-picture (videos only) | install mpv from mpv.io (Vault looks in `C:\Program Files\MPV Player`, `C:\Program Files\mpv`, `C:\Program Files (x86)\mpv` and PATH), or pick `mpv.exe` in Settings › Stage |
-| **Python + faster-whisper** | transcription/subtitles | `pip install faster-whisper`, or into a venv, then set `PYTHON_PATH` to that interpreter (see below) |
+| **mpv** | the full Stage window you share in Discord (without it, Stage runs as Basic, the browser's picture-in-picture, videos only) | install mpv from mpv.io (Vault looks in `C:\Program Files\MPV Player`, `C:\Program Files\mpv`, `C:\Program Files (x86)\mpv` and PATH), or pick `mpv.exe` in Settings › Stage |
+| **Python + faster-whisper** | subtitles | installed by hand: `pip install faster-whisper`, then set `PYTHON_PATH` if needed (see below) |
+
+![The ⬇ Download banner above an empty library, with 📄 Add files / 📁 Add folder in the header](images/setup/tool-banner-empty-library.png)
 
 The ⬇ banner puts the downloaded tools next to `Vault.exe` and they work
 immediately: no PATH edits, no restart. It applies to the source checkout
-too, where the tools land next to the repo.
-
-**7-Zip** (used by Share privately to pack files) comes with Vault: it is in
-the `7-Zip` folder next to the program (`vendor/7zip/` in a source checkout),
-so there is nothing to install. Its license is in `7-Zip/License.txt` and
+too, where the tools land next to the repo. **7-Zip** (for Share privately)
+comes with Vault, in the `7-Zip` folder next to the program (`vendor/7zip/`
+in a source checkout); its license is in `7-Zip/License.txt` and
 `THIRD-PARTY.txt`.
 
 **Subtitles are the exception.** They need a Python interpreter plus a pip
@@ -239,17 +233,18 @@ browser work there. Nothing else is tested.
 Vault talks to any **OpenAI-compatible** `/v1/chat/completions` server and
 load-balances across several (multi-GPU). Scanning needs a **vision** model.
 
-### Option A: LM Studio (default, zero config), full walkthrough
+### The short way
+
+Five steps. You never load the model by hand: Vault does that for you.
 
 <!-- TODO screenshots (must be taken in the LM Studio desktop app, can't be
      automated): 1) the download page showing Bionic ABOVE the classic
      "Download LM Studio" section; 2) Discover with the vision model result;
-     3) the Developer-tab load dialog with "Manually choose model load parameters" ON
-     and Context Length set to 32768; 4) the Developer tab showing
-     Status: Running on port 1234. Drop them in images/setup/ and reference
-     them at the matching steps below. -->
+     3) the Developer tab with the server running on port 1234; 4) Vault's
+     Settings > Models and scanning with the Scan model picked. Drop them in
+     images/setup/ and reference them at the matching steps below. -->
 
-**1. Install LM Studio, the classic app, not Bionic.**
+**1. Install LM Studio, the classic app, not Bionic, and open it.**
 Download from **[lmstudio.ai/download](https://lmstudio.ai/download#lm-studio-download-heading)**.
 
 > ⚠ The download page lists **"LM Studio Bionic"** (their new agent product)
@@ -257,72 +252,77 @@ Download from **[lmstudio.ai/download](https://lmstudio.ai/download#lm-studio-do
 > (the one described as *"Chat interface and programmable API"*). Bionic does
 > not expose the local server Vault talks to.
 
-Run the installer; on first launch you can skip the onboarding suggestions:
-you'll pick your own model next.
+On first launch you can skip the onboarding suggestions.
 
-Then turn on **Developer Mode**: open LM Studio's **Settings**, go to
-**Developer** and switch **Developer Mode** on. Without it LM Studio shows
-only the chat, and the load settings used in step 3 stay hidden.
-
-**2. Download the vision model.**
-It is the same model for every GPU size:
+**2. Download the model.** This is the one I recommend, whatever your GPU size. Any
+other vision model works too, bigger or smaller: download that one instead.
+Have more VRAM? Load more than one copy of it and scans run side by side: see
+[Loading more than one copy of a model](#loading-more-than-one-copy-of-a-model).
 
 | Model | Quant |
 |---|---|
 | `minicpm-v-4.6-abliterated-max` | `q8_0` |
 
-1. Open **Discover** in LM Studio's left sidebar (or press
-   Ctrl+2). Older versions call it **Model Search**.
-2. Paste the model name into the search box.
-3. It may be listed more than once, by different uploaders (for example
-   prithivMLmods and mradermacher). Either one is fine.
-4. In the list of download options, pick **Q8_0**, then press **Download**
-   and wait for the download to finish.
+1. Open **Discover** in LM Studio's left sidebar (or press Ctrl+2). Older
+   versions call it **Model Search**.
+2. Paste the model name into the search box. It may be listed more than once,
+   by different uploaders (for example prithivMLmods and mradermacher). Either
+   one is fine.
+3. In the list of download options, pick **Q8_0**, press **Download** and wait
+   for it to finish.
 
-More GPU memory doesn't need a bigger model: load more copies of this one
-instead (see *Loading more than one copy of a model* below).
-   
 ![Setup Part 1](https://github.com/aericocode/vault-assets/blob/main/LM%20Studio/2.%20LM%20Studio%20setup.gif?raw=true)
 
-**3. Load it, with a bigger context window.** This is the step everyone misses:
-1. Open the **Developer** tab in the left sidebar and open the model loader
-   from there (Ctrl+L opens it too), then pick the model you downloaded.
-2. Turn on **Manually choose model load parameters**: without it you
-   get the defaults and no chance to change them.
-3. Set **Context Length** to **~32768** tokens (32k). The default (~4k) is far too
-   small: every scan sends several frames plus the prompt, and a 4k context
-   silently truncates them into empty or garbage metadata.
-4. **Load the model.**
+**3. Start LM Studio's local server.** Open the **Developer** tab in LM
+Studio's left sidebar and turn on the server switch at the top, so it shows
+the server is running on port **1234** (the default, leave it). LM Studio
+remembers this the next time it opens. No **Developer** tab? Open LM Studio's
+**Settings**, go to **Developer** and turn on **Developer Mode**.
 
-When Vault loads the scan model itself (Settings, Scanning), it asks LM
-Studio for about 32k (32768) of context, so this step matters most for a model
-you load by hand. A model that is already loaded keeps its own context length
-until it is reloaded. If a model cannot take 32k, Vault loads it with LM
-Studio's own setting instead.
+**4. Choose the model in Vault, once.** In Vault open **Settings > Models and
+scanning**. Under **Scan model**, pick `minicpm-v-4.6-abliterated-max` (it is
+listed under **Can read pictures**). From now on, when files are waiting to be
+scanned, Vault loads the model in LM Studio by itself, with the 32k context
+scans need.
+
+- Under **When it is not loaded**, the default **Load it if there is room**
+  checks free memory on the graphics card, which Vault can only read on an
+  NVIDIA card. On any other card, choose **Always load it**, or files wait.
+- Vault needs LM Studio's `lms` program for this. It comes with LM Studio and
+  Vault finds it by itself once LM Studio has been opened.
+
+**5. Add files.** Drag a file or folder in. The AI scan section under the
+**Activity** button starts moving, and each file's description and tags appear
+when its scan lands.
+
+### Loading the model yourself
+
+Only if you prefer it to step 4. Vault uses a model you loaded as it is,
+with the context length you gave it.
+
+1. Turn on **Developer Mode** (LM Studio's **Settings**, **Developer**).
+2. In the **Developer** tab open the model loader (Ctrl+L opens it too) and
+   pick the model.
+3. Turn on **Manually choose model load parameters**.
+4. Set **Context Length** to **32768** (32k). The default of about 4k is far
+   too small: every scan sends several frames plus the prompt, and a 4k
+   context silently cuts them off, so scans come back empty or wrong.
+5. **Load the model.**
 
 ![Setup Part 2](https://raw.githubusercontent.com/aericocode/vault-assets/refs/heads/main/LM%20Studio/3.%20LM%20Studio%20Model%20Load.gif)
 
-**4. Start the local server.**
-1. Still in the **Developer** tab, turn on the server switch at the top of
-   the page so it reads **Running**.
-2. The port should be **1234** (LM Studio's default, leave it).
-3. That's it. Vault's default endpoint is already
-   `http://localhost:1234/v1/chat/completions`, and LM Studio serves whatever
-   model is loaded: no model name, no API key, nothing to configure in Vault.
-4. **Loaded more than one model?** (For example the embedding model for
-   semantic search alongside the vision model.) LM Studio then needs to be
-   told which one scans should use: Vault pauses the scan and shows a picker
-   in the AI scan view (the Activity button at the top right, then Open on
-   AI scan); choose your **vision** model and it resumes. The choice
-   lasts until you close Vault; set `AI_MODEL` to make it permanent.
-5. Leave **Just-in-Time Model Loading** on (in **Server Settings** on the
-   same tab; it is on by default). Vault uses it to load the small search
-   model for semantic search when it needs it.
-   
+A model that is already loaded keeps its own context length until it is
+reloaded. When Vault loads the model itself and it cannot take 32k, Vault
+loads it with LM Studio's own setting instead.
 
-**5. Verify.** Back in Vault, drag a file in (or press ▶ Resume if a scan is
-paused waiting for the model). The AI scan section under the Activity button should start moving; the file's
-description and tags appear when its scan lands.
+**Loaded more than one model?** (For example the embedding model for
+semantic search alongside the vision model.) If no scan model is chosen in
+step 4, Vault pauses the scan and shows a picker in the AI scan view (the
+Activity button at the top right, then Open on AI scan); choose your
+**vision** model and it resumes. That choice lasts until you close Vault.
+
+Semantic search loads its own small model in LM Studio when it needs it,
+through LM Studio's **Just-in-Time Model Loading**, which is on by default.
 
 ### Loading more than one copy of a model
 
@@ -339,12 +339,13 @@ copies of the same model, each scanning at the same time. Where to start
 To load a copy by hand:
 
 1. In LM Studio, load the model a second time (Developer tab, same steps as
-   before). Use the Developer tab for this: picking a model in a chat can
-   swap out the one already loaded instead of adding a copy. The second copy
-   appears in the model list as `name:2`, the third as `name:3`.
-2. Back in Vault, no restart needed: press **Refresh** in Settings > Backend,
+   in *Loading the model yourself*). Use the Developer tab for this: picking a
+   model in a chat can swap out the one already loaded instead of adding a
+   copy. The second copy appears in the model list as `name:2`, the third as
+   `name:3`.
+2. Back in Vault, no restart needed: press **Refresh** in Settings > AI servers,
    or wait up to a minute during a scan.
-3. Check **Settings > Backend > Loaded instances** to see both copies
+3. Check **Settings > AI servers > Loaded models** to see both copies
    listed under the same model family, each with its own switch. The table
    mirrors LM Studio: eject a copy there and it leaves the table on the next
    Refresh.
@@ -423,10 +424,16 @@ local network, in its server settings.
 
 ## 3. Model recommendations by GPU size
 
-One vision model for every GPU size: `minicpm-v-4.6-abliterated-max` at
+One recommended vision model for every GPU size: `minicpm-v-4.6-abliterated-max` at
 `q8_0` (the model file is about 0.8 GB). It is small, so more VRAM means more
 copies scanning at once rather than a bigger model (see *Loading more than
 one copy of a model* in §2).
+
+It is a recommendation, not a requirement. Vault works with any model LM
+Studio lists as able to read pictures, bigger or smaller: pick it under
+**Scan model**. Two things to know: a bigger model scans slower and leaves
+room for fewer copies, and a model that is not uncensored may refuse some
+files.
 
 | VRAM | Vision model (scanning) | Quant | Whisper (subtitles) | Notes |
 |---|---|---|---|---|
@@ -494,7 +501,10 @@ when it is set.
 | An antivirus program warns about ransomware-like behaviour | Some shields distrust a new, unsigned program that makes many files. Vault only reads your media files and writes its own thumbnails and library file, and from 3.14 the thumbnail pictures are written by ffmpeg, which those shields know. If one still warns (a face scan and Share privately still save pictures themselves), allow `Vault.exe` in that program |
 | `Node.js is required but was not found` | Install Node LTS from nodejs.org, reopen the terminal (§6, source checkout only) |
 | `No LM Studio endpoints available` / scan errors instantly | Start LM Studio's server (or Ollama) and check `LM_STUDIO_URLS`; for Ollama also set `AI_MODEL` |
-| Scans produce empty/garbage metadata | The loaded model isn't a **vision** model (load one from §3), or its **context length is at the ~4k default**: reload it at ~32k (§2, step 3) |
+| Files wait: "No model is loaded in LM Studio, and no scan model is chosen" | Pick the model once under **Settings > Models and scanning > Scan model** (§2, The short way, step 4) |
+| Files wait: "Vault cannot read how much GPU memory is free on this PC" | Normal without an NVIDIA card: choose **Always load it** under **When it is not loaded** in the same place, or press **Load anyway** |
+| The **Scan model** list is empty | Open LM Studio once, so Vault can find its `lms` program, and download the model (§2, The short way, step 2) |
+| Scans produce empty/garbage metadata | The loaded model isn't a **vision** model (use the one in §3), or you loaded it by hand at the **~4k default context**: reload it at 32768 (§2, Loading the model yourself) |
 | `database is encrypted: password required` at boot | The Vault is locked: open the viewer and click the padlock, or set `VAULT_DB_PASSWORD` |
 | Thumbnails/duration missing on imports | ffmpeg missing: use the ⬇ banner in the viewer, or install to PATH |
 | Music ID says tools missing | fpcalc missing, same ⬇ banner |
