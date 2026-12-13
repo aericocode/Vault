@@ -5,7 +5,9 @@
  * a picture file. Every failure order leaves the database and the disk
  * agreeing: no person points at a missing or half-written picture, and no
  * file is left without something that removes it.
- * Real ffmpeg (skipped where there is none).
+ * Real ffmpeg where there is one. Without one the same rules hold through
+ * Vault's own write (lib/picture-file.js writeWithoutFfmpeg); only the two
+ * tests about ffmpeg itself skip.
  */
 
 require('./helpers/no-real-lm');   // never the user's own LM Studio
@@ -51,7 +53,58 @@ function agree() {
 const stamp = () => new Date().toISOString();
 const store = (pid, j, ticket) => g().transaction(() => packPictures.putTx(g(), pid, 0, j, stamp(), ticket))();
 
+/** As on a computer with no ffmpeg: the resolved ffmpeg cannot be started (ENOENT). */
+async function withoutFfmpeg(fn) {
+  const keep = locate.resolve;
+  locate.resolve = (c) => (c === 'ffmpeg' ? path.join(tmp, 'no ffmpeg here', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg') : keep(c));
+  try { return await fn(); } finally { locate.resolve = keep; }
+}
+
 test.before(() => { db.init(); });
+
+test('no ffmpeg on this computer: Vault writes the whole picture under a .part- name and renames it; a failed or cut-off write leaves nothing that is shown', async () => {
+  await withoutFfmpeg(async () => {
+    const pid = person('Fallback Fay');
+    const j = jpeg();
+    const t = await packPictures.prepare(j, { timeoutMs: 20000 });
+    assert.ok(pictureFile.isCompleteJpeg(packPictures.filePath(t.id)), 'whole before the row exists');
+    store(pid, j, t);
+    t.settle(g());
+    assert.ok(packPictures.bytesFor(pid).equals(j), 'the bytes Vault encoded');
+    // Killed between the write and the rename: the .part- file goes, no picture.
+    const keepRename = fs.renameSync;
+    fs.renameSync = () => { throw Object.assign(new Error('killed'), { code: 'EIO' }); };
+    try { await assert.rejects(packPictures.prepare(jpeg()), /could not be saved/); } finally { fs.renameSync = keepRename; }
+    assert.strictEqual(packPictures._reservedCount(), 0);
+    // What a hard kill at that moment leaves: never read, swept.
+    const left = path.join(packPictures.dir(), `${t.id + 50}.jpg.part-424242-1`);
+    fs.writeFileSync(left, j);
+    assert.strictEqual(packPictures.bytesFor(pid).equals(j), true, 'the person still shows their own picture');
+    packPictures.sweep();
+    assert.ok(!fs.existsSync(left), 'swept');
+    agree();
+    g().prepare('DELETE FROM face_pack_pictures WHERE person_id = ?').run(pid);   // later tests start with no rows
+    packPictures.sweep();
+  });
+  agree();
+});
+
+test('no ffmpeg: a password set or a lock while the picture is written leaves no plain file and no reservation', async () => {
+  const vault = require('../lib/vault');
+  const keep = pictureFile.writeJpeg;
+  for (const how of ['password', 'lock']) {
+    pictureFile.writeJpeg = async (...a) => {
+      await keep(...a);
+      if (how === 'password') secureAssets.enabled = () => true; else vault.bootLocked();
+    };
+    const keepEnabled = secureAssets.enabled;
+    try {
+      await withoutFfmpeg(() => assert.rejects(packPictures.prepare(jpeg()), (e) => e.code === 'VAULT_LOCKED'));
+    } finally { pictureFile.writeJpeg = keep; secureAssets.enabled = keepEnabled; vault._locked = false; }
+    assert.strictEqual(packPictures._reservedCount(), 0, how);
+    agree();
+  }
+});
 test.after(() => { db.close(); try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} });
 
 test('ffmpeg writes the file first, then the row lands; Vault writes and renames no picture', { skip: noFfmpeg }, async () => {
@@ -71,7 +124,7 @@ test('ffmpeg writes the file first, then the row lands; Vault writes and renames
   agree();
 });
 
-test('no ticket in a plain library (review pass 6, finding 37): putTx refuses at once, runs no ffmpeg inside the transaction, writes nothing', { skip: noFfmpeg }, () => {
+test('no ticket in a plain library (review pass 6, finding 37): putTx refuses at once, runs no ffmpeg inside the transaction, writes nothing', () => {
   const pid = person('Sync Sam');
   const j = jpeg();
   const cp = require('node:child_process');
@@ -93,7 +146,7 @@ test('no ticket in a plain library (review pass 6, finding 37): putTx refuses at
   agree();
 });
 
-test('settle (review pass 6, finding 36): encrypted or locked at settle time, the plain file goes even when a row has its id', { skip: noFfmpeg }, async () => {
+test('settle (review pass 6, finding 36): encrypted or locked at settle time, the plain file goes even when a row has its id', async () => {
   const pid = person('Same Id Sue');
   const other = person('Encrypted Eve');
   const j = jpeg();
@@ -123,7 +176,7 @@ test('settle (review pass 6, finding 36): encrypted or locked at settle time, th
   agree();
 });
 
-test('ffmpeg fails: no file, no row', { skip: noFfmpeg }, async () => {
+test('ffmpeg fails: no file, no row', async () => {
   const keep = pictureFile.writeJpeg;
   pictureFile.writeJpeg = async (buf, dest) => { fs.writeFileSync(dest, buf.subarray(0, 10)); throw new Error('ffmpeg exited 1'); };
   try {
@@ -139,7 +192,7 @@ test('a hung ffmpeg hits the time limit: the picture fails, nothing is left', { 
   agree();
 });
 
-test('the transaction rolls back, or the person got a face meanwhile: settle removes the file', { skip: noFfmpeg }, async () => {
+test('the transaction rolls back, or the person got a face meanwhile: settle removes the file', async () => {
   const pid = person('Rolled Rob');
   const j = jpeg();
   const t1 = await packPictures.prepare(j);
@@ -152,7 +205,7 @@ test('the transaction rolls back, or the person got a face meanwhile: settle rem
   agree();
 });
 
-test('a reserved file is never swept while its row is on the way', { skip: noFfmpeg }, async () => {
+test('a reserved file is never swept while its row is on the way', async () => {
   const pid = person('Waiting Wes');
   const j = jpeg();
   const ticket = await packPictures.prepare(j);
@@ -163,7 +216,7 @@ test('a reserved file is never swept while its row is on the way', { skip: noFfm
   agree();
 });
 
-test('the library turns encrypted while ffmpeg writes: the plain file goes, no row', { skip: noFfmpeg }, async () => {
+test('the library turns encrypted while ffmpeg writes: the plain file goes, no row', async () => {
   const keepWrite = pictureFile.writeJpeg;
   const keepEnabled = secureAssets.enabled;
   let flipped = false;
@@ -175,7 +228,7 @@ test('the library turns encrypted while ffmpeg writes: the plain file goes, no r
   agree();
 });
 
-test('a ticket from a plain library is refused once the library is encrypted', { skip: noFfmpeg }, async () => {
+test('a ticket from a plain library is refused once the library is encrypted', async () => {
   const pid = person('Mode Mo');
   const j = jpeg();
   const ticket = await packPictures.prepare(j);
@@ -186,7 +239,7 @@ test('a ticket from a plain library is refused once the library is encrypted', {
   agree();
 });
 
-test('the same person gets a new picture later: a new name, the old file swept', { skip: noFfmpeg }, async () => {
+test('the same person gets a new picture later: a new name, the old file swept', async () => {
   const pid = person('Twice Tia');
   const j1 = jpeg();
   const t1 = await packPictures.prepare(j1); store(pid, j1, t1); t1.settle(g());
@@ -202,7 +255,7 @@ test('the same person gets a new picture later: a new name, the old file swept',
   agree();
 });
 
-test('Vault killed between the write and the row: the next process removes the file before it reserves', { skip: noFfmpeg }, () => {
+test('Vault killed between the write and the row: the next process removes the file before it reserves', () => {
   const orphan = 987654;
   fs.writeFileSync(packPictures.filePath(orphan), Buffer.from([0xff, 0xd8, 1, 0xff, 0xd9]));   // what a killed run leaves
   const half = 987655;
@@ -224,7 +277,7 @@ test('Vault killed between the write and the row: the next process removes the f
   agree();
 });
 
-test('an encrypted library keeps its path: no plain file, the bytes in the store', { skip: noFfmpeg }, async () => {
+test('an encrypted library keeps its path: no plain file, the bytes in the store', async () => {
   const pid = person('Locked Lou');
   const j = jpeg();
   const keep = { enabled: secureAssets.enabled, put: secureAssets.put, get: secureAssets.get };

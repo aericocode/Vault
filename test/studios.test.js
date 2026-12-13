@@ -705,6 +705,27 @@ test('gates: CSRF, vault lock', async () => {
   } finally { vault._locked = false; }
 });
 
+test('merge on a computer with no ffmpeg: the chosen cover still moves, written whole by Vault', async () => {
+  const pictureFile = require('../lib/picture-file');
+  const a = await mkStudio('No Ffmpeg From'), b = await mkStudio('No Ffmpeg Into');
+  // A cover chosen earlier (an upload needs ffmpeg to read the photo; the merge never did).
+  const bytes = jpegOf(48, 32, [5, 80, 160]);
+  require('../lib/owned-dir').ensureManaged(process.env.VAULT_THUMBS, 'thumbs');   // as the app's first write does
+  fs.mkdirSync(studios.coverDir(), { recursive: true });
+  fs.writeFileSync(studios.coverPath(a.id), bytes);
+  sql().prepare("UPDATE studios SET cover_kind = 'upload', cover_ref = ? WHERE id = ?").run(`studio-${a.id}`, a.id);
+  const keep = locate.resolve;
+  locate.resolve = (c) => (c === 'ffmpeg' ? path.join(tmp, 'no ffmpeg here', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg') : keep(c));
+  let r;
+  try { r = await post(`/api/studios/${a.id}/merge`, { into: b.id }); } finally { locate.resolve = keep; }
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+  assert.deepStrictEqual([r.body.coverKind, r.body.coverRef], ['upload', `studio-${b.id}`]);
+  assert.ok(fs.readFileSync(studios.coverPath(b.id)).equals(bytes));
+  assert.ok(pictureFile.isCompleteJpeg(studios.coverPath(b.id)));
+  assert.deepStrictEqual(fs.readdirSync(studios.coverDir()).filter(n => n.includes('.part-')), [], 'no .part- left');
+  assert.ok(!fs.existsSync(studios.coverPath(a.id)));
+});
+
 test('merge moves a chosen cover when the survivor has none; a pruned person leaves its studios', { skip: noFfmpeg }, async () => {
   const a = await mkStudio('Cover From'), b = await mkStudio('Cover Into');
   assert.strictEqual((await upload(a.id, jpegOf(40, 40))).status, 200);

@@ -295,11 +295,24 @@ test('picture-file: whole, half-written and missing files; ffmpeg copies Vault-m
 test('source guard: thumbnails, people pictures and studio covers never write a picture file themselves', () => {
   const strip = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
   const writes = /\b(writeFileSync|writeFile|appendFileSync|appendFile|createWriteStream|copyFileSync|copyFile|renameSync|rename|cpSync)\s*\(/;
-  for (const rel of ['lib/thumbnails.js', 'lib/picture-file.js', 'lib/faces/pack-pictures.js']) {
+  for (const rel of ['lib/thumbnails.js', 'lib/faces/pack-pictures.js']) {
     const lines = strip(fs.readFileSync(path.join(__dirname, '..', rel), 'utf8')).split(/\r?\n/);
     const hits = lines.map((l, i) => (writes.test(l) ? `${rel}:${i + 1}  ${l.trim()}` : null)).filter(Boolean);
     assert.deepStrictEqual(hits, [], 'picture files are written by ffmpeg (lib/picture-file.js), never by Vault:\n' + hits.join('\n'));
   }
+  // lib/picture-file.js: the one exception, a computer with no ffmpeg at all
+  // (writeWithoutFfmpeg: the whole file under a .part- name, then renamed),
+  // reached only from writeJpeg when the ffmpeg spawn itself failed (ENOENT).
+  const pf = strip(fs.readFileSync(path.join(__dirname, '..', 'lib', 'picture-file.js'), 'utf8'));
+  const pfHits = pf.split(/\r?\n/).filter(l => writes.test(l)).map(l => l.trim());
+  assert.deepStrictEqual(pfHits, ["fs.writeFileSync(part, buf, { flag: 'wx' });", 'fs.renameSync(part, dest);'], 'only the no-ffmpeg fallback writes');
+  const fb = pf.slice(pf.indexOf('function writeWithoutFfmpeg'));
+  assert.ok(fb.indexOf("fs.writeFileSync(part, buf, { flag: 'wx' });") > 0 && fb.indexOf('fs.renameSync(part, dest);') > 0, 'both inside writeWithoutFfmpeg');
+  assert.match(fb, /const part = `\$\{dest\}\.part-/, 'written under a .part- name first');
+  const calls = pf.match(/writeWithoutFfmpeg\(buf, dest\);/g) || [];
+  assert.strictEqual(calls.length, 1, 'called from one place');
+  assert.match(pf, /if \(ffmpegMissing\(err\)\) \{\s*\n\s*writeWithoutFfmpeg\(buf, dest\);/, 'only when ffmpeg could not be started');
+  assert.match(pf, /err\.code === 'ENOENT' && typeof err\.syscall === 'string' && err\.syscall\.startsWith\('spawn'\)/);
   // Studio covers: the plain file comes from pictureFile.writeJpeg only. The one
   // rename is a replacement's whole new picture (<id>.jpg.part-...) taking the
   // old photo's place (security review pass 6, finding 35); a new studio's
@@ -315,7 +328,7 @@ test('source guard: thumbnails, people pictures and studio covers never write a 
   assert.match(t, /pictureFile\.JPEG_FILE_OUT, path\.resolve\(spec\.out\)/);
 });
 
-test('a relative thumbnails folder that starts with "-" is never read by ffmpeg as an option (review pass 6, finding 39)', { skip: noFfmpeg }, async () => {
+test('a relative thumbnails folder that starts with "-" is never read by ffmpeg as an option (review pass 6, finding 39)', async () => {
   const cwd = process.cwd();
   const config = require('../config');
   const keepDir = config.paths.thumbnailDir;

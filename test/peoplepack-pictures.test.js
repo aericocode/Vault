@@ -513,38 +513,144 @@ test('apply: a lock while pictures are encoded writes nothing at all', async () 
   assert.strictEqual(picFiles(), 0, 'no picture bytes');
 });
 
-test('apply (review pass 6, finding 34): a password set and a lock while ffmpeg writes the pictures leave no plain file and no reservation', { skip: noFfmpeg && 'ffmpeg not available' }, async () => {
-  const pictureFile = require('../lib/picture-file');
-  const vault = require('../lib/vault');
-  const keep = { write: pictureFile.writeJpeg, get: db.get };
-  let writes = 0;
-  // The first picture is written in a plain library. While ffmpeg writes the
-  // second, a password is set (the store opens under the key) and the vault
-  // locks: the library is closed, so the database cannot be had any more.
-  pictureFile.writeJpeg = async (...a) => {
-    await keep.write(...a);
-    if (++writes === 2) {
-      secureAssets.init('pics-test-pass');
-      vault.bootLocked();
-      db.get = () => { throw Object.assign(new Error('the library is locked'), { code: 'DB_ENCRYPTED' }); };
+/**
+ * Run fn as on a computer with no ffmpeg: the ffmpeg lib/ffmpeg-locate.js
+ * resolves cannot be started (ENOENT), exactly what a missing binary gives.
+ */
+async function withoutFfmpeg(fn) {
+  const locate = require('../lib/ffmpeg-locate');
+  const keep = locate.resolve;
+  locate.resolve = (c) => (c === 'ffmpeg' ? path.join(tmp, 'no ffmpeg here', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg') : keep(c));
+  try { return await fn(); } finally { locate.resolve = keep; }
+}
+// Both ways on every computer: ffmpeg as found here (when there is one), and none.
+const WAYS = [...(noFfmpeg ? [] : [['with ffmpeg', (fn) => fn()]]), ['without ffmpeg', withoutFfmpeg]];
+
+for (const [way, run] of WAYS) {
+  test(`apply (review pass 6, finding 34), ${way}: a password set and a lock while the pictures are written leave no plain file and no reservation`, async () => {
+    const pictureFile = require('../lib/picture-file');
+    const vault = require('../lib/vault');
+    const keep = { write: pictureFile.writeJpeg, get: db.get };
+    let writes = 0;
+    // The first picture is written in a plain library. While the second is
+    // written, a password is set (the store opens under the key) and the vault
+    // locks: the library is closed, so the database cannot be had any more.
+    pictureFile.writeJpeg = async (...a) => {
+      await keep.write(...a);
+      if (++writes === 2) {
+        secureAssets.init('pics-test-pass');
+        vault.bootLocked();
+        db.get = () => { throw Object.assign(new Error('the library is locked'), { code: 'DB_ENCRYPTED' }); };
+      }
+    };
+    try {
+      await run(() => assert.rejects(importer.applyAsync(manyWithPictures(4), {}), (e) => e.code === 'VAULT_LOCKED'));
+    } finally {
+      pictureFile.writeJpeg = keep.write;
+      db.get = keep.get;
+      vault._locked = false;
+      secureAssets.close();
+      secureAssets.init(null);
     }
-  };
+    assert.strictEqual(writes, 2);
+    assert.strictEqual(picFiles(), 0, 'no plain picture file left (no .part- file either)');
+    assert.strictEqual(pics._reservedCount(), 0, 'no id stays reserved');
+    assert.strictEqual(sql().prepare('SELECT COUNT(*) AS n FROM face_pack_pictures').get().n, 0);
+  });
+
+  test(`apply, ${way}: a password set while the pictures are written (no lock): the apply stops, nothing plain stays`, async () => {
+    const pictureFile = require('../lib/picture-file');
+    const keep = pictureFile.writeJpeg;
+    let writes = 0;
+    pictureFile.writeJpeg = async (...a) => { await keep(...a); if (++writes === 2) secureAssets.init('pics-test-pass'); };
+    try {
+      await run(() => assert.rejects(importer.applyAsync(manyWithPictures(4), {}), (e) => e.code === 'VAULT_LOCKED'));
+    } finally { pictureFile.writeJpeg = keep; secureAssets.close(); secureAssets.init(null); }
+    assert.strictEqual(picFiles(), 0);
+    assert.strictEqual(pics._reservedCount(), 0);
+    assert.strictEqual(sql().prepare('SELECT COUNT(*) AS n FROM face_pack_pictures').get().n, 0);
+  });
+}
+
+test('apply without ffmpeg (a computer with none): the pack and its pictures land, whole, written by Vault under a .part- name and renamed', async () => {
+  const { watchPictureWrites } = require('./helpers/picture-write-spy');
+  const pictureFile = require('../lib/picture-file');
+  const n = 5;
+  const spy = watchPictureWrites(process.env.VAULT_THUMBS);
+  let r;
+  try { r = await withoutFfmpeg(() => importer.applyAsync(manyWithPictures(n), {})); } finally { spy.stop(); }
+  assert.strictEqual(r.counts.people.added, n);
+  assert.strictEqual(r.counts.pictures, n);
+  assert.strictEqual(r.counts.picturesLeftOut, undefined);
+  const rows = sql().prepare('SELECT id, person_id FROM face_pack_pictures ORDER BY id').all();
+  assert.strictEqual(rows.length, n);
+  assert.deepStrictEqual(fs.readdirSync(pics.dir()).sort(), rows.map(x => `${x.id}.jpg`).sort(), 'one whole file per row, no .part- left');
+  for (const x of rows) assert.ok(pictureFile.isCompleteJpeg(pics.filePath(x.id)));
+  const pid = sql().prepare("SELECT id FROM face_people WHERE name = 'Many 3'").get().id;
+  assert.deepStrictEqual(pics.bytesFor(pid), encodeJpeg({ width: SIDE, height: SIDE, data: gradient(3) }, pics.QUALITY), 'the bytes Vault encoded');
+  // Every write is the fallback's: a rename onto <id>.jpg from its .part- file (the .part- write itself is not a picture name).
+  assert.strictEqual(spy.hits.length, n, spy.hits.join('\n'));
+  for (const h of spy.hits) assert.match(h, /^renameSync .*[\\/]\d+\.jpg$/);
+});
+
+test('apply without ffmpeg, password-locked library: unchanged, the pictures go to the encrypted store and no file is written', async () => {
+  secureAssets.init('pics-test-pass');
   try {
-    await assert.rejects(importer.applyAsync(manyWithPictures(4), {}), (e) => e.code === 'VAULT_LOCKED');
+    assert.ok(secureAssets.enabled());
+    const r = await withoutFfmpeg(() => importer.applyAsync(manyWithPictures(3), {}));
+    assert.strictEqual(r.counts.pictures, 3);
+    assert.strictEqual(picFiles(), 0, 'no plain file');
+    for (const x of sql().prepare('SELECT id FROM face_pack_pictures').all()) assert.ok(secureAssets.get(0, `face-pic-${x.id}`));
+    sql().prepare('DELETE FROM face_pack_pictures').run();
+    pics.sweep();
   } finally {
-    pictureFile.writeJpeg = keep.write;
-    db.get = keep.get;
-    vault._locked = false;
     secureAssets.close();
     secureAssets.init(null);
   }
-  assert.strictEqual(writes, 2);
-  assert.strictEqual(picFiles(), 0, 'no plain picture file left');
-  assert.strictEqual(pics._reservedCount(), 0, 'no id stays reserved');
-  assert.strictEqual(sql().prepare('SELECT COUNT(*) AS n FROM face_pack_pictures').get().n, 0);
 });
 
-test('apply (review pass 6, finding 37): a picture with no file written before the transaction is left out, never written by ffmpeg inside it', { skip: noFfmpeg && 'ffmpeg not available' }, async () => {
+test('apply: one picture whose write fails or times out is left out and counted; the pack and the other pictures land, nothing orphaned', async () => {
+  const pictureFile = require('../lib/picture-file');
+  const keep = pictureFile.writeJpeg;
+  let calls = 0;
+  pictureFile.writeJpeg = async (buf, dest, o) => {
+    calls++;
+    if (calls === 2) { fs.writeFileSync(dest, buf.subarray(0, 9)); throw Object.assign(new Error('Command failed: ffmpeg'), { code: 1 }); }
+    if (calls === 4) throw Object.assign(new Error('Command failed: ffmpeg'), { killed: true, signal: 'SIGTERM' });   // the 20 s limit
+    return keep(buf, dest, o);
+  };
+  let r;
+  try { r = await importer.applyAsync(manyWithPictures(6), {}); } finally { pictureFile.writeJpeg = keep; }
+  assert.strictEqual(r.counts.people.added, 6, 'every person lands');
+  assert.strictEqual(r.counts.pictures, 4);
+  assert.strictEqual(r.counts.picturesLeftOut, 2);
+  const rows = sql().prepare('SELECT id FROM face_pack_pictures').all();
+  assert.strictEqual(rows.length, 4);
+  assert.deepStrictEqual(fs.readdirSync(pics.dir()).sort(), rows.map(x => `${x.id}.jpg`).sort(), 'nothing orphaned');
+  assert.strictEqual(pics._reservedCount(), 0);
+  // The two left out: no picture, never a broken one.
+  for (const name of ['Many 1', 'Many 3']) {
+    const pid = sql().prepare('SELECT id FROM face_people WHERE name = ?').get(name).id;
+    assert.strictEqual(pics.bytesFor(pid), null, name);
+  }
+});
+
+test('apply: ffmpeg failing every time is given up after three in a row, the rest left out without waiting on it', async () => {
+  const pictureFile = require('../lib/picture-file');
+  const keep = pictureFile.writeJpeg;
+  let calls = 0;
+  pictureFile.writeJpeg = async () => { calls++; throw Object.assign(new Error('Command failed: ffmpeg'), { code: 1 }); };
+  let r;
+  try { r = await importer.applyAsync(manyWithPictures(8), {}); } finally { pictureFile.writeJpeg = keep; }
+  assert.strictEqual(calls, 3);
+  assert.strictEqual(r.counts.people.added, 8);
+  assert.strictEqual(r.counts.pictures, 0);
+  assert.strictEqual(r.counts.picturesLeftOut, 8);
+  assert.strictEqual(picFiles(), 0);
+  assert.strictEqual(pics._reservedCount(), 0);
+});
+
+test('apply (review pass 6, finding 37): a picture with no file written before the transaction is left out, never written by ffmpeg inside it', async () => {
   const cp = require('node:child_process');
   const proc = require('../lib/proc');
   const keep = { spawnSync: cp.spawnSync, runWithInput: proc.runWithInput };
