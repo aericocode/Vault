@@ -66,7 +66,8 @@ const config = {
     endpointSource: _endpoints.source,
     // Model name sent with each request. LM Studio ignores it (uses whatever
     // is loaded), so null is fine there — but Ollama/vLLM REQUIRE it.
-    // Ollama example: AI_MODEL=qwen3.5-4b-uncensored-hauhaucs-aggressive@q4_k_m (a vision model — scans need one)
+    // Ollama example: AI_MODEL=hf.co/prithivMLmods/MiniCPM-V-4.6-abliterated-MAX-GGUF:Q8_0
+    // (a vision model, scans need one; LM Studio's name is minicpm-v-4.6-abliterated-max@q8_0)
     model: process.env.AI_MODEL || null,
     temperature: 0.3,
     // Only for callers that set nothing themselves. Scans no longer use it:

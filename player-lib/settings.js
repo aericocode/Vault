@@ -2470,9 +2470,10 @@
       paras: [
         'Vault describes, tags and titles your media with a vision model that runs on this computer. Nothing is uploaded. LM Studio is the default; Ollama works too.',
         `<b>1.</b> Get LM Studio from <a href="https://lmstudio.ai/download#lm-studio-download-heading" target="_blank" rel="noopener">lmstudio.ai/download</a>. You want the classic <b>LM Studio</b> (chat interface and programmable API), not the newer Bionic agent listed above it.<br>
-         <b>2.</b> Download a vision model from <b>Model Search</b> in LM Studio's left sidebar. Models and scanning lists picks for your graphics card.<br>
-         <b>3.</b> Open the <b>Developer</b> tab, turn on manual load parameters, set the <b>context length to about 32k</b> (32768; the default of about 4k is too small for vision) and load the model. When Vault loads the scan model itself it sets about 32k for you; a model already loaded in LM Studio keeps its own size until you reload it.<br>
-         <b>4.</b> Check the local server shows <b>Status: Running</b>, then drag folders or files into Vault to scan them.`,
+         <b>2.</b> In LM Studio's <b>Settings</b>, under <b>Developer</b>, turn on <b>Developer Mode</b>.<br>
+         <b>3.</b> Open <b>Discover</b> in the left sidebar (older versions call it Model Search), search for <code>minicpm-v-4.6-abliterated-max</code> and download the <b>Q8_0</b> option. It is the one vision model for every graphics card.<br>
+         <b>4.</b> Open the <b>Developer</b> tab, turn on <b>Manually choose model load parameters</b>, set the <b>context length to about 32k</b> (32768; the default of about 4k is too small for vision) and load the model. When Vault loads the scan model itself it sets about 32k for you; a model already loaded in LM Studio keeps its own size until you reload it.<br>
+         <b>5.</b> Start the local server in the <b>Developer</b> tab and check that it is running on port 1234, then drag folders or files into Vault to scan them.`,
       ],
       adv: '<code>SETUP.md</code>, next to the app and on GitHub, has the click by click version.' },
     { slug: 'semantic-search', icon: 'search', title: 'Semantic search',
@@ -2523,21 +2524,24 @@
   /* ── Section: Models ─────────────────────────────────────────────────────
      The quant is its own column so the model name on its own is what you
      paste into LM Studio's search box; the copy button hands you exactly
-     that string. Keep this table in step with the one in SETUP.md. */
+     that string. Keep this table in step with the ones in SETUP.md.
+     One model for every tier: MiniCPM is small, so more GPU memory buys more
+     copies scanning at once, not a bigger model. */
 
+  const SCAN_MODEL = 'minicpm-v-4.6-abliterated-max';
   const MODEL_TIERS = [
-    { vram: '6–8 GB',   model: 'minicpm-v-4.6-abliterated-max',
+    { vram: '6–8 GB',   model: SCAN_MODEL,
       quant: 'q8_0',   whisper: '<code>WHISPER_MODEL=small</code>',
       notes: 'One instance with 1 worker (CLI: <code>VISION_WORKERS=1</code>). Slower but fine.' },
-    { vram: '10–12 GB', model: 'qwen3.5-4b-uncensored-hauhaucs-aggressive',
-      quant: 'q4_k_m', whisper: '<code>large-v3-turbo</code> at <code>int8_float16</code> (default)',
+    { vram: '10–12 GB', model: SCAN_MODEL,
+      quant: 'q8_0',   whisper: '<code>large-v3-turbo</code> at <code>int8_float16</code> (default)',
       notes: 'One instance with 2 workers. The defaults target this class.' },
-    { vram: '16 GB',    model: 'qwen3.5-4b-uncensored-hauhaucs-aggressive',
+    { vram: '16 GB',    model: SCAN_MODEL,
       quant: 'q8_0',   whisper: 'default',
-      notes: 'Room for 2 to 4 instances at 2 workers each.' },
-    { vram: '24 GB+',   model: 'qwen3.5-9b-uncensored-hauhaucs-aggressive',
-      quant: 'q4_k_m', whisper: 'default',
-      notes: 'Room for 2 to 4 instances at 2 workers each.' },
+      notes: 'Several instances at 2 workers each. Add instances until the GPU memory is nearly full.' },
+    { vram: '24 GB+',   model: SCAN_MODEL,
+      quant: 'q8_0',   whisper: 'default',
+      notes: 'Several instances at 2 workers each. Add instances until the GPU memory is nearly full.' },
   ];
 
   /** Model name on one line plus a small icon button that copies just the name. */
@@ -2589,12 +2593,13 @@
     // The Whisper codenames stay in the Advanced fold under the table.
     whisper: ['Small', 'Full (default)', 'Full', 'Full'][i],
     notes: ['One copy, 1 scan at once. Slower but fine.', 'One copy, 2 scans at once. The defaults target this class.',
-      'Room for 2 to 4 copies at 2 scans at once each.', 'Room for 2 to 4 copies at 2 scans at once each.'][i],
+      'Several copies at 2 scans at once each. Add copies until the GPU memory is nearly full.',
+      'Several copies at 2 scans at once each. Add copies until the GPU memory is nearly full.'][i],
   }));
 
   function RENDERERS_models() {
     return settingsCardHtml({ title: 'Model recommendations by GPU size', sfind: 'modelTable', body: `
-      <p class="settings-note">The vision model sets scan quality. Quantized (Q4) versions are the sweet spot, and about 32k of context (32768) is needed to read pictures reliably.</p>
+      <p class="settings-note">One vision model for every GPU size. It is small, so more GPU memory means more copies scanning at once rather than a bigger model. About 32k of context (32768) is needed to read pictures reliably.</p>
       ${modelTiersHtml(MODEL_TIERS_MODERN)}
       <p class="settings-note">Semantic search embeddings are tiny: <code>nomic-embed-text</code> (about 0.5 GB) runs anywhere.</p>
       ${settingsFoldHtml({ body: `<p>Subtitles: <code>WHISPER_MODEL=small</code> picks the small model for 6 to 8 GB cards; the full
@@ -4669,11 +4674,10 @@
   // up are bolded in place, so the difference reads as a sentence.
   const BACKEND_WHY = '<div class="settings-why-title">Want it faster?</div>'
     + '<p>A second <b>scan at once</b> keeps each copy busy while the next file\'s frames are '
-    + 'extracted, so scans stop waiting between files. That is a real gain from 1 to 2, and '
-    + 'little beyond that: a copy still answers one request at a time.</p>'
-    + '<p>More <b>copies</b> of the model loaded in LM Studio each answer in parallel: three '
-    + 'copies, about three times the speed. Start with 2 scans at once per copy, then add as many '
-    + 'copies as your graphics memory holds, usually 2 to 4 from 16 GB up.</p>';
+    + 'extracted, so scans stop waiting between files. 1 or 2 scans at once per copy is a good start.</p>'
+    + '<p>More <b>copies</b> of the model loaded in LM Studio are what add speed: each copy answers '
+    + 'in parallel, three copies, about three times the speed. Add copies until your graphics '
+    + 'memory is nearly full.</p>';
   const WORKERS_TIP = 'A second scan at once removes the idle gap between files. '
     + 'More than 2 adds little; more copies of the model are what make scans faster.';
 
@@ -4887,8 +4891,8 @@
       return 'That AI server is on another machine, so Vault cannot load copies on it.';
     }
     if (backend.instances && backend.instances.lmsAvailable === false) {
-      return 'The lms command was not found. In LM Studio open the Developer tab and install the '
-        + 'lms CLI, or run: npx lmstudio install-cli';
+      return 'The lms command was not found. Open LM Studio once (lms comes with it), '
+        + 'or if that does not help, run: npx lmstudio install-cli';
     }
     return '';
   }

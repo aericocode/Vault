@@ -340,12 +340,16 @@ scroll past **"LM Studio Bionic"** to the classic **"Download LM Studio"**
 section (*"Chat interface and programmable API"*); Bionic doesn't expose the
 local server Vault needs. Then:
 
-1. **Model Search** (left sidebar) → download a vision model that fits your VRAM
-   ([SETUP.md §3](SETUP.md#3-model-recommendations-by-gpu-size), Q4 quant)
-2. **Developer** tab → load it with the **manually choose load parameters**
-   toggle on and **Context Length ≈ 60000** (the ~4k default truncates the
-   frames and produces empty/garbage scans)
-3. Same tab → **Status: Running** (port `1234`, the default)
+1. **Settings** → **Developer** → turn on **Developer Mode** (it shows the
+   Developer tab's load settings used below)
+2. **Discover** (left sidebar, Ctrl+2) → search for
+   `minicpm-v-4.6-abliterated-max` and download the **Q8_0** option. It is
+   the one vision model for every GPU size
+   ([SETUP.md §3](SETUP.md#3-model-recommendations-by-gpu-size))
+3. **Developer** tab → load it with the **Manually choose model load
+   parameters** toggle on and **Context Length 32768** (the ~4k default
+   truncates the frames and produces empty/garbage scans)
+4. Same tab → turn the server on so it reads **Running** (port `1234`, the default)
 
 **More speed: load the model more than once.** LM Studio can load extra
 copies of the same vision model (they show up as `model`, `model:2`,
@@ -355,9 +359,9 @@ Studio has loaded when you open Settings > Backend, when you press Refresh
 there, and once a minute while a scan is running, so load or eject copies
 whenever you like. A second worker keeps each instance busy while the next
 file's frames are extracted, so scans stop waiting between files: a real gain
-from 1 to 2, and little beyond that, since an instance still answers one
-request at a time. Rule of thumb: 2 workers per instance, then as many
-instances as your VRAM holds, usually 2 to 4 from 16 GB up.
+from 1 to 2, and little beyond that. Rule of thumb: one copy up to 12 GB,
+2 workers per copy, then from 16 GB up add copies until the GPU memory is
+nearly full.
 
 Full click-by-click walkthrough: [SETUP.md §2](SETUP.md#2-ai-backend-lm-studio-or-ollama).
 
@@ -688,9 +692,8 @@ Based on estimates:
    }
    ```
 
-2. **Use a faster model:**
-   - `minicpm-v-4.6-abliterated-max` (6–8 GB tier) is faster than the larger 4B/9B models
-   - A lower quant (`@q4_k_m`) runs faster than `@q8_0` 
+2. **Load more copies of the model:**
+   - Each extra copy of `minicpm-v-4.6-abliterated-max` in LM Studio scans in parallel (see SETUP.md)
 
 3. **Run overnight:**
    With resume support, you can stop and continue anytime

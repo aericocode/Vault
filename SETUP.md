@@ -243,9 +243,9 @@ load-balances across several (multi-GPU). Scanning needs a **vision** model.
 
 <!-- TODO screenshots (must be taken in the LM Studio desktop app, can't be
      automated): 1) the download page showing Bionic ABOVE the classic
-     "Download LM Studio" section; 2) Model Search with a vision model result;
-     3) the Developer-tab load dialog with "manually choose load parameters" ON
-     and Context Length set to ~60000; 4) the Developer tab showing
+     "Download LM Studio" section; 2) Discover with the vision model result;
+     3) the Developer-tab load dialog with "Manually choose model load parameters" ON
+     and Context Length set to 32768; 4) the Developer tab showing
      Status: Running on port 1234. Drop them in images/setup/ and reference
      them at the matching steps below. -->
 
@@ -260,31 +260,39 @@ Download from **[lmstudio.ai/download](https://lmstudio.ai/download#lm-studio-do
 Run the installer; on first launch you can skip the onboarding suggestions:
 you'll pick your own model next.
 
-**2. Download a vision model.**
-1. Open **Model Search** in LM Studio's left sidebar.
-2. Search for a model from that fits your VRAM:
+Then turn on **Developer Mode**: open LM Studio's **Settings**, go to
+**Developer** and switch **Developer Mode** on. Without it LM Studio shows
+only the chat, and the load settings used in step 3 stay hidden.
 
-| VRAM | Model | Quant |
-|---|---|---|
-| 6–8 GB | `minicpm-v-4.6-abliterated-max` | `q8_0` |
-| 10–12 GB | `qwen3.5-4b-uncensored-hauhaucs-aggressive` | `q4_k_m` |
-| 16 GB | `qwen3.5-4b-uncensored-hauhaucs-aggressive` | `q8_0` |
-| 24 GB+ | `qwen3.5-9b-uncensored-hauhaucs-aggressive` | `q4_k_m` |
+**2. Download the vision model.**
+It is the same model for every GPU size:
 
-Paste the model name into the search box, then pick the quant from the list on the right when you download it.
+| Model | Quant |
+|---|---|
+| `minicpm-v-4.6-abliterated-max` | `q8_0` |
 
-4. Pick the appropriate model when offered then hit **Download** and wait for the download to finish.
+1. Open **Discover** in LM Studio's left sidebar (or press
+   Ctrl+2). Older versions call it **Model Search**.
+2. Paste the model name into the search box.
+3. It may be listed more than once, by different uploaders (for example
+   prithivMLmods and mradermacher). Either one is fine.
+4. In the list of download options, pick **Q8_0**, then press **Download**
+   and wait for the download to finish.
+
+More GPU memory doesn't need a bigger model: load more copies of this one
+instead (see *Loading more than one copy of a model* below).
    
 ![Setup Part 1](https://github.com/aericocode/vault-assets/blob/main/LM%20Studio/2.%20LM%20Studio%20setup.gif?raw=true)
 
 **3. Load it, with a bigger context window.** This is the step everyone misses:
-1. Open the **Developer** tab in the left sidebar and load the model from there.
-2. Turn on the toggle for **manually choosing load parameters**: without it you
+1. Open the **Developer** tab in the left sidebar and open the model loader
+   from there (Ctrl+L opens it too), then pick the model you downloaded.
+2. Turn on **Manually choose model load parameters**: without it you
    get the defaults and no chance to change them.
 3. Set **Context Length** to **~32768** tokens (32k). The default (~4k) is far too
    small: every scan sends several frames plus the prompt, and a 4k context
    silently truncates them into empty or garbage metadata.
-5. **Load the model.**
+4. **Load the model.**
 
 When Vault loads the scan model itself (Settings, Scanning), it asks LM
 Studio for about 32k (32768) of context, so this step matters most for a model
@@ -295,7 +303,8 @@ Studio's own setting instead.
 ![Setup Part 2](https://raw.githubusercontent.com/aericocode/vault-assets/refs/heads/main/LM%20Studio/3.%20LM%20Studio%20Model%20Load.gif)
 
 **4. Start the local server.**
-1. Still in the **Developer** tab, make sure **Status** reads **Running**.
+1. Still in the **Developer** tab, turn on the server switch at the top of
+   the page so it reads **Running**.
 2. The port should be **1234** (LM Studio's default, leave it).
 3. That's it. Vault's default endpoint is already
    `http://localhost:1234/v1/chat/completions`, and LM Studio serves whatever
@@ -306,6 +315,9 @@ Studio's own setting instead.
    in the AI scan view (the Activity button at the top right, then Open on
    AI scan); choose your **vision** model and it resumes. The choice
    lasts until you close Vault; set `AI_MODEL` to make it permanent.
+5. Leave **Just-in-Time Model Loading** on (in **Server Settings** on the
+   same tab; it is on by default). Vault uses it to load the small search
+   model for semantic search when it needs it.
    
 
 **5. Verify.** Back in Vault, drag a file in (or press ▶ Resume if a scan is
@@ -314,11 +326,22 @@ description and tags appear when its scan lands.
 
 ### Loading more than one copy of a model
 
-More VRAM than one copy needs? Load the same vision model again for more
-scan throughput:
+The vision model is small, so a bigger GPU is put to work by loading more
+copies of the same model, each scanning at the same time. Where to start
+(the same numbers as §3):
+
+| GPU memory | Copies (instances) | Workers per copy |
+|---|---|---|
+| 6 to 8 GB | 1 | 1 (CLI: `VISION_WORKERS=1`) |
+| 10 to 12 GB | 1 | 2 (the default) |
+| 16 GB and up | several: add copies until GPU memory is nearly full | 2 |
+
+To load a copy by hand:
 
 1. In LM Studio, load the model a second time (Developer tab, same steps as
-   before). The second copy appears in the model list as `name:2`.
+   before). Use the Developer tab for this: picking a model in a chat can
+   swap out the one already loaded instead of adding a copy. The second copy
+   appears in the model list as `name:2`, the third as `name:3`.
 2. Back in Vault, no restart needed: press **Refresh** in Settings > Backend,
    or wait up to a minute during a scan.
 3. Check **Settings > Backend > Loaded instances** to see both copies
@@ -329,20 +352,22 @@ scan throughput:
 Or let Vault do the loading: in that same table, press **+ Load another
 copy** on the family row. The copy gets the same context length, parallel
 setting and TTL as the original, and an **Unload** link removes it again.
-This needs LM Studio's `lms` command, which LM Studio installs from its
-Developer tab (or run `npx lmstudio install-cli`). It only works for the LM
+This uses LM Studio's `lms` command, which comes with LM Studio: once LM
+Studio has been opened at least once, Vault finds it on its own in the
+`.lmstudio\bin` folder in your user folder. If Vault still says it cannot
+find it, run `npx lmstudio install-cli`. It only works for the LM
 Studio on this PC, not one on another machine.
 
 Two settings control speed here, and they do different things.
 
 A second **worker** keeps each instance busy while the next file's frames are
 extracted, so scans stop waiting between files. That is a real gain from 1 to 2,
-and little beyond that: an instance still answers one request at a time.
+and little beyond that.
 
 Extra **instances** are more copies of the model loaded in LM Studio, and each
 one answers in parallel: three copies, about three times the throughput. Start
-with 2 workers per instance, then add as many instances as your VRAM holds,
-usually 2 to 4 from 16 GB up.
+with 2 workers per instance, then add instances until the GPU memory is
+nearly full (from 16 GB up).
 
 If you also loaded the embedding model for semantic search, Vault ignores it
 here: only vision models are grouped into instances.
@@ -352,39 +377,63 @@ here: only vision models are grouped into instances.
 Ollama **requires the model name in each request**, so set two env vars:
 
 ```bat
-ollama pull qwen3.5-4b-uncensored-hauhaucs-aggressive@q4_k_m  &rem vision model for scanning (see §3)
+ollama pull hf.co/prithivMLmods/MiniCPM-V-4.6-abliterated-MAX-GGUF:Q8_0  &rem vision model for scanning (see §3)
 ollama pull nomic-embed-text      &rem embeddings for semantic search
 
 set LM_STUDIO_URLS=http://localhost:11434/v1/chat/completions
-set AI_MODEL=qwen3.5-4b-uncensored-hauhaucs-aggressive@q4_k_m
+set AI_MODEL=hf.co/prithivMLmods/MiniCPM-V-4.6-abliterated-MAX-GGUF:Q8_0
+set AI_CONTEXT_LENGTH=32768
 set EMBEDDING_MODEL=nomic-embed-text
 start.bat
 ```
 
-(Or set them once in System → Environment Variables so start.bat always sees them.
+It is the same model as in LM Studio, fetched from Hugging Face. Ollama
+writes the quant after a colon (`:Q8_0`), not after `@` as LM Studio does,
+and `AI_MODEL` must match the name you pulled exactly.
+
+Check that Ollama can read pictures with it: run `ollama show` followed by
+that name and look for **vision** in the list. If it is not there, use LM
+Studio for scanning.
+
+Ollama reads only 4096 tokens of context by default, too little for a scan.
+Give it 32k: quit Ollama from its taskbar icon, add `OLLAMA_CONTEXT_LENGTH`
+with the value `32768` to your environment variables (Windows Settings, search
+for "environment variables", then **Edit environment variables for your
+account**), and start Ollama again from the Start menu. `AI_CONTEXT_LENGTH`
+above tells Vault the same number, so it plans each scan to fit.
+
+(Or set Vault's variables once in System → Environment Variables so start.bat always sees them.
 On Linux, use `export NAME=value` instead of `set`, or put the lines in a `.env`
 file next to Vault, which works on every system.)
 
 ### Multi-GPU
 
-Run one server instance per GPU and list both endpoints:
+Vault can share scans across several AI servers. Each address is one server,
+for example LM Studio on two PCs, or LM Studio beside Ollama or vLLM. List
+them all, separated by commas:
 
 ```
-LM_STUDIO_URLS=http://localhost:1234/v1/chat/completions,http://localhost:1235/v1/chat/completions
+LM_STUDIO_URLS=http://localhost:1234/v1/chat/completions,http://192.168.1.20:1234/v1/chat/completions
 ```
+
+LM Studio on another PC answers only that PC until you set it to serve on the
+local network, in its server settings.
 
 ---
 
 ## 3. Model recommendations by GPU size
 
-Vision model = scan quality. Quantized (Q4) versions are the sweet spot.
+One vision model for every GPU size: `minicpm-v-4.6-abliterated-max` at
+`q8_0` (the model file is about 0.8 GB). It is small, so more VRAM means more
+copies scanning at once rather than a bigger model (see *Loading more than
+one copy of a model* in §2).
 
 | VRAM | Vision model (scanning) | Quant | Whisper (subtitles) | Notes |
 |---|---|---|---|---|
 | **6–8 GB** | `minicpm-v-4.6-abliterated-max` | `q8_0` | `WHISPER_MODEL=small` | One instance with 1 worker (CLI: `VISION_WORKERS=1`). Slower but fine. |
-| **10–12 GB** | `qwen3.5-4b-uncensored-hauhaucs-aggressive` | `q4_k_m` | `large-v3-turbo` at `int8_float16` (default) | One instance with 2 workers. The defaults target this class. |
-| **16 GB** | `qwen3.5-4b-uncensored-hauhaucs-aggressive` | `q8_0` | default | Room for 2 to 4 instances at 2 workers each. |
-| **24 GB+** | `qwen3.5-9b-uncensored-hauhaucs-aggressive` | `q4_k_m` | default | Room for 2 to 4 instances at 2 workers each. |
+| **10–12 GB** | `minicpm-v-4.6-abliterated-max` | `q8_0` | `large-v3-turbo` at `int8_float16` (default) | One instance with 2 workers. The defaults target this class. |
+| **16 GB** | `minicpm-v-4.6-abliterated-max` | `q8_0` | default | Several instances at 2 workers each. Add instances until VRAM is nearly full. |
+| **24 GB+** | `minicpm-v-4.6-abliterated-max` | `q8_0` | default | Several instances at 2 workers each. Add instances until VRAM is nearly full. |
 
 - **Embeddings** (semantic search) are tiny: `nomic-embed-text` (~0.5 GB) runs anywhere.
 - **Whisper** sizes: `small` ≈ 1 GB, `large-v3-turbo` int8 ≈ 1.5 GB VRAM; it
@@ -442,6 +491,7 @@ when it is set.
 |---|---|
 | Double-clicked `Vault.exe` and a window flashed open then vanished | Vault is probably already running: only one server per folder. Open http://127.0.0.1:8765 |
 | Windows SmartScreen blocked the app | **More info → Run anyway**. The build is unsigned; the warning is expected |
+| An antivirus program warns about ransomware-like behaviour | Some shields distrust a new, unsigned program that makes many files. Vault only reads your media files and writes its own thumbnails and library file, and from 3.14 the thumbnail pictures are written by ffmpeg, which those shields know. If one still warns (a face scan and Share privately still save pictures themselves), allow `Vault.exe` in that program |
 | `Node.js is required but was not found` | Install Node LTS from nodejs.org, reopen the terminal (§6, source checkout only) |
 | `No LM Studio endpoints available` / scan errors instantly | Start LM Studio's server (or Ollama) and check `LM_STUDIO_URLS`; for Ollama also set `AI_MODEL` |
 | Scans produce empty/garbage metadata | The loaded model isn't a **vision** model (load one from §3), or its **context length is at the ~4k default**: reload it at ~32k (§2, step 3) |

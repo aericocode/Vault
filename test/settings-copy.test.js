@@ -108,7 +108,9 @@ test('M6: the model table says Version and Subtitles; the codename only in Advan
   const html = s.vaultSettingsPageHtml('models');
   const table = html.slice(html.indexOf('models-tiers'), html.indexOf('settings-fold'));
   assert.match(table, /<span>GPU memory<\/span><span>Vision model \(scanning\)<\/span><span>Version<\/span><span>Subtitles model<\/span>/);
-  assert.match(table, /Q4_K_M/);
+  assert.match(table, /Q8_0/);
+  // One scan model for every tier (2026-12-06): more memory buys copies, not a bigger model.
+  assert.doesNotMatch(table, /qwen|hauhaucs/i);
   assert.doesNotMatch(table, /large-v3-turbo|Quant|instance|worker/);
   assert.match(html.slice(html.indexOf('settings-fold')), /large-v3-turbo/);
   // A profile that saved the removed Classic look gets the same table.
