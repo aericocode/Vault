@@ -28,10 +28,12 @@ delete process.env.VAULT_DB_PASSWORD;
 const db = require('../lib/database');
 const secureAssets = require('../lib/secure-assets');
 const thumbnails = require('../lib/thumbnails');
+const { fakeRenderer } = require('./helpers/fake-render');
 const ts = require('../lib/thumb-settings');
 
 const ids = {};
-const kinds = () => secureAssets.conn().prepare('SELECT media_id, kind FROM assets ORDER BY media_id, kind').all()
+const specs = [];   // every render asked for: an encrypted library only ever uses the pipe
+const kinds =() => secureAssets.conn().prepare('SELECT media_id, kind FROM assets ORDER BY media_id, kind').all()
   .map(r => `${r.media_id}:${r.kind}`);
 const filesIn = (d) => (fs.existsSync(d) ? fs.readdirSync(d).filter(n => !n.startsWith('.')) : []);
 
@@ -61,7 +63,10 @@ test.before(() => {
     fs.writeFileSync(fp, 'data');
     ids[n] = Number(ins.run(fp, n, 'video').lastInsertRowid);
   }
-  thumbnails._setRenderer(async ({ kind, row, idx }) => Buffer.from(`secret ${kind} ${row.id} ${idx ?? ''}`));
+  thumbnails._setRenderer(fakeRenderer(async ({ kind, row, idx, out }) => {
+    specs.push({ kind, out });
+    return Buffer.from(`secret ${kind} ${row.id} ${idx ?? ''}`);
+  }));
   thumbnails._setArtProber(async () => -1);
 });
 
@@ -104,6 +109,12 @@ test('keep: covers and frames are stored encrypted, as before', async () => {
   await thumbnails.lookupScrub(row, 4);
   assert.deepStrictEqual(kinds(), [`${row.id}:scrub0`, `${row.id}:scrub4`, `${row.id}:thumb`]);
   assert.strictEqual(thumbnails.lookupThumb(db.getById(row.id)).buf.toString(), `secret thumb ${row.id} `);
+  // Password-locked: the bytes came over the pipe into the store; ffmpeg was
+  // never handed a file to write, and no picture file appeared.
+  assert.ok(specs.length >= 3);
+  assert.deepStrictEqual(specs.filter(s => s.out), [], 'no render wrote a file');
+  assert.deepStrictEqual(filesIn(process.env.VAULT_THUMBS).filter(n => /\.(jpe?g|png|webp|gif|bmp)$/i.test(n)), []);
+  assert.strictEqual(db.getById(row.id).thumbnail_path, null, 'no plain path stored');
 });
 
 test('space and delete: only thumbnail kinds go, face crops and beat audio stay', async () => {

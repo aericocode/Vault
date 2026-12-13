@@ -37,6 +37,7 @@ const secureAssets = require('../lib/secure-assets');
 const ownedDir = require('../lib/owned-dir');
 const studios = require('../lib/studios');        // registers the studio cover migrator
 const faces = require('../lib/faces/store');      // registers the face crop migrator
+const { fakeJpeg, textOf } = require('./helpers/fake-render');
 
 const PASS = 'store-test-pass';
 const td = config.paths.thumbnailDir;
@@ -51,8 +52,8 @@ function writePlainFiles() {
   fs.mkdirSync(td, { recursive: true });
   ownedDir.ensureManaged(td, 'thumbs');
   const files = {
-    [path.join(td, `${mediaId}.jpg`)]: 'cover bytes',
-    [path.join(td, `${mediaId}_s0.jpg`)]: 'scrub bytes',
+    [path.join(td, `${mediaId}.jpg`)]: fakeJpeg('cover bytes'),   // ffmpeg's JPEGs: whole ones move in
+    [path.join(td, `${mediaId}_s0.jpg`)]: fakeJpeg('scrub bytes'),
     [path.join(td, `${mediaId}_beataudio.aac`)]: 'beat bytes',
     [path.join(td, 'subtitles', `${mediaId}.en.vtt`)]: 'WEBVTT\n\n00:00.000 --> 00:01.000\nhello',
     [studios.coverPath(3)]: 'a photo the user uploaded',
@@ -94,7 +95,7 @@ test('migration while the store is sealed deletes nothing, and runs in full afte
   assert.strictEqual(out.thumbs + out.scrubs + out.beat + out.subtitles, 0, 'nothing counted as migrated');
   for (const [p, body] of Object.entries(files)) {
     assert.ok(fs.existsSync(p), `still on disk: ${path.relative(tmp, p)}`);
-    assert.strictEqual(fs.readFileSync(p, 'utf8'), body, `unchanged: ${path.relative(tmp, p)}`);
+    assert.ok(fs.readFileSync(p).equals(Buffer.from(body)), `unchanged: ${path.relative(tmp, p)}`);
   }
   // The studio migrator on its own is just as careful.
   assert.strictEqual(studios.migratePlainCovers(), 0);
@@ -111,8 +112,8 @@ test('migration while the store is sealed deletes nothing, and runs in full afte
     { thumbs: out2.thumbs, scrubs: out2.scrubs, beat: out2.beat, subtitles: out2.subtitles, kept: out2.kept },
     { thumbs: 1, scrubs: 1, beat: 1, subtitles: 1, kept: 0 });
   for (const p of Object.keys(files)) assert.ok(!fs.existsSync(p), `plaintext deleted: ${path.relative(tmp, p)}`);
-  assert.strictEqual(secureAssets.get(mediaId, 'thumb').toString(), 'cover bytes');
-  assert.strictEqual(secureAssets.get(mediaId, 'scrub0').toString(), 'scrub bytes');
+  assert.strictEqual(textOf(secureAssets.get(mediaId, 'thumb')), 'cover bytes');
+  assert.strictEqual(textOf(secureAssets.get(mediaId, 'scrub0')), 'scrub bytes');
   assert.strictEqual(secureAssets.get(mediaId, 'beataudio_adts').toString(), 'beat bytes');
   assert.match(secureAssets.get(mediaId, 'subtitle', 'en').toString(), /hello/);
   assert.strictEqual(secureAssets.get(0, 'studio-3').toString(), 'a photo the user uploaded');
@@ -136,7 +137,7 @@ test('a file whose encrypted copy could not be written stays on disk', () => {
     assert.strictEqual(out.thumbs, 0);
     assert.strictEqual(out.kept, 1, 'the cover is counted as kept');
     assert.strictEqual(out.scrubs, 1, 'the others still move');
-    assert.strictEqual(fs.readFileSync(path.join(td, `${mediaId}.jpg`), 'utf8'), 'cover bytes', 'cover left in place');
+    assert.strictEqual(textOf(fs.readFileSync(path.join(td, `${mediaId}.jpg`))), 'cover bytes', 'cover left in place');
     assert.strictEqual(fs.readFileSync(studios.coverPath(3), 'utf8'), 'a photo the user uploaded', 'studio photo left in place');
     assert.ok(!fs.existsSync(path.join(td, `${mediaId}_s0.jpg`)), 'stored scrub frame deleted');
     assert.strictEqual(secureAssets.get(mediaId, 'thumb'), null);

@@ -32,6 +32,7 @@ const db = require('../lib/database');
 const secureAssets = require('../lib/secure-assets');
 const ownedDir = require('../lib/owned-dir');
 const thumbnails = require('../lib/thumbnails');
+const { fakeRenderer } = require('./helpers/fake-render');
 const ts = require('../lib/thumb-settings');
 
 const ids = [];
@@ -66,10 +67,10 @@ test.before(() => {
     ids.push(Number(ins.run(fp, `${i}.mp4`, 'video').lastInsertRowid));
   }
   thumbnails.setLockProbe(() => locked);
-  thumbnails._setRenderer(async ({ kind, row }) => {
+  thumbnails._setRenderer(fakeRenderer(async ({ kind, row }) => {
     if (gate) await gate.promise;
     return Buffer.from(`${kind} ${row.id}`);
-  });
+  }));
   thumbnails._setArtProber(async () => -1);
 });
 
@@ -93,7 +94,7 @@ function newGate() {
 test('When shown: a tile that asks again is moved to the front of the queue', async () => {
   setSettings({ make: 'shown', keep: 'keep' });
   const order = [];
-  thumbnails._setRenderer(async ({ row }) => { if (gate) await gate.promise; order.push(row.id); return Buffer.from(`t ${row.id}`); });
+  thumbnails._setRenderer(fakeRenderer(async ({ row }) => { if (gate) await gate.promise; order.push(row.id); return Buffer.from(`t ${row.id}`); }));
   const g = newGate();
   for (const id of ids.slice(0, 4)) thumbnails.enqueueThumbnail(db.getById(id));   // fill the 4 workers
   for (const id of ids.slice(4, 10)) thumbnails.enqueueThumbnail(db.getById(id));  // waiting: 4..9, newest last
@@ -101,7 +102,7 @@ test('When shown: a tile that asks again is moved to the front of the queue', as
   g.release();
   await idle();
   assert.deepStrictEqual(order.slice(4, 6), [ids[4], ids[9]], 're-asked first, then newest first');
-  thumbnails._setRenderer(async ({ kind, row }) => { if (gate) await gate.promise; return Buffer.from(`${kind} ${row.id}`); });
+  thumbnails._setRenderer(fakeRenderer(async ({ kind, row }) => { if (gate) await gate.promise; return Buffer.from(`${kind} ${row.id}`); }));
 });
 
 test('a render cut short by the vault locking is not counted against the file', async () => {

@@ -311,6 +311,94 @@ test('list: counts, filters, search by name and other names, sorts, paging', asy
   sql().prepare('UPDATE studios SET cover_kind = NULL WHERE id = ?').run(c.id);
 });
 
+test('covers: in a plain library ffmpeg writes the cover file, Vault never does (Import from Stash brings hundreds)', { skip: noFfmpeg }, async () => {
+  const { watchPictureWrites } = require('./helpers/picture-write-spy');
+  const s = await mkStudio('Cover By Ffmpeg');
+  const fromStash = await mkStudio('Cover From Stash');
+  const spy = watchPictureWrites(process.env.VAULT_THUMBS);
+  let r;
+  try {
+    r = await upload(s.id, jpegOf(900, 500));
+    // The way Import from Stash brings a studio picture (always a studio it just made).
+    await studios.setCoverUpload(fromStash.id, jpegOf(320, 200, [0, 0, 200]), 'image/jpeg', { timeoutMs: 20000 });
+  } finally { spy.stop(); }
+  assert.ok(require('../lib/picture-file').isCompleteJpeg(studios.coverPath(fromStash.id)));
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+  assert.deepStrictEqual(spy.hits, [], 'Vault itself wrote a picture file');
+  const file = studios.coverPath(s.id);
+  assert.ok(require('../lib/picture-file').isCompleteJpeg(file));
+  assert.deepStrictEqual(fs.readdirSync(path.dirname(file)).filter(n => n.includes('.part-')), [], 'no temp files');
+  // A cover cut off half way (a hard kill while ffmpeg wrote it) is no cover.
+  const whole = fs.readFileSync(file);
+  fs.writeFileSync(file, whole.subarray(0, whole.length >> 1));
+  assert.throws(() => studios.coverImage(s.id), /no picture/);
+  fs.writeFileSync(file, whole);
+  assert.ok(studios.coverImage(s.id).buf.equals(whole));
+});
+
+test('covers (review pass 6, finding 35): replacing a cover keeps the old photo when the write fails; one rename only on success', { skip: noFfmpeg }, async () => {
+  const pictureFile = require('../lib/picture-file');
+  const { watchPictureWrites } = require('./helpers/picture-write-spy');
+  const s = await mkStudio('Cover Replace');
+  assert.strictEqual((await upload(s.id, jpegOf(300, 200, [0, 200, 0]))).status, 200);
+  const file = studios.coverPath(s.id);
+  const old = fs.readFileSync(file);
+  const parts = () => fs.readdirSync(path.dirname(file)).filter(n => n.startsWith(`${s.id}.jpg.part-`));
+
+  // ffmpeg dies after opening its output (killed, disk full): what it leaves is cut off.
+  const keep = pictureFile.writeJpeg;
+  const dests = [];
+  pictureFile.writeJpeg = async (buf, dest) => { dests.push(dest); fs.writeFileSync(dest, buf.subarray(0, 8)); throw new Error('ffmpeg killed'); };
+  let r;
+  try { r = await upload(s.id, jpegOf(300, 200, [0, 0, 200])); } finally { pictureFile.writeJpeg = keep; }
+  assert.strictEqual(r.status, 500);
+  assert.strictEqual(r.body.code, 'COVER_NOT_SAVED');
+  assert.ok(fs.readFileSync(file).equals(old), 'the old photo is still there, whole');
+  assert.ok(studios.coverImage(s.id).buf.equals(old));
+  assert.notStrictEqual(path.resolve(dests[0]), path.resolve(file), 'ffmpeg never wrote over the old photo');
+  assert.deepStrictEqual(parts(), [], 'nothing left beside it');
+
+  // A crash left an in-between file: never served, gone at the next write.
+  const leftover = `${file}.part-99999-1`;
+  fs.writeFileSync(leftover, jpegOf(10, 10, [9, 9, 9]));
+  assert.ok(studios.coverImage(s.id).buf.equals(old), 'the in-between file is not served');
+  const spy = watchPictureWrites(process.env.VAULT_THUMBS);
+  const next = jpegOf(300, 200, [200, 200, 0]);
+  try { r = await upload(s.id, next); } finally { spy.stop(); }
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+  assert.deepStrictEqual(parts(), [], 'leftover removed, no part left after a swap');
+  assert.strictEqual(spy.hits.length, 1, spy.hits.join('\n'));
+  assert.match(spy.hits[0], /^renameSync /, 'one rename, for this one user action');
+  assert.ok(pictureFile.isCompleteJpeg(file));
+  assert.ok(!fs.readFileSync(file).equals(old), 'the new photo replaced it');
+
+  // deleteCover (clear) takes any in-between file too.
+  fs.writeFileSync(leftover, Buffer.from([0xff, 0xd8, 1]));
+  assert.strictEqual((await post(`/api/studios/${s.id}/cover`, { clear: true })).status, 200);
+  assert.ok(!fs.existsSync(file));
+  assert.deepStrictEqual(parts(), []);
+});
+
+test('covers (review pass 6, finding 35): two writes on one studio never run at once and never corrupt each other', { skip: noFfmpeg }, async () => {
+  const pictureFile = require('../lib/picture-file');
+  const s = await mkStudio('Cover Two Writers');
+  assert.strictEqual((await upload(s.id, jpegOf(64, 64))).status, 200);
+  const keep = pictureFile.writeJpeg;
+  let inFlight = 0, most = 0;
+  pictureFile.writeJpeg = async (...a) => {
+    inFlight++; most = Math.max(most, inFlight);
+    try { await new Promise(r => setTimeout(r, 150)); return await keep(...a); } finally { inFlight--; }
+  };
+  const a = jpegOf(400, 300, [255, 0, 0]), b = jpegOf(200, 100, [0, 0, 255]);
+  let res;
+  try { res = await Promise.all([upload(s.id, a), upload(s.id, b)]); } finally { pictureFile.writeJpeg = keep; }
+  assert.deepStrictEqual(res.map(x => x.status), [200, 200]);
+  assert.strictEqual(most, 1, 'one write per studio at a time');
+  const got = fs.readFileSync(studios.coverPath(s.id));
+  assert.ok(pictureFile.isJpegBuffer(got));
+  assert.ok(studios.coverImage(s.id).buf.equals(got));
+});
+
 test('covers: upload (plain), GET, wrong type, bad bytes, too big, frame of a studio file, clear', { skip: noFfmpeg }, async () => {
   const s = await mkStudio('Cover Plain');
   let r = await upload(s.id, jpegOf(1280, 720));
@@ -414,6 +502,47 @@ test('covers: an encrypted library keeps them in secure assets, never as plain f
     secureAssets.init(null);
   }
   assert.ok(!secureAssets.enabled());
+});
+
+test('merge (review pass 6, finding 33): a password set while ffmpeg writes the moved cover leaves no plain file; the cover lands in the encrypted store', { skip: noFfmpeg }, async () => {
+  const pictureFile = require('../lib/picture-file');
+  // Two orders: the covers folder stays (it holds something the migration does
+  // not move, so ffmpeg's file lands in it), or the migration emptied and
+  // removed it (so ffmpeg's write fails).
+  for (const folderStays of [true, false]) {
+    const a = await mkStudio(`Merge Flip From ${folderStays}`), b = await mkStudio(`Merge Flip Into ${folderStays}`);
+    assert.strictEqual((await upload(a.id, jpegOf(120, 80, [10, 120, folderStays ? 200 : 40]))).status, 200);
+    const aBytes = fs.readFileSync(studios.coverPath(a.id));
+    const stray = path.join(studios.coverDir(), 'not-a-cover.txt');
+    if (folderStays) fs.writeFileSync(stray, 'x');
+    const keep = pictureFile.writeJpeg;
+    // What setting a password does (lib/vault.js setPassword): the store opens
+    // under the key and the plain covers on disk move into it. Here it happens
+    // while ffmpeg is still busy: the migration has run, then B's file lands.
+    pictureFile.writeJpeg = async (...args) => {
+      pictureFile.writeJpeg = keep;
+      secureAssets.init('studios-test-pass');
+      secureAssets.migrateFromDisk();
+      await keep(...args);
+    };
+    try {
+      const r = await post(`/api/studios/${a.id}/merge`, { into: b.id });
+      assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+      assert.ok(secureAssets.enabled());
+      assert.ok(!fs.existsSync(studios.coverPath(b.id)), 'no plain cover left for the merged studio');
+      assert.ok(!fs.existsSync(studios.coverPath(a.id)));
+      assert.deepStrictEqual([r.body.coverKind, r.body.coverRef], ['upload', `studio-${b.id}`]);
+      assert.ok(secureAssets.get(0, `studio-${b.id}`).equals(aBytes), 'the cover is in the encrypted store');
+      assert.ok(studios.coverImage(b.id).buf.equals(aBytes));
+      assert.strictEqual(secureAssets.get(0, `studio-${a.id}`), null, 'the merged-away studio keeps nothing');
+    } finally {
+      pictureFile.writeJpeg = keep;
+      try { fs.unlinkSync(stray); } catch {}
+      secureAssets.close();
+      secureAssets.init(null);
+    }
+    assert.ok(!secureAssets.enabled());
+  }
 });
 
 test('folder auto-match: whole words, any case, . _ - and space, other names, deepest folder, files in a studio left alone', async () => {

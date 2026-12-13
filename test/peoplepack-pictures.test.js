@@ -513,6 +513,55 @@ test('apply: a lock while pictures are encoded writes nothing at all', async () 
   assert.strictEqual(picFiles(), 0, 'no picture bytes');
 });
 
+test('apply (review pass 6, finding 34): a password set and a lock while ffmpeg writes the pictures leave no plain file and no reservation', { skip: noFfmpeg && 'ffmpeg not available' }, async () => {
+  const pictureFile = require('../lib/picture-file');
+  const vault = require('../lib/vault');
+  const keep = { write: pictureFile.writeJpeg, get: db.get };
+  let writes = 0;
+  // The first picture is written in a plain library. While ffmpeg writes the
+  // second, a password is set (the store opens under the key) and the vault
+  // locks: the library is closed, so the database cannot be had any more.
+  pictureFile.writeJpeg = async (...a) => {
+    await keep.write(...a);
+    if (++writes === 2) {
+      secureAssets.init('pics-test-pass');
+      vault.bootLocked();
+      db.get = () => { throw Object.assign(new Error('the library is locked'), { code: 'DB_ENCRYPTED' }); };
+    }
+  };
+  try {
+    await assert.rejects(importer.applyAsync(manyWithPictures(4), {}), (e) => e.code === 'VAULT_LOCKED');
+  } finally {
+    pictureFile.writeJpeg = keep.write;
+    db.get = keep.get;
+    vault._locked = false;
+    secureAssets.close();
+    secureAssets.init(null);
+  }
+  assert.strictEqual(writes, 2);
+  assert.strictEqual(picFiles(), 0, 'no plain picture file left');
+  assert.strictEqual(pics._reservedCount(), 0, 'no id stays reserved');
+  assert.strictEqual(sql().prepare('SELECT COUNT(*) AS n FROM face_pack_pictures').get().n, 0);
+});
+
+test('apply (review pass 6, finding 37): a picture with no file written before the transaction is left out, never written by ffmpeg inside it', { skip: noFfmpeg && 'ffmpeg not available' }, async () => {
+  const cp = require('node:child_process');
+  const proc = require('../lib/proc');
+  const keep = { spawnSync: cp.spawnSync, runWithInput: proc.runWithInput };
+  let spawned = 0;
+  cp.spawnSync = (...a) => { spawned++; return keep.spawnSync(...a); };
+  proc.runWithInput = (...a) => { spawned++; return keep.runWithInput(...a); };
+  let r;
+  // The synchronous apply has no tickets: the same as a person who had a cover
+  // when applyAsync wrote the files and lost it before the transaction.
+  try { r = importer.apply(manyWithPictures(3), {}); } finally { cp.spawnSync = keep.spawnSync; proc.runWithInput = keep.runWithInput; }
+  assert.strictEqual(spawned, 0, 'no ffmpeg run inside the transaction');
+  assert.strictEqual(r.counts.people.added, 3, 'the rest of the pack lands');
+  assert.strictEqual(r.counts.pictures, 0);
+  assert.strictEqual(picFiles(), 0);
+  assert.strictEqual(pics._reservedCount(), 0);
+});
+
 test('apply route: a double click while pictures are encoded adds the pack once', async () => {
   const opened = await openThroughRoutes(await peoplepack.sealPack({ people: manyWithPictures(60).people.map(p => ({ name: p.name })),
     studios: [], memberships: [], pictures: manyWithPictures(60).pictures }, PW));

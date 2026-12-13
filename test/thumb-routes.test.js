@@ -31,6 +31,7 @@ delete process.env.VAULT_DB_PASSWORD;
 const db = require('../lib/database');
 const ownedDir = require('../lib/owned-dir');
 const thumbnails = require('../lib/thumbnails');
+const { fakeRenderer } = require('./helpers/fake-render');
 const ts = require('../lib/thumb-settings');
 const vault = require('../lib/vault');
 const { app } = require('../server/index');
@@ -54,10 +55,10 @@ test.before(async () => {
     fs.writeFileSync(file(name), 'data');
     ids[name] = Number(ins.run(file(name), name, type, dur).lastInsertRowid);
   }
-  thumbnails._setRenderer(async ({ kind, row, idx }) => {
+  thumbnails._setRenderer(fakeRenderer(async ({ kind, row, idx }) => {
     renders.push(`${kind}:${row.id}${idx != null ? `:${idx}` : ''}`);
     return Buffer.from(`jpeg ${kind} ${row.id} ${idx ?? ''}`);
-  });
+  }));
   thumbnails._setArtProber(async (row) => {
     artProbes++;
     return row.filename === 'song.mp3' || row.filename === 'cover.mp4' ? 1 : -1;
@@ -230,7 +231,7 @@ test('When shown: a tile that stopped asking is dropped from the queue', async (
   let release;
   const gate = new Promise(r => { release = r; });
   // Hold the four workers busy so e.mp4 waits.
-  thumbnails._setRenderer(async ({ kind, row }) => { await gate; return Buffer.from(`${kind} ${row.id}`); });
+  thumbnails._setRenderer(fakeRenderer(async ({ kind, row }) => { await gate; return Buffer.from(`${kind} ${row.id}`); }));
   const busy = ['a.mp4', 'c.jpg', 'd.mp4', 'cover.mp4'];
   db.get().prepare('UPDATE media SET art_stream = -1 WHERE id = ?').run(ids['cover.mp4']);
   for (const n of busy) thumbnails.enqueueThumbnail(db.getById(ids[n]));
@@ -241,10 +242,10 @@ test('When shown: a tile that stopped asking is dropped from the queue', async (
   release();
   await idle();
   assert.ok(!thumbFiles().includes(`${ids['e.mp4']}.jpg`), 'never made');
-  thumbnails._setRenderer(async ({ kind, row, idx }) => {
+  thumbnails._setRenderer(fakeRenderer(async ({ kind, row, idx }) => {
     renders.push(`${kind}:${row.id}`);
     return Buffer.from(`jpeg ${kind} ${row.id} ${idx ?? ''}`);
-  });
+  }));
 });
 
 test('disk limit: least recently shown removed first, what is on screen kept', async () => {
