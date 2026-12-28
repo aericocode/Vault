@@ -254,3 +254,11 @@ test('panel surfaces: player-only and library-only parts stay on their own side'
   assert.ok(!/data-note-at/.test(dv), 'no start time on the box');
   assert.ok(!/_noteBoxText/.test(read('player-lib', 'notes.js')));
 });
+
+test('quick actions: a file that scanned fine has Rescan in More, never for the trash or a mix', () => {
+  const more = (m) => [...P.actionsFor({ id: 1, media_type: 'video', ...m }).more];
+  assert.deepStrictEqual(more({}), ['rescan', 'remove']);
+  assert.deepStrictEqual(more({ user_trashed: 1 }), ['remove']);
+  assert.deepStrictEqual(more({ media_type: 'mix' }), ['remove']);
+  assert.deepStrictEqual(more({ processing_error: 'timeout' }), ['remove'], 'it is in the row then');
+});

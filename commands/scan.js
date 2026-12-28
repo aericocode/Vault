@@ -141,7 +141,7 @@ async function processFile(file, options = {}) {
   // Duplicate short-circuit: a file ≥10MB whose normalized name + size (±1%)
   // match an already-analyzed row is the same content 99.9% of the time —
   // copy its analysis instead of burning GPU time re-scanning it.
-  if (config.dupes.enabled && status === 'new') {
+  if (config.dupes.enabled && status === 'new' && !db.hasAnalysis(filepath)) {
     const dupeResult = tryDupeSkip(filepath, filename, mediaType, startTime);
     if (dupeResult) {
       await ensureThumbFor(filepath);
@@ -185,6 +185,10 @@ async function processFile(file, options = {}) {
           filename,
         };
       }
+      // Scanned before: the failure is recorded, what the row says stays.
+      if (db.keepAnalysis(filepath, result.error || 'Processing failed')) {
+        return { error: result.error || 'Processing failed', kept: true, filename };
+      }
       db.saveMedia({
         filepath,
         filename,
@@ -208,7 +212,8 @@ async function processFile(file, options = {}) {
     // Audio transcription comes from the audio processor's analysis
     // (analysis.transcription) or the video processor's content
     // (content.transcription when --transcribe-video is set)
-    const audioTranscription = analysis.transcription || content?.transcription || null;
+    const audioTranscription = analysis.transcription || content?.transcription
+      || db.savedTranscript(filepath);   // made by Subtitles: a rescan does not redo it
 
     // The vector for semantic search, from the fields about to be saved (the
     // same text lib/embeddings.js textForItem builds from the saved row). Asked

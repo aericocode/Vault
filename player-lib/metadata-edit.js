@@ -60,6 +60,10 @@ function refreshInfoSurfaces(media) {
 async function rescanMedia(id, btn) {
   const item = getMediaById(id);
   if (!item) return;
+  // It scanned fine: what it says now is about to be replaced.
+  if (!item.processing_error && typeof vaultConfirm === 'function' && !await vaultConfirm(
+    `Scan ${item.filename} with AI again?\n\n${RESCAN_REPLACES}\n\nYour notes, stars, ratings and flags are kept.`,
+    { title: 'Rescan with AI', okLabel: 'Rescan' })) return;
 
   const label = (s) => (typeof vaultEmojiLabel === 'function' ? vaultEmojiLabel(s) : s);
   if (btn) {
@@ -84,7 +88,7 @@ async function rescanMedia(id, btn) {
     } else {
       // The scan ran and failed: the reason is shown in the file's Processing error.
       const why = friendlyError(data.error);
-      showToast(`The scan of ${item.filename} failed again. ${why === friendlyError(null) ? 'Its details say why.' : why}`, { type: 'error' });
+      showToast(`The scan of ${item.filename} failed. ${why === friendlyError(null) ? 'Its details say why.' : why}${data.kept ? ' Its tags and description are unchanged.' : ''}`, { type: 'error' });
     }
   } catch (err) {
     showErrorToast(err, 'scanning the file');

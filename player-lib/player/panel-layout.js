@@ -47,7 +47,8 @@ const PanelLayout = (() => {
    * Quick action keys. `row` in the order they sit in the header (the ones
    * that do not fit go to More, from the end); `more` always lives in More.
    * Mixes have no file on disk: no trash and no force refresh, but Open in
-   * Editor. Rescan shows only for a scan that failed or never ran, as today.
+   * Editor. Rescan sits in the row for a scan that failed or never ran, and
+   * in More for a file that scanned fine.
    */
   function actionsFor(media) {
     const m = media || {};
@@ -63,7 +64,8 @@ const PanelLayout = (() => {
     // Open in Editor: not while the Editor tab is hidden (player-lib/tab-visibility.js).
     const editorHidden = typeof window !== 'undefined' && typeof window.vaultTabHidden === 'function' && window.vaultTabHidden('editor');
     if (mix && !editorHidden) row.push('editor');
-    return { row, more: ['remove'] };
+    const again = !mix && m.id && !m.processing_error && !m.user_trashed && !aiOff;
+    return { row, more: again ? ['rescan', 'remove'] : ['remove'] };
   }
 
   /**

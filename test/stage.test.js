@@ -752,18 +752,20 @@ test('opening Stage: mpv found and started with Stage’s arguments; files go as
   await new Promise((resolve) => { fakeServer = app2.listen(0, '127.0.0.1', resolve); });
   const at = `http://127.0.0.1:${fakeServer.address().port}`;
 
-  const o = await (await post('/api/stage/open', {}, {}, at)).json();
+  const o = await (await post('/api/stage/open', { volume: 0.4 }, {}, at)).json();
   // mpvCaps null: this fake mpv lists no decoders, so nothing is ruled out up front (mpv-caps.js).
   assert.deepStrictEqual(o, { ok: true, mode: 'mpv', mpvCaps: null, mpvFailed: [] });
   const start = log.find(l => l.start);
   assert.strictEqual(start.start, found.path);
   assert.ok(start.args.includes('--no-config'));
+  assert.ok(start.args.includes('--volume=40'), 'as loud as the player that opened it');
   assert.ok(start.args.includes('--ao=null') && start.args.includes('--mute=yes'), 'VAULT_STAGE_MUTE: silent');
   assert.ok(start.args.some(a => /^--geometry=\d+x\d+\+-20000\+0$/.test(a)), 'VAULT_STAGE_TEST_QUIET: off every screen');
   assert.ok(start.args.includes('--title=Friday show'), 'the Window name setting from the earlier test');
   // Again: brought to the front, not a second mpv.
-  const again = await (await post('/api/stage/open', {}, {}, at)).json();
+  const again = await (await post('/api/stage/open', { volume: 0.9 }, {}, at)).json();
   assert.strictEqual(again.reused, true);
+  assert.strictEqual((await (await fetch(`${at}/api/stage/state`)).json()).volume, 0.4, 'an open Stage keeps its level');
   assert.strictEqual(log.filter(l => l.start).length, 1);
   assert.ok(log.some(l => l.set && l.set[0] === 'ontop' && l.set[1] === true));
 

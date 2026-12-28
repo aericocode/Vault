@@ -1020,7 +1020,10 @@ const StageBar = (typeof document === 'undefined') ? null : (() => {
     const mute = $('stageBarMute');
     if (mute) {
       setGlyph(mute, v.volume.silent ? '🔇' : '🔊', v.volume.silent ? 'mute' : 'volume');
-      mute.title = v.volume.title;
+      // On a narrow bar the slider opens where the tooltip would be.
+      const noTip = !!$('stageBar')?.classList.contains('sb-no-volslider');
+      mute.title = noTip ? '' : v.volume.title;
+      if (noTip && mute.removeAttribute) mute.removeAttribute('data-tip');   // tooltip.js moved an earlier title there
       mute.setAttribute('aria-label', v.volume.title);
       mute.setAttribute('aria-pressed', v.volume.silent ? 'true' : 'false');
     }

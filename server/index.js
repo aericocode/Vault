@@ -1919,7 +1919,7 @@ function _queueBulkScan(rawIds, { force = false } = {}) {
     rows.push(...handle.prepare(
       `SELECT id, filepath, filename, media_type, processing_error FROM media
         WHERE id IN (${chunk.map(() => '?').join(',')})
-          AND user_trashed = 0 ${needsScan}`
+          AND user_trashed = 0 AND media_type <> 'mix' ${needsScan}`
     ).all(...chunk));
   }
 
@@ -3372,7 +3372,7 @@ app.post('/api/media/:id/rescan', async (req, res) => {
         return res.json({ ok: false, error: result.error, needsModelChoice: true, row: db.getById(id) });
       }
       // Analysis failed again — row now carries the fresh error
-      return res.json({ ok: false, error: result.error, row: db.getById(id) });
+      return res.json({ ok: false, error: result.error, kept: !!result.kept, row: db.getById(id) });
     }
     const updated = db.getById(id);
     res.json({ ok: true, elapsed: result.elapsed, frames: result.frames, row: updated });

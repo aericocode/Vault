@@ -546,6 +546,7 @@ function buildRouter({ lib = {}, pickMpv = null, onSettingsSaved = null, env = p
 
   router.post('/api/stage/open', async (req, res) => {
     if (alive()) { front(); hub.opened('mpv'); return res.json({ ok: true, mode: 'mpv', reused: true, ...hub.mpvJudge() }); }
+    if (!opening) hub.startLevel(req.body);
     if (!opening) opening = launch().finally(() => { opening = null; });
     const out = await opening;
     res.status(out.status).json(out.body);

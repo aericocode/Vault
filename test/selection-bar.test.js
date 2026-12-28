@@ -218,13 +218,13 @@ test('every action the old bar could show is in the list, in its group, in bar o
   const b = loadBar();
   const list = b.run('SEL_ACTIONS.map(a => [a.id, a.group, !!a.danger, !!a.popover])');
   assert.deepStrictEqual(list.map(a => a[0]), [
-    'playnext', 'upnext', 'collect', 'uncollect', 'skip', 'studio', 'streamtag', 'flag',
-    'stack', 'grid', 'musicid', 'share', 'retry', 'refresh', 'playable', 'faces', 'restore', 'trash', 'remove',
+    'playnext', 'upnext', 'collect', 'uncollect', 'skip', 'studio', 'streamtag', 'flag', 'unflag',
+    'stack', 'grid', 'musicid', 'share', 'retry', 'rescan', 'refresh', 'playable', 'faces', 'restore', 'trash', 'remove',
   ]);
   const group = Object.fromEntries(list.map(a => [a[0], a[1]]));
   assert.deepStrictEqual(
-    ['playnext', 'upnext', 'collect', 'uncollect', 'skip', 'studio', 'streamtag', 'flag', 'stack', 'grid', 'musicid', 'share', 'retry', 'refresh', 'playable', 'faces', 'restore', 'trash', 'remove'].map(id => group[id]),
-    ['play', 'play', 'collection', 'collection', 'collection', 'label', 'label', 'label', 'create', 'create', 'create', 'create', 'library', 'library', 'library', 'library', 'library', 'danger', 'danger']);
+    ['playnext', 'upnext', 'collect', 'uncollect', 'skip', 'studio', 'streamtag', 'flag', 'unflag', 'stack', 'grid', 'musicid', 'share', 'retry', 'rescan', 'refresh', 'playable', 'faces', 'restore', 'trash', 'remove'].map(id => group[id]),
+    ['play', 'play', 'collection', 'collection', 'collection', 'label', 'label', 'label', 'label', 'create', 'create', 'create', 'create', 'library', 'library', 'library', 'library', 'library', 'library', 'danger', 'danger']);
   assert.deepStrictEqual(list.filter(a => a[2]).map(a => a[0]), ['trash', 'remove'], 'Trash and Remove from library are set apart');
   assert.deepStrictEqual(list.filter(a => a[3]).map(a => a[0]), ['collect', 'studio', 'streamtag'], 'the three that open a menu or picker');
   // The old helpers that drew bar buttons in other files are gone: one list.
@@ -709,4 +709,42 @@ test('a tick still closes the hover popover (selectionChanged)', () => {
   b.calls.length = 0;
   b.run('selectionChanged()');
   assert.deepStrictEqual(b.calls.map(c => [...c]), [['hidePopover']]);
+});
+
+test('Unflag is offered as soon as one selected file is flagged, and clears without flagging the rest', () => {
+  const vis = (flagged) => loadBar({ counts: { flagged } }).run('selVisibleActions(selBarContext()).map(a => a.id)').filter(x => /flag/.test(x));
+  assert.deepStrictEqual(vis(0), ['flag']);
+  assert.deepStrictEqual(vis(2), ['flag', 'unflag'], 'mixed: both ways');
+  assert.deepStrictEqual(vis(3), ['flag'], 'all flagged: the toggle itself says Unflag');
+  const b = loadBar({ counts: { flagged: 2 }, pins: ['flag', 'unflag'] });
+  assert.deepStrictEqual(b.bar.kids.filter(k => k.dataset.selAct).map(k => text(k.inner)), ['Flag', 'Unflag (2)']);
+  b.run("SEL_ACTION_BY_ID.get('unflag').run(selBarContext())");
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(b.run('__calls'))), [['flag', 0]]);
+});
+
+test('Rescan with AI: for files that scanned fine; asks first, then sends the selection with force', async () => {
+  const vis = (counts) => loadBar({ counts }).run('selVisibleActions(selBarContext()).map(a => a.id)').includes('rescan');
+  assert.ok(vis({ rescannable: 3 }));
+  assert.ok(!vis({ rescannable: 3, errored: 2, unscanned: 1 }), 'none scanned fine: Retry errors is the one');
+  assert.ok(!vis({ rescannable: 0 }), 'all in the trash');
+  const off = loadBar({ counts: { rescannable: 3 } });
+  off.run('window.vaultAiScan = { isOff: () => true }');
+  assert.ok(!off.run('selVisibleActions(selBarContext()).map(a => a.id)').includes('rescan'), 'AI scan Off');
+
+  const b = loadBar({ counts: { rescannable: 3 } });
+  b.run(`var __posts = [], __asked = [], __yes = false;
+    var vaultConfirm = async (m) => { __asked.push(m); return __yes; };
+    var showToast = () => {};
+    postIdsChunked = async (url, ids, extra) => { __posts.push([url, ids, extra]); return { ok: true, queued: ids.length }; };`);
+  await b.run('rescanSelected()');
+  assert.match(b.run('__asked[0]'), /including any you edited by hand/);
+  assert.strictEqual(b.run('__posts.length'), 0, 'a no sends nothing');
+  b.run('__yes = true');
+  await b.run('rescanSelected()');
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(b.run('__posts'))), [['/api/media/batch-rescan', [1, 2, 3], { force: true }]]);
+});
+
+test('countRows: a rescan takes everything but the trash and mixes', () => {
+  const b = loadBar();
+  assert.strictEqual(b.run("countRows([{ media_type: 'video' }, { media_type: 'mix' }, { media_type: 'image', user_trashed: 1 }, { media_type: 'image', processing_error: 'x' }]).rescannable"), 2);
 });

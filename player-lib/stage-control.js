@@ -305,7 +305,12 @@ const StageControl = (() => {
     // What plays here now, taken before anything is torn down.
     const local = then ? null : localPlayback();
     try {
-      const r = await api('/api/stage/open', {});
+      // Stage starts as loud as the player here, never at full volume by surprise.
+      if (typeof savedVolume !== 'undefined') {
+        volume = Math.max(0, Math.min(1, Number(savedVolume) || 0));
+        muted = savedMuted === true;
+      }
+      const r = await api('/api/stage/open', { volume, muted });
       if (r && r.mode === 'basic') { startBasic({ then }); return; }
       // Before the first file and its list are worked out (then), not when the event stream catches up.
       takeMpvJudge(r);
@@ -1054,7 +1059,7 @@ const StageControl = (() => {
   /** Another Vault tab sent a command (or this one's came back): show what it did. */
   function onOtherControl(c) {
     if (c.type === 'hold') { hold = c.on; paint(); }
-    if (c.type === 'volume') { volume = c.volume; muted = c.muted; paint(); }
+    if (c.type === 'volume') { volume = c.volume; muted = c.muted; keepVolume(); paint(); }
   }
 
   /* ── Remote controls ──────────────────────────────────────────────── */
@@ -1087,15 +1092,36 @@ const StageControl = (() => {
     if (open) setHold(!hold);
   }
 
+  /**
+   * Stage's level is the player's too (as on Basic Stage): one volume, kept
+   * between Stages and restarts, and playback handed back here is as loud.
+   */
+  function keepVolume() {
+    if (typeof savedVolume === 'undefined') return;
+    if (volume > 0) currentMediaState.previousVolume = volume;
+    savedVolume = volume;
+    savedMuted = muted;
+    saveVolumePrefs();
+  }
+
   function setVolume(v) {
     volume = Math.max(0, Math.min(1, Number(v) || 0));
     if (volume > 0) muted = false;
     cmd({ type: 'volume', volume, muted });
+    keepVolume();
     paint();
   }
   function toggleMute() {
-    muted = !muted;
+    if (muted || !(volume > 0)) {
+      muted = false;
+      // The slider was all the way down: back to the last level that could be heard.
+      if (!(volume > 0)) {
+        const prev = typeof currentMediaState !== 'undefined' ? Number(currentMediaState.previousVolume) : 0;
+        volume = prev > 0 ? Math.min(1, prev) : 1;
+      }
+    } else muted = true;
     cmd({ type: 'volume', volume, muted });
+    keepVolume();
     paint();
   }
 

@@ -281,9 +281,11 @@ function bulkLoadFailed(err) {
 let _selCounts = { key: '', data: null, busy: false };
 
 function countRows(rows) {
-  const c = { trashed: 0, flagged: 0, failed: 0, errored: 0, unscanned: 0, av: 0, video: 0, faceable: 0 };
+  const c = { trashed: 0, flagged: 0, failed: 0, errored: 0, unscanned: 0, av: 0, video: 0, faceable: 0, rescannable: 0 };
   for (const m of rows) {
     if (m.user_trashed) c.trashed++;
+    // What an AI rescan takes: not the trash, not mixes (no file of their own)
+    if (!m.user_trashed && m.media_type !== 'mix') c.rescannable++;
     if (m.user_flagged_delete) c.flagged++;
     if (m.playback_failed) c.failed++;
     if (m.processing_error === 'unscanned') c.unscanned++;
@@ -331,6 +333,7 @@ function selectionCounts() {
           errored: s.scan.failed, unscanned: s.scan.unscanned,
           av: (s.types.video || 0) + (s.types.audio || 0), video: s.types.video || 0,
           faceable: (s.types.image || 0) + (s.types.gif || 0) + (s.types.video || 0),
+          rescannable: Math.max(0, s.count - s.trashed - (s.types.mix || 0)),
         },
       };
       renderSelectionBar();
@@ -460,6 +463,13 @@ const SEL_ACTIONS = [
       : `Flag for deletion${c.flagged ? ` (${c.flagged} of ${c.count} already flagged)` : ''}`),
     visible: () => true,
     run: (c) => bulkFlag(c.allFlagged ? 0 : 1) },
+  // A mixed selection offers both ways, so clearing flags never means flagging
+  // the rest first. With every file flagged, the toggle above says Unflag.
+  { id: 'unflag', group: 'label', bar: 'Unflag', emoji: '🏳', cls: 'sel-flagged',
+    n: (c) => c.flagged,
+    title: (c) => `Clear the delete flag on ${selFiles(c.flagged)}`,
+    visible: (c) => c.flagged > 0 && !c.allFlagged,
+    run: () => bulkFlag(0) },
 
   // Stack / Grid open videos in the Editor (no hard cap: many concurrent
   // decodes are drive-bound, the Editor warns above 4); Music ID fingerprints
@@ -493,6 +503,12 @@ const SEL_ACTIONS = [
     // Not while Settings > General > AI scan is Off.
     visible: (c) => c.retryable > 0 && !(typeof window !== 'undefined' && window.vaultAiScan && window.vaultAiScan.isOff()),
     run: () => retryErrorsSelected() },
+  // Files that scanned fine, again from scratch (a better model, vague tags).
+  { id: 'rescan', group: 'library', bar: 'Rescan with AI', emoji: '✨', icon: 'spark', cls: 'sel-rescan',
+    n: (c) => c.rescannable,
+    title: (c) => `Scan ${selFiles(c.rescannable)} with AI again and replace their tags and descriptions`,
+    visible: (c) => c.rescannable > 0 && c.count > c.retryable && !(typeof window !== 'undefined' && window.vaultAiScan && window.vaultAiScan.isOff()),
+    run: () => rescanSelected() },
   // Force refresh: read the errored files again and remake their thumbnails,
   // without redoing the AI scan (the fix for files scanned mid-copy).
   { id: 'refresh', group: 'library', bar: 'Force refresh', emoji: '🔄', cls: 'sel-refresh',
@@ -563,6 +579,7 @@ function selBarContext() {
     errored, unscanned, retryable: errored + unscanned,
     failed: counts.failed || 0,
     faceable: counts.faceable || 0,
+    rescannable: counts.rescannable || 0,
     inColl,
     skipColl,
     allSkipped: !!skipColl && inColl.every(id => Skips.has(skipColl.id, id)),
@@ -1098,6 +1115,13 @@ async function retryErrorsSelected() {
   }
 }
 
+/** Scan the selected files with AI again, the ones that scanned fine too (the bar's Rescan with AI). */
+async function rescanSelected() {
+  const c = selBarContext();
+  if (!c.rescannable) { showToast('Nothing to rescan in this selection'); return; }
+  await queueRescan([...selectedIds], { force: true, count: c.rescannable });
+}
+
 /** Clear the "failed to play" mark on the selected files (the bar's Mark as playable). */
 async function markPlayableSelected() {
   const ids = [...selectedIds];
@@ -1168,6 +1192,9 @@ async function rescanFilteredTargets() {
   return { ids: ids ? Array.from(ids) : [], force: false, done: 0 };
 }
 
+// What a rescan of a file that scanned fine costs (also metadata-edit.js rescanMedia).
+const RESCAN_REPLACES = 'New tags and descriptions replace the current ones, including any you edited by hand.';
+
 let _rescanBtnSeq = 0;
 
 /** Show/label the Rescan button in the results row. Called from applyFilters.
@@ -1195,15 +1222,18 @@ async function updateRescanFilteredButton() {
 }
 
 async function rescanFiltered() {
-  const { ids, force, done } = await rescanFilteredTargets();
+  const { ids, force } = await rescanFilteredTargets();
   if (!ids.length) { showToast('Nothing in view to rescan'); return; }
+  await queueRescan(ids, { force });
+}
 
-  // Only the force path costs anything the user might not want: it burns real
-  // GPU time re-analyzing files that are already fine.
+/** Queue files for an AI scan and say what was queued. force: also those that scanned fine, after a yes. */
+async function queueRescan(ids, { force = false, count = ids.length } = {}) {
+
+  // Only the force path costs anything the user might not want: GPU time, and
+  // the tags and descriptions the files have now.
   if (force && !await vaultConfirm(
-    `Scan ${selFiles(ids.length)} with AI again?\n\n` +
-    `${done.toLocaleString()} of them were already scanned and will be tagged again ` +
-    `from scratch. This can take a long time.\n\n` +
+    `Scan ${selFiles(count)} with AI again?\n\n${RESCAN_REPLACES}${count > 1 ? ' This can take a long time.' : ''}\n\n` +
     `Your notes, stars, ratings and flags are kept.`,
     { title: 'Rescan files', okLabel: 'Rescan' })) return;
 

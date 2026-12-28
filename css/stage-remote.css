@@ -389,6 +389,32 @@ body.layout-modern .sb-vol-slider { accent-color: var(--text-strong); }
 .stage-bar.sb-no-label .sb-un-label { display: none; }
 .stage-bar.sb-no-label .sb-wide { padding: 0 8px; }
 .stage-bar.sb-no-volslider .sb-vol-slider { display: none; }
+/* No room for the slider: it opens above the mute button, on hover or keyboard
+   focus. Its box touches the button, so the pointer can get to it. */
+.stage-bar.sb-no-volslider .sb-vol { position: relative; }
+.stage-bar.sb-no-volslider .sb-vol:hover::before,
+.stage-bar.sb-no-volslider .sb-vol:focus-within::before {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  width: 144px;
+  height: 36px;
+  box-sizing: border-box;
+  border: 1px solid var(--border, #333);
+  border-radius: 8px;
+  background: var(--bg-secondary, #1a1a1a);
+  box-shadow: 0 6px 18px var(--shade-60);
+}
+.stage-bar.sb-no-volslider .sb-vol:hover .sb-vol-slider,
+.stage-bar.sb-no-volslider .sb-vol:focus-within .sb-vol-slider {
+  display: block;
+  position: absolute;
+  right: 12px;
+  bottom: calc(100% + 10px);
+  width: 120px;
+  height: 16px;
+}
 .stage-bar.sb-no-thumb .sb-thumb { display: none; }
 .stage-bar.sb-no-times .sb-time { display: none; }
 .stage-bar.sb-no-repeat #stageBarRepeat,

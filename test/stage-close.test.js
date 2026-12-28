@@ -100,7 +100,7 @@ function page({ basic = false, failClose = false, rowDelay = 0 } = {}) {
         return ok(basic ? { open: false, mpv: { found: false, choice: 'basic' }, settings: { tips: false } }
           : { open: stageOpen, mpv: { found: true, choice: 'mpv' }, settings: { tips: false } });
       }
-      if (url === '/api/stage/open') { stageOpen = true; return ok({ ok: true, mode: 'mpv' }); }
+      if (url === '/api/stage/open') { opens.push(JSON.parse(o.body)); stageOpen = true; return ok({ ok: true, mode: 'mpv' }); }
       if (url === '/api/stage/cmd') {
         const c = JSON.parse(o.body);
         cmds.push(c.type);
@@ -115,6 +115,7 @@ function page({ basic = false, failClose = false, rowDelay = 0 } = {}) {
       return ok({});
     },
   };
+  const opens = [];
   vm.createContext(ctx);
   vm.runInContext(`${read('player-lib/stage-rules.js')}\n${read('player-lib/stage-control.js')}\nglobalThis.__sc = StageControl;`, ctx);
   const stream = () => streams[streams.length - 1];
@@ -132,7 +133,7 @@ function page({ basic = false, failClose = false, rowDelay = 0 } = {}) {
     calls.length = 0;
     toasts.length = 0;
   }
-  return { SC: ctx.__sc, calls, toasts, cmds, closes, stream, doc, openPlaying, syncPlaying };
+  return { ctx, opens, SC: ctx.__sc, calls, toasts, cmds, closes, stream, doc, openPlaying, syncPlaying };
 }
 
 /* ── mpv Stage ─────────────────────────────────────────────────────────── */
@@ -290,4 +291,29 @@ test('the bar\'s X is the close-and-stop; the Stage menu keeps "Close Stage, pla
   const sc = read('player-lib/stage-control.js');
   assert.match(sc, /else if \(act === 'close'\) closeStage\(\);/, 'the menu item is unchanged');
   assert.match(sc, /<span class="sm-l">Close Stage<\/span><span class="sm-s">plays on here<\/span>/);
+});
+
+test('one volume: Stage opens at the player\'s level, and a change on Stage is the player\'s too', async () => {
+  const p = page();
+  let kept = 0;
+  p.ctx.savedVolume = 0.3; p.ctx.savedMuted = false; p.ctx.saveVolumePrefs = () => { kept++; };
+  await p.SC.openStage();
+  assert.deepStrictEqual(p.opens, [{ volume: 0.3, muted: false }]);
+  assert.strictEqual(kept, 0, 'opening changes nothing');
+  p.SC.setVolume(0.5);
+  assert.deepStrictEqual([p.ctx.savedVolume, p.ctx.savedMuted, kept], [0.5, false, 1]);
+  p.SC.toggleMute();
+  assert.deepStrictEqual([p.ctx.savedVolume, p.ctx.savedMuted], [0.5, true]);
+  p.SC.toggleMute();
+  // All the way down, then Unmute: the last level that could be heard.
+  p.SC.setVolume(0);
+  p.SC.toggleMute();
+  assert.deepStrictEqual([p.ctx.savedVolume, p.ctx.savedMuted], [0.5, false]);
+});
+
+test('one volume: a player above 100% opens Stage at 100%', async () => {
+  const p = page();
+  p.ctx.savedVolume = 1.4; p.ctx.savedMuted = true; p.ctx.saveVolumePrefs = () => {};
+  await p.SC.openStage();
+  assert.deepStrictEqual(p.opens, [{ volume: 1, muted: true }]);
 });
