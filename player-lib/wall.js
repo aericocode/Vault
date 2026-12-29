@@ -750,6 +750,8 @@ const Wall = (() => {
         subtitles: false,
       },
       filters: {
+        ...(st.filterFolder ? { folder: String(st.filterFolder) } : {}),
+        ...(st.filterAdded ? addedFilterSpec(st.filterAdded) : {}),
         mediaTypes: Array.isArray(st.mediaTypes) ? st.mediaTypes : (st.filterType ? [st.filterType] : []),
         safeOnly: !!st.safeOnly,
         extensions: Array.isArray(st.selectedExtensions) ? st.selectedExtensions : [],

@@ -243,6 +243,9 @@
              can be on at once, so it is a value, not a list (filter-chips.js
              RATING_CHOICES draws the rows). -->
         <input type="hidden" id="filterMinRating" value="0" autocomplete="off">
+        <!-- Folder and Date added (player-lib/filter-folder-date.js says what they hold) -->
+        <input type="hidden" id="filterFolder" value="" autocomplete="off">
+        <input type="hidden" id="filterAdded" value="" autocomplete="off">
         <select id="filterTheme"><option value="">All Themes</option></select>
         <select id="filterQuality"><option value="">All Quality</option></select>
         <select id="filterSong"><option value="">All Songs</option></select>
@@ -646,6 +649,7 @@
   <script src="./player-lib/filters.js"></script>
   <script src="./player-lib/filter-popover.js"></script>
   <script src="./player-lib/filter-chips.js"></script>
+  <script src="./player-lib/filter-folder-date.js"></script>
   <script src="./player-lib/notes.js"></script>
   <script src="./player-lib/metadata-edit.js"></script>
   <script src="./player-lib/collections.js"></script>

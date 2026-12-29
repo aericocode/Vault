@@ -36,6 +36,7 @@ const FCHIP_SCAN = [
      tri      reads/writes a .tri-filter group ('' / '1' / '0', or the scan
               four-way), through the same helpers the old buttons used
      duration reads/writes the two range inputs
+     folder, added  read/write a hidden input
    `def` is the value that counts as "not set" — Trashed is the odd one out,
    because hiding the trash is the default, not showing everything. */
 const FCHIP_DEFS = {
@@ -49,6 +50,9 @@ const FCHIP_DEFS = {
   song:        { label: 'Song',         type: 'select',   el: 'filterSong',      def: '',  search: true },
   // Your own stream tags (player-lib/stream-tags.js fills the list).
   streamTag:   { label: 'Stream tag',   type: 'select',   el: 'filterStreamTag', def: '',  search: true },
+  // A path and a span of days, each with its own picker (player-lib/filter-folder-date.js).
+  folder:      { label: 'Folder',       type: 'folder',   el: 'filterFolder',    def: '' },
+  added:       { label: 'Date added',   type: 'added',    el: 'filterAdded',     def: '' },
   fave:        { label: 'Favorite',       type: 'tri', name: 'filterStarred',     def: '',  options: FCHIP_TRI },
   notes:       { label: 'Notes',        type: 'tri', name: 'filterHasNotes',    def: '',  options: FCHIP_TRI },
   flagged:     { label: 'Flagged',      type: 'tri', name: 'filterFlagged',     def: '',  options: FCHIP_TRI },
@@ -64,7 +68,7 @@ const FCHIP_DEFS = {
 };
 
 const FCHIP_FIXED = ['rating', 'duration', 'language', 'theme'];
-const FCHIP_EXTRA = ['content', 'quality', 'song', 'streamTag', 'fave', 'notes', 'flagged',
+const FCHIP_EXTRA = ['folder', 'added', 'content', 'quality', 'song', 'streamTag', 'fave', 'notes', 'flagged',
   'collections', 'trashed', 'dupes', 'unplayable', 'scan', 'missing', 'watchNew'];
 
 /* ── Duration ─────────────────────────────────────────────────────────── */
@@ -169,7 +173,7 @@ function ratingLabel(value) {
 function fchipValue(key) {
   const d = FCHIP_DEFS[key];
   if (!d) return null;
-  if (d.type === 'select' || d.type === 'multi') return document.getElementById(d.el)?.value ?? d.def;
+  if (d.el) return document.getElementById(d.el)?.value ?? d.def;
   if (d.type === 'tri') return getTriFilterValue(d.name);
   if (d.type === 'duration') {
     const { min, max } = fchipDurationRange();
@@ -189,6 +193,8 @@ function fchipValueLabel(key) {
   const v = fchipValue(key);
   if (d.type === 'tri') return (d.options.find(o => o.value === v)?.label) || v;
   if (d.type === 'multi') return ratingLabel(v);
+  if (d.type === 'folder') return folderLabel(v);
+  if (d.type === 'added') return addedLabel(v);
   const sel = document.getElementById(d.el);
   if (!sel) return v;
   const opt = [...sel.options].find(o => o.value === v);
@@ -309,7 +315,7 @@ function fchipItems(key) {
 function fchipSet(key, value) {
   const d = FCHIP_DEFS[key];
   if (!d) return;
-  if (d.type === 'select' || d.type === 'multi') {
+  if (d.el) {
     const sel = document.getElementById(d.el);
     if (!sel) return;
     sel.value = value;
@@ -327,6 +333,11 @@ function fchipClear(key) {
 }
 
 /* ── Chip markup ──────────────────────────────────────────────────────── */
+
+/** Hovering a set chip: the whole path, where the chip shows only the folder's name. */
+function fchipValueTitle(key) {
+  return FCHIP_DEFS[key].type === 'folder' ? fchipValue(key) : '';
+}
 
 /* Carets and the clear ×: Classic's glyphs, Modern's line icons. */
 function fchipCaretInner() {
@@ -352,7 +363,7 @@ function fchipHtml(key) {
     <button type="button" class="fchip-main" data-fchip="${key}"
             aria-haspopup="true" aria-expanded="false"${waiting ? ' aria-disabled="true"' : ''}>
       <span class="fchip-name">${escapeHtml(d.label)}${set ? ':' : ''}</span>
-      ${set ? `<span class="fchip-value">${escapeHtml(String(value))}</span>`
+      ${set ? `<span class="fchip-value" title="${escapeHtml(fchipValueTitle(key))}">${escapeHtml(String(value))}</span>`
             : fchipCaretHtml()}
     </button>
     ${set ? `<button type="button" class="fchip-x" data-fchip-clear="${key}"
@@ -398,6 +409,7 @@ function fchipPatch(wrap) {
       main.appendChild(value);
     }
     value.textContent = String(fchipValueLabel(key));
+    value.title = fchipValueTitle(key);
   } else {
     if (value) { value.remove(); value = null; }
     if (!caret) {
@@ -569,6 +581,8 @@ function openChipPopover(key, anchor) {
   const d = FCHIP_DEFS[key];
   if (!d) return;
   if (d.type === 'duration') return openDurationPopover(anchor);
+  if (d.type === 'folder') return openFolderPopover(anchor);
+  if (d.type === 'added') return openAddedPopover(anchor);
   if (key === 'theme' && themeChipWaiting()) return;
   if (d.type === 'multi') {
     // Each star row turns on or off and the list stays open, so several can
@@ -672,7 +686,7 @@ function openDurationPopover(anchor) {
    the state and the row immediately, and the sheet stays open. */
 
 const FCHIP_SHEET = [
-  { title: 'About the file', chips: ['content', 'song', 'quality', 'streamTag'] },
+  { title: 'About the file', chips: ['folder', 'added', 'content', 'song', 'quality', 'streamTag'] },
   { title: 'Your marks',     segs: ['fave', 'notes', 'flagged', 'collections'] },
   { title: 'Housekeeping',   segs: ['trashed', 'dupes', 'unplayable', 'scan'] },
 ];

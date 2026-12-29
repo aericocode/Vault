@@ -431,3 +431,63 @@ body.layout-modern .ext-expander.open .ext-caret { transform: none; }
 @media (prefers-reduced-motion: reduce) {
   body.layout-modern .ext-caret { transition: none; }
 }
+
+/* ── Folder and Date added pickers (player-lib/filter-folder-date.js) ──── */
+.fpop:has(.fpop-folders) { width: min(400px, 92vw); max-width: none; }
+.fpop-folders { height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
+.fpop-folder { display: flex; align-items: stretch; flex: 0 0 auto; border-radius: 6px; }
+.fpop-folder:hover { background: var(--bg-hover, #2a2a3e); }
+.fpop-folder.is-on { background: color-mix(in srgb, var(--accent) 25%, transparent); }
+.fpop-folder button,
+.fpop-folder-up {
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text-primary, #eee);
+  font-family: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.fpop-folder-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.4rem 0.55rem;
+  text-align: left;
+}
+.fpop-folder-text { min-width: 0; display: flex; flex-direction: column; }
+.fpop-folder .fpop-folder-in,
+.fpop-folder-up { flex: 0 0 auto; width: 2rem; font-size: 1.1rem; color: var(--text-secondary, #aaa); }
+.fpop-folder .fpop-folder-in:hover,
+.fpop-folder-up:hover { color: var(--text-primary, #eee); background: var(--bg-tertiary, #1e1e2e); }
+.fpop-folder button:focus-visible,
+.fpop-folder-up:focus-visible { outline: 2px solid var(--accent, #6366f1); outline-offset: -2px; }
+.fpop-folder-at { display: flex; align-items: center; gap: 0.3rem; }
+.fpop-folder-at[hidden] { display: none; }
+/* A long path is cut at its start: the end is what tells folders apart. */
+.fpop-folder-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+  font-size: 0.72rem;
+  color: var(--text-muted, #888);
+}
+.fpop-note { font-size: 0.72rem; color: var(--text-muted, #888); }
+.fpop-dates { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.fpop-dates label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.75rem; color: var(--text-secondary, #aaa); }
+.fpop-dates input {
+  padding: 0.3rem 0.45rem;
+  background: var(--bg-tertiary, #1e1e2e);
+  border: 1px solid var(--border, #444);
+  border-radius: 6px;
+  color: var(--text-primary, #eee);
+  font-family: inherit;
+  font-size: 0.8rem;
+}
+.fpop-use:disabled { opacity: 0.45; cursor: default; }

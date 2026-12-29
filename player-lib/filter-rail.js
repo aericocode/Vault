@@ -216,6 +216,8 @@ function railBuild() {
     ${railSecHtml('type', 'Type', true, '<div class="rail-pills" id="railTypes"></div>')}
     ${railSecHtml('rating', 'Rating', true, '<div class="rail-list" id="railRating"></div>')}
     ${railSecHtml('duration', 'Duration', true, '<div class="rail-pills" id="railDuration"></div>')}
+    ${railSecHtml('folder', 'Folder', true, '<div class="rail-pills" id="railFolder"></div>')}
+    ${railSecHtml('added', 'Date added', false, '<div class="rail-pills" id="railAdded"></div>')}
     ${railSecHtml('theme', 'Tags', true, `
       <input type="search" class="rail-search" id="railTagSearch" placeholder="Find a tag" autocomplete="off"
              aria-label="Find a tag">
@@ -403,6 +405,24 @@ function railRenderDuration() {
   railVal('duration', fchipIsSet('duration') ? fchipDurationLabel() : '');
 }
 
+function railRenderFolder() {
+  const set = fchipIsSet('folder');
+  railSet('railFolder', `<button type="button" class="rail-pill${set ? ' is-on' : ''}" data-fchip="folder"
+      title="${escapeHtml(fchipValueTitle('folder'))}" aria-haspopup="true" aria-expanded="false">${set ? escapeHtml(fchipValueLabel('folder')) : 'Choose a folder'}</button>`);
+  railVal('folder', set ? fchipValueLabel('folder') : '');
+}
+
+function railRenderAdded() {
+  const cur = fchipValue('added');
+  const preset = ADDED_PRESETS.some(p => p.value === cur);
+  railSet('railAdded', ADDED_PRESETS.map(p => `
+    <button type="button" class="rail-pill${p.value === cur ? ' is-on' : ''}" data-rail-added="${p.value}"
+            aria-pressed="${p.value === cur ? 'true' : 'false'}">${p.label}</button>`).join('')
+    + `<button type="button" class="rail-pill${preset ? '' : ' is-on'}" data-fchip="added"
+      aria-haspopup="true" aria-expanded="false">${preset ? 'Pick dates' : escapeHtml(addedLabel(cur))}</button>`);
+  railVal('added', cur ? addedLabel(cur) : '');
+}
+
 function railRenderTags() {
   const host = document.getElementById('railTags');
   const input = document.getElementById('railTagSearch');
@@ -512,6 +532,8 @@ function railRenderNow() {
   railRenderTypes();
   railRenderRating();
   railRenderDuration();
+  railRenderFolder();
+  railRenderAdded();
   railRenderTags();
   railRenderSaved();
   railRenderLists();
@@ -590,6 +612,7 @@ function railOnClick(e) {
     if (p) fchipSetDuration(p.min, p.max);
     return;
   }
+  if ((el = t('[data-rail-added]'))) { fchipSet('added', el.dataset.railAdded); return; }
   if ((el = t('[data-rail-clear]'))) { e.stopPropagation(); return railClearExtra(el.dataset.railClear); }
   if ((el = t('[data-rail-saved-del]'))) return deleteSavedSearch(Number(el.dataset.railSavedDel));
   if ((el = t('[data-rail-saved]'))) return activateSavedSearch(Number(el.dataset.railSaved));

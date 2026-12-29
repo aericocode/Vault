@@ -62,6 +62,8 @@ function captureFilterControls() {
     filterScanStatus: typeof getTriFilterValue === 'function' ? getTriFilterValue('filterScanStatus') : '',
     filterMinRating: document.getElementById('filterMinRating')?.value || '0',
     filterTheme: document.getElementById('filterTheme')?.value || '',
+    filterFolder: document.getElementById('filterFolder')?.value || '',
+    filterAdded: document.getElementById('filterAdded')?.value || '',
     filterQuality: document.getElementById('filterQuality')?.value || '',
     durMin: typeof durMinM !== 'undefined' ? durMinM : 0,
     durMax: typeof durMaxM !== 'undefined' ? durMaxM : null,
@@ -125,6 +127,11 @@ function restoreFilterControls(state) {
     if (el && typeof ensureSelectOption === 'function') ensureSelectOption(el, value);
     if (el) el.value = value;
   });
+
+  for (const id of ['filterFolder', 'filterAdded']) {
+    const el = document.getElementById(id);
+    if (el) el.value = state[id] || '';
+  }
 
   // Rating: the stars picked. A search saved when it meant "3 and up" comes
   // back as 3, 4 and 5 picked: the same files, shown as the list has them.

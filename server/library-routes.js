@@ -19,6 +19,7 @@ const database = require('../lib/database');
 const libraryIndex = require('../lib/library-index');
 const libraryQuery = require('../lib/library-query');
 const libraryFacets = require('../lib/library-facets');
+const libraryFolders = require('../lib/library-folders');
 const nameFuzzy = require('../lib/name-fuzzy');
 const settle = require('../lib/settle').instance;
 
@@ -83,6 +84,21 @@ function buildRouter() {
     if (!Number.isInteger(limit) || limit < 1 || limit > 500) return res.status(400).json({ error: 'limit must be 1 to 500' });
     try {
       res.json(await libraryFacets.themes({ q, limit }));
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+
+  // The Folder filter's picker: what matches q, what is in `under`, or the tops.
+  router.get('/folders', async (req, res) => {
+    const text = (k) => (typeof req.query[k] === 'string' ? req.query[k] : '');
+    const limit = req.query.limit === undefined ? 200 : Number(req.query.limit);
+    const q = text('q');
+    const under = text('under');
+    if (q.length > libraryFolders.FOLDER_MAX || under.length > libraryFolders.FOLDER_MAX) return res.status(400).json({ error: 'the folder is too long' });
+    if (!Number.isInteger(limit) || limit < 1 || limit > 1000) return res.status(400).json({ error: 'limit must be 1 to 1000' });
+    try {
+      res.json(await libraryFolders.folders({ q, under, limit }));
     } catch (err) {
       sendError(res, err);
     }

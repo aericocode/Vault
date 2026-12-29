@@ -87,9 +87,11 @@ function _fpopOutside(e) {
   closeFilterPopover({ restoreFocus: false });
 }
 
-function _fpopReposition() {
+function _fpopReposition(e) {
   if (!_fpop) return;
   const el = _fpop.el;
+  // The card's own list scrolling moves nothing.
+  if (e && e.target !== window && e.target !== document && el.contains(e.target)) return;
   const anchor = _fpopAnchor();
   if (!anchor || !anchor.isConnected) { closeFilterPopover({ restoreFocus: false }); return; }
   const r = anchor.getBoundingClientRect();
@@ -97,8 +99,19 @@ function _fpopReposition() {
   const left = Math.max(8, Math.min(Math.round(r.left), window.innerWidth - w - 8));
   const top = Math.round(r.bottom) + FPOP_GAP;
   el.style.left = `${left}px`;
-  el.style.top = `${top}px`;
-  el.style.maxHeight = `${Math.max(140, Math.round(window.innerHeight - top - 12))}px`;
+  const below = Math.round(window.innerHeight - top - 12);
+  const above = Math.round(r.top) - FPOP_GAP - 12;
+  // Near the bottom of the window (low in the filter rail) there may be no
+  // room under the chip: hang the card above it then. Measured at its full
+  // height, not at the height the last pass gave it.
+  const list = el.querySelector('.fpop-list, .fpop-folders');
+  const scrolled = list ? list.scrollTop : 0;
+  el.style.maxHeight = '';
+  const up = el.offsetHeight > below && above > below;
+  el.style.top = up ? 'auto' : `${top}px`;
+  el.style.bottom = up ? `${Math.round(window.innerHeight - r.top) + FPOP_GAP}px` : 'auto';
+  el.style.maxHeight = `${Math.max(140, up ? above : below)}px`;
+  if (list && list.scrollTop !== scrolled) list.scrollTop = scrolled;
 }
 
 /* ── Option order ────────────────────────────────────────────────────────

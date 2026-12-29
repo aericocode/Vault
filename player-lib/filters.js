@@ -753,6 +753,9 @@ function viewFiltersSpec(filters, collectionOpen) {
   const str = (k, def = '') => (f[k] != null ? String(f[k]) : def);
   const tri = (k) => str(k, VIEW_FILTER_TRIS[k] || '');
   return {
+    // Only sent while set (player-lib/filter-folder-date.js).
+    ...(f.filterFolder ? { folder: String(f.filterFolder) } : {}),
+    ...(f.filterAdded ? addedFilterSpec(f.filterAdded) : {}),
     mediaTypes: Array.isArray(f.mediaTypes) ? [...f.mediaTypes] : [],
     safeOnly: !!f.safeOnly,
     extensions: Array.isArray(f.selectedExtensions) ? [...f.selectedExtensions] : [],

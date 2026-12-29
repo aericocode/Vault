@@ -221,7 +221,7 @@ Start with `start.bat` (Windows) or `./start.sh` (Linux, macOS) to launch a full
 - **Powerful Search**: boolean (AND/OR/NOT), fuzzy matching, metadata-only mode, and 🧠 semantic ("crimson" finds red images)
 - **Saved searches**: one-click chips for your fave filter combinations. Drag to reorder, hover to assign a custom color.
 - **Collections & folders**: group media into playlists, then nest collections inside folders (any depth); a folder plays as one deduped playlist, with breadcrumb navigation and a tree picker for filing items fast
-- **Rich filtering**: media type, content type, language, rating, theme, quality, explicit, starred/❤ fave, has-notes, duplicate, flagged, trashed, unplayable
+- **Rich filtering**: media type, content type, language, rating, theme, quality, explicit, starred/❤ fave, has-notes, duplicate, flagged, trashed, unplayable, folder (with its subfolders), date added
 - **Duplicate detection**: filename+size matching at scan time (shares AI analysis, skips re-scanning) plus perceptual-hash matching for visual dupes; confirmed dupes share notes across copies
 - **Trash with undo**: real file moves (never silent deletes), one-click Undo, per-file Restore, original paths preserved
 - **Remove records without deleting files**: drop a bad/duplicate entry from the library while leaving the file untouched on disk (re-scan the folder to bring it back)

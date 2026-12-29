@@ -303,7 +303,7 @@ if (typeof ResizeObserver === 'function') new ResizeObserver(() => positionSearc
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(positionSearchClearButton).catch(() => {});
 
 // Filter change handlers — dropdowns
-document.querySelectorAll('#filterContent, #filterLanguage, #filterMinRating, #filterTheme, #filterQuality').forEach(select => {
+document.querySelectorAll('#filterContent, #filterLanguage, #filterMinRating, #filterTheme, #filterQuality, #filterFolder, #filterAdded').forEach(select => {
   select.addEventListener('change', applyFilters);
 });
 
@@ -323,6 +323,10 @@ document.getElementById('clearFiltersBtn').addEventListener('click', () => {
   });
   const minRating = document.getElementById('filterMinRating');
   if (minRating) minRating.value = '0';
+  for (const id of ['filterFolder', 'filterAdded']) {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  }
   // Reset all tri-state filters to "All"
   document.querySelectorAll('.tri-filter').forEach(filter => {
     filter.querySelectorAll('.tri-btn').forEach(btn => {
