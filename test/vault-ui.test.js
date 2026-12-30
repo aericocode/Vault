@@ -88,3 +88,18 @@ test('fetch wrapper: other sites and aborted requests do not count as Vault bein
   await assert.rejects(window.fetch('/api/abort'), /aborted/);
   assert.deepStrictEqual(events, []);
 });
+
+test('locking empties the open details window, before it closes, and the player\'s file name', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'player-lib', 'vault-ui.js'), 'utf8').replace(/\r\n/g, '\n');
+  const body = src.slice(src.indexOf('function enterLockedUi'), src.indexOf('/* ── Shared pieces'));
+  const block = body.match(/try \{\n\s+for \(const id of \['modalTitle'[\s\S]*?\} catch \{\}/);
+  assert.ok(block, 'the details window is emptied');
+  const els = { modalTitle: { textContent: 'secret.mp4' }, modalBody: { textContent: 'a note' }, mediaPlayerTitle: { textContent: 'secret.mp4' } };
+  let atClose = null;
+  vm.runInNewContext(block[0], {
+    document: { getElementById: (id) => els[id] || null },
+    closeModal: () => { atClose = Object.values(els).map(e => e.textContent).join(''); },
+  });
+  assert.strictEqual(atClose, '', 'closed once, with nothing left in it to save');
+  assert.ok(body.indexOf(block[0]) < body.indexOf('showLockOverlay()'));
+});

@@ -215,6 +215,17 @@
       if (typeof Library !== 'undefined') Library.clear();
       if (typeof renderResults === 'function') renderResults();
     } catch {}
+    // An open details window holds the file's name, path, notes and description,
+    // and the closed player keeps the last file's name.
+    // Emptied before it closes: closing saves a half-typed note, which a locked
+    // library refuses, and the file's other notes are already gone from this tab.
+    try {
+      for (const id of ['modalTitle', 'modalBody', 'mediaPlayerTitle']) {
+        const el = document.getElementById(id);
+        if (el) el.textContent = '';
+      }
+      if (typeof closeModal === 'function') closeModal();
+    } catch {}
     renderLogo();
     showLockOverlay();
   }
