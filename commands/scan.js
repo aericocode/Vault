@@ -53,7 +53,11 @@ function tryDupeSkip(filepath, filename, mediaType, startTime) {
 
   // Clone the match's analysis (parse stored JSON back into arrays)
   const parse = (s, fb) => { try { return JSON.parse(s) || fb; } catch { return fb; } };
-  const tags = parse(match.tags, []);
+  // The AI's own words, not what the other file shows: its user's tags and
+  // the ones removed from it belong to that file (lib/tag-tidy.js).
+  let tags;
+  try { tags = require('../lib/tag-tidy').aiOf(db.get(), match.id); } catch { tags = parse(match.tags, []); }
+  if (!Array.isArray(tags)) tags = [];
   if (!tags.includes('dupe')) tags.push('dupe');
 
   db.saveMedia({
@@ -538,11 +542,13 @@ async function run(args) {
     console.error(`  Files already running will finish; nothing else will start.\n`);
   };
 
-  // Soft theme-vocabulary grounding: snapshot the library's existing themes
-  // ONCE and feed them to every scan prompt, so new scans reuse established
-  // themes instead of drifting (see config/prompts.js). Best-effort.
+  // Soft vocabulary grounding: snapshot the library's most used themes and
+  // AI tags ONCE and feed them to every scan prompt, so new scans reuse
+  // established names instead of drifting (see config/prompts.js,
+  // lib/tag-tidy.js). Best-effort.
   let themeVocab = [];
-  try { themeVocab = db.distinctCleanThemes(60); } catch {}
+  let tagVocab = [];
+  try { ({ themeVocab, tagVocab } = require('../lib/tag-tidy').vocabNow(db.get())); } catch {}
 
   // Process files in parallel
   const promises = files.map(file =>
@@ -551,7 +557,7 @@ async function run(args) {
 
       let result;
       try {
-        result = await processFile(file, { reprocess, retryErrors, transcribeVideo, themeVocab });
+        result = await processFile(file, { reprocess, retryErrors, transcribeVideo, themeVocab, tagVocab });
       } catch (err) {
         // processFile has no catch of its own, and a throw here would otherwise
         // be swallowed by allSettled and never reach the summary.

@@ -2713,6 +2713,11 @@
         desc: 'Bring your notes, tags, ratings, views, people, studios and groups over from Stash. You see what Vault found before anything is added.',
         control: '<button type="button" class="settings-btn settings-btn-quiet" data-stash-import-open>Import from Stash</button>',
       }) })}
+      ${settingsCardHtml({ title: 'Tags', sfind: 'tagTidy', body: settingsRowHtml({
+        title: 'Tidy up tags',
+        desc: 'Merge tags that mean the same thing, like beach and beaches. Your files are not changed, only their tags in Vault.',
+        control: '<button type="button" class="settings-btn settings-btn-quiet" data-tag-tidy-open>Tidy up tags</button>',
+      }) })}
       ${settingsCardHtml({ title: 'Moved your files?', body: settingsRowHtml({
         title: 'Point Vault at the new place',
         desc: `Quick move swaps one folder for another. Deep search finds renamed and reorganised files.
@@ -3021,6 +3026,10 @@
     // Import from Stash (player-lib/stash-import.js opens its own window)
     document.querySelector('#settingsBody [data-stash-import-open]')?.addEventListener('click', () => {
       if (typeof stashImportOpen === 'function') stashImportOpen();
+    });
+    // Tidy up tags (player-lib/tag-tidy.js opens its own window)
+    document.querySelector('#settingsBody [data-tag-tidy-open]')?.addEventListener('click', () => {
+      if (typeof openTagTidy === 'function') openTagTidy();
     });
 
     document.querySelectorAll('[data-delete-mode]').forEach(btn => {

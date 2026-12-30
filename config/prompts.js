@@ -34,7 +34,11 @@ const DOCUMENT_TYPES = [
 const SENTIMENTS = ['neutral', 'positive', 'negative', 'technical'];
 
 /** Upper bounds on the lists in an answer (enforced by the schema). */
-const LIMITS = { themes: 8, locations: 5, tags: 25, transcribed_text: 15, doc_themes: 8, doc_tags: 20 };
+const LIMITS = { themes: 8, locations: 5, tags: 15, transcribed_text: 15, doc_themes: 8, doc_tags: 20 };
+
+/** How many names of the library's vocabulary a prompt carries at most, and how long one may be. */
+const VOCAB_MAX = 60;
+const VOCAB_NAME_MAX = 40;
 
 // ============================================================================
 // FIELD GUIDANCE
@@ -157,6 +161,31 @@ function _themesHint(themeVocab) {
     : 'Themes like romance, action, comedy, horror, drama, sci-fi, fantasy, slice_of_life, sports. Lowercase.';
 }
 
+/** A vocabulary as prompt text: names only, short ones, a bounded number. */
+function _vocabList(vocab) {
+  if (!Array.isArray(vocab)) return [];
+  const out = [];
+  for (const v of vocab) {
+    if (typeof v !== 'string') continue;
+    // eslint-disable-next-line no-control-regex
+    const s = v.replace(/[\u0000-\u001f\u007f-\u009f"]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!s || s.length > VOCAB_NAME_MAX || out.includes(s)) continue;
+    out.push(s);
+    if (out.length >= VOCAB_MAX) break;
+  }
+  return out;
+}
+
+function _tagsHint(tagVocab) {
+  // The same soft grounding for tags (lib/tag-tidy.js gives the list: the
+  // library's most used AI tags, or a short starter). One idea should have
+  // one name; the model stays free to add what the list does not have.
+  const list = _vocabList(tagVocab);
+  return list.length
+    ? ` Reuse a tag from this list when it clearly fits: ${list.join(', ')}. Add a new tag only when none of them fits. Do not copy the list: only tags that are true for this file.`
+    : '';
+}
+
 /** The field guidance, one line per field. */
 function _fieldGuide(mediaType, options = {}) {
   const withAudio = usesTranscript(options);
@@ -167,7 +196,7 @@ function _fieldGuide(mediaType, options = {}) {
     `- language: ${language}.`,
     `- content_type: one of ${CONTENT_TYPES.join(', ')}.`,
     `- description: brief 1-2 sentence summary of the scene.${withAudio ? ' End it with " Audio: " and a one sentence summary of the transcription.' : ''}`,
-    `- tags: up to ${LIMITS.tags} detailed tags describing the content and theme(s)${withAudio ? ', including key words from the audio translated to English' : ''}.`,
+    `- tags: up to ${LIMITS.tags} short tags for the content and theme(s)${withAudio ? ', including key words from the audio translated to English' : ''}. Each tag is one idea in one to three words, singular, lowercase.${_tagsHint(options.tagVocab)}`,
     `- themes: up to ${LIMITS.themes}. ${_themesHint(options.themeVocab)}`,
     `- locations: up to ${LIMITS.locations} locations seen (e.g. school, home, outdoor, office, city, rural, beach).`,
     '- media_elements, one entry for each:',
@@ -241,7 +270,7 @@ function responseFormat(mediaType, options = {}) {
 /**
  * The compact JSON template for servers without structured output. The
  * guidance for each field is in the prompt's field list, not repeated here.
- * @param {object} options transcription / transcriptionLanguage / themeVocab
+ * @param {object} options transcription / transcriptionLanguage / themeVocab / tagVocab
  */
 function buildJsonSchema(options = {}) {
   const elements = _elements(options).map(f => `"${f.type}": "..."`).join(', ');

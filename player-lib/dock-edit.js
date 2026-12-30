@@ -4,7 +4,9 @@
 
    dock.js paints the pane out of named parts (data-dock-part). This file
    owns the editable ones: Description, Tags, Themes, Places, Collections and
-   Notes. Each part carries the id of the file it was painted for
+   Notes. (Tags are the My tags / AI tags widget of media-tags.js, which
+   saves through /api/media/:id/tags; the chip editor below is for Themes
+   and Places.) Each part carries the id of the file it was painted for
    (data-id), and every save reads that id from the part, never the pane's
    current pick, so an edit always lands on the file it was started on even
    when the pick moves while it saves.
@@ -200,6 +202,12 @@ function dockEditPartHtml(m, key) {
       <button type="button" class="dock-desc-view${d ? '' : ' is-empty'}" data-dock-act="desc-edit"
               title="Click to edit">${d ? escapeHtml(d) : 'Add a description'}</button>
     </section>`;
+  }
+  // Tags: My tags and AI tags, the same widget as the Info panel
+  // (media-tags.js). It draws and saves itself, so this part's markup never
+  // changes for a file and dock.js leaves it in place.
+  if (key === 'tags' && typeof MediaTags !== 'undefined') {
+    return `<section class="dock-mtags" data-dock-part="tags" data-id="${id}">${MediaTags.shell(id, { variant: 'dock' })}</section>`;
   }
   if (DOCK_CHIP_FIELDS[key]) {
     const f = DOCK_CHIP_FIELDS[key];

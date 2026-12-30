@@ -226,6 +226,17 @@
       }
       if (typeof closeModal === 'function') closeModal();
     } catch {}
+    // Tidy up tags and a file's tag lists hold tag names: the window closes and
+    // the lists are dropped. A toast may name a tag too (Undo after a merge).
+    try { if (typeof window.closeTagTidy === 'function') window.closeTagTidy(); } catch {}
+    try { if (typeof MediaTags !== 'undefined' && typeof MediaTags.clear === 'function') MediaTags.clear(); } catch {}
+    try {
+      if (typeof hideUndoToast === 'function') hideUndoToast();
+      const undo = document.getElementById('undoToast');
+      if (undo) { undo.classList.remove('visible'); undo.textContent = ''; }
+      const toast = document.getElementById('toast');
+      if (toast) { toast.classList.remove('active'); toast.textContent = ''; }
+    } catch {}
     renderLogo();
     showLockOverlay();
   }

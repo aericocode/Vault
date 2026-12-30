@@ -95,6 +95,7 @@
   <link rel="stylesheet" href="./css/flow.css">
   <link rel="stylesheet" href="./css/skips.css">
   <link rel="stylesheet" href="./css/stream-tags.css">
+  <link rel="stylesheet" href="./css/media-tags.css">
   <!-- Modern beat bar: glass lane and its settings (body.layout-modern only) -->
   <link rel="stylesheet" href="./css/beatbar-modern.css">
   <!-- In-app alert / confirm / prompt (player-lib/vault-dialogs.js), both looks -->
@@ -107,6 +108,8 @@
   <link rel="stylesheet" href="./css/peoplepack.css">
   <!-- Import from Stash: its window, opened from Settings > Library and files -->
   <link rel="stylesheet" href="./css/stash-import.css">
+  <!-- Tidy up tags: its window, opened from Settings > Library and files and from a file's tags -->
+  <link rel="stylesheet" href="./css/tag-tidy.css">
   <!-- The Activity button in the top bar and its dropdown (player-lib/activity.js) -->
   <link rel="stylesheet" href="./css/activity.css">
 
@@ -652,6 +655,7 @@
   <script src="./player-lib/filter-folder-date.js"></script>
   <script src="./player-lib/notes.js"></script>
   <script src="./player-lib/metadata-edit.js"></script>
+  <script src="./player-lib/media-tags.js"></script>
   <script src="./player-lib/collections.js"></script>
   <!-- Edge auto-scroll while dragging to reorder (pure maths; collection-reorder.js drives it) -->
   <script src="./player-lib/drag-autoscroll.js"></script>
@@ -761,6 +765,8 @@
   <script src="./player-lib/peoplepack.js"></script>
   <!-- Import from Stash: Open, Look, Add (after share-ui.js, whose window it uses; before settings.js) -->
   <script src="./player-lib/stash-import.js"></script>
+  <!-- Tidy up tags: its window (after share-ui.js, whose window it uses; before settings.js) -->
+  <script src="./player-lib/tag-tidy.js"></script>
   <!-- Exit Vault, the last row of Settings > General (settings.js draws the button) -->
   <script src="./player-lib/exit-vault.js"></script>
   <script src="./player-lib/settings.js"></script>

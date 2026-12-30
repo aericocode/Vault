@@ -737,7 +737,7 @@ test('Rescan with AI: for files that scanned fine; asks first, then sends the se
     var showToast = () => {};
     postIdsChunked = async (url, ids, extra) => { __posts.push([url, ids, extra]); return { ok: true, queued: ids.length }; };`);
   await b.run('rescanSelected()');
-  assert.match(b.run('__asked[0]'), /including any you edited by hand/);
+  assert.match(b.run('__asked[0]'), /including a description you edited by hand\. Your own tags stay, and tags you removed stay off\./);
   assert.strictEqual(b.run('__posts.length'), 0, 'a no sends nothing');
   b.run('__yes = true');
   await b.run('rescanSelected()');

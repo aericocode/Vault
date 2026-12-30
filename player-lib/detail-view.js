@@ -191,7 +191,9 @@ function renderDetailPanel(media, opts = {}) {
         <p class="detail-description">${media.description ? escapeHtml(media.description) : empty}</p>
       </div>
     </div>
-    ${chipSection('Tags', 'tags')}
+    ${typeof MediaTags !== 'undefined'
+      ? `<div class="detail-section mpp-sec mt-sec">${MediaTags.html(media, { variant: 'panel' })}</div>`
+      : chipSection('Tags', 'tags')}
     ${chipSection('Themes', 'themes')}
     ${chipSection('Places', 'locations')}
     ${mediaElements.length ? `

@@ -123,9 +123,9 @@ const SHORTCUTS = [
   { ctx: 'typing', keys: [['Shift', 'Enter']], desc: 'New line in a note or the preview pane description' },
   { ctx: 'typing', keys: [['Ctrl', 'Enter']], desc: 'Save a description in the file details' },
   { ctx: 'typing', keys: ['Esc'], desc: 'Cancel the edit' },
-  { ctx: 'typing', keys: [','], desc: 'Add the typed tag (preview pane)' },
-  { ctx: 'typing', keys: ['Up', 'Down'], desc: 'Pick a suggestion (preview pane tags and collections)' },
-  { ctx: 'typing', keys: ['Backspace'], desc: 'Remove the last tag, in an empty tag box (preview pane)' },
+  { ctx: 'typing', keys: [','], desc: 'Add the typed theme or place (preview pane)' },
+  { ctx: 'typing', keys: ['Up', 'Down'], desc: 'Pick a suggestion (Add a tag, and themes, places and collections in the preview pane)' },
+  { ctx: 'typing', keys: ['Backspace'], desc: 'Remove the last theme or place, in an empty box (preview pane)' },
 ];
 
 /* Stream tag keys (stream-tags.js): the keys are the user's own (Settings,

@@ -60,7 +60,7 @@ function refreshInfoSurfaces(media) {
 async function rescanMedia(id, btn) {
   const item = getMediaById(id);
   if (!item) return;
-  // It scanned fine: what it says now is about to be replaced.
+  // It scanned fine: what the AI said is about to be replaced (the user's own tags stay).
   if (!item.processing_error && typeof vaultConfirm === 'function' && !await vaultConfirm(
     `Scan ${item.filename} with AI again?\n\n${RESCAN_REPLACES}\n\nYour notes, stars, ratings and flags are kept.`,
     { title: 'Rescan with AI', okLabel: 'Rescan' })) return;
@@ -78,6 +78,8 @@ async function rescanMedia(id, btn) {
 
     if (data.row) {
       Object.assign(item, data.row);
+      // Its AI tags are new; the user's own tags and the ones they removed stayed.
+      if (typeof MediaTags !== 'undefined') MediaTags.stale(id);
       refreshInfoSurfaces(item);
     }
 
@@ -202,7 +204,8 @@ function _wireKeys(input, onSave) {
 
 /**
  * Inline editor for a simple field section.
- * key: 'description' (textarea) | 'themes'/'tags'/'locations' (csv input)
+ * key: 'description' (textarea) | 'themes'/'locations' (csv input; tags have
+ *      their own editor, media-tags.js)
  *      | 'info' (language/content/quality group)
  */
 function startFieldEdit(btn, id, key) {

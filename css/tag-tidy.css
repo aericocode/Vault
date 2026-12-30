@@ -1,0 +1,140 @@
+/* =========================================================================
+   TIDY UP TAGS (player-lib/tag-tidy.js): its window, opened from
+   Settings > Library and files and from a file's tags. The window sits on
+   the share dialog shell (css/share.css, css/vault.css); this file only adds
+   what is new. Theme colours only (css/variables.css). Tags and cards are
+   rounded rectangles (4 to 6 px), never pills.
+   ========================================================================= */
+
+.share-dlg.tt-dlg { width: min(980px, 96vw); display: flex; flex-direction: column; gap: 12px; }
+:where(body.layout-modern) .share-dlg.tt-dlg { width: min(980px, 100%); }
+.tt-dlg * { min-width: 0; }
+.tt-dlg p, .tt-dlg h4 { margin: 0; }
+.tt-dlg h4 { font-size: 0.95rem; font-weight: 600; color: var(--text-primary); }
+.tt-dlg #ttTitle:focus { outline: none; }
+
+/* A file opened from an example: the window steps aside until the details close. */
+.vault-modal-overlay.tt-peek { display: none; }
+/* The app's toasts (Undo after a merge) show above this window. */
+body.tt-open .undo-toast, body.tt-open #toast { z-index: 9600; }
+
+.tt-small { font-size: 0.8rem; color: var(--text-secondary); }
+.tt-say { font-size: 0.86rem; line-height: 1.5; color: var(--text-secondary); overflow-wrap: anywhere; }
+.tt-say b { color: var(--text-primary); font-weight: 600; }
+.tt-line { font-size: 0.9rem; line-height: 1.5; overflow-wrap: anywhere; }
+.tt-line s { color: var(--text-secondary); }
+.tt-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.tt-push { margin-left: auto; }
+
+.tt-auto {
+  display: flex; gap: 12px; align-items: flex-start; padding: 10px 14px; cursor: pointer;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--bg-primary);
+  font-size: 0.9rem; line-height: 1.5;
+}
+.tt-auto input { width: 18px; height: 18px; margin: 3px 0 0; flex: none; accent-color: var(--accent-native); }
+
+/* Progress and "working" */
+.tt-status { display: flex; flex-direction: column; gap: 6px; }
+.tt-status:empty { display: none; }
+.tt-bar { height: 6px; border-radius: 3px; background: var(--bg-tertiary); overflow: hidden; }
+.tt-bar > i { display: block; height: 100%; background: var(--accent); transition: width 0.3s; }
+.tt-bar-busy > i { animation: tt-busy 1.4s ease-in-out infinite; }
+@keyframes tt-busy { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) {
+  .tt-bar > i { transition: none; }
+  .tt-bar-busy > i { animation: none; width: 100% !important; opacity: 0.5; }
+}
+.tt-body.tt-busy { opacity: 0.6; }
+
+/* Tabs */
+.tt-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--border); }
+.tt-tabs button {
+  font: inherit; font-size: 0.9rem; cursor: pointer; min-height: 38px; padding: 6px 12px;
+  border: 0; border-bottom: 3px solid transparent; border-radius: 6px 6px 0 0;
+  background: none; color: var(--text-secondary);
+}
+.tt-tabs button:hover { color: var(--text-primary); background: var(--tint-06); }
+.tt-tabs button[aria-pressed="true"] { border-bottom-color: var(--accent); color: var(--text-primary); font-weight: 600; }
+.tt-tabs button:focus-visible, .tt-m button:focus-visible, .tt-ex-file:focus-visible, .tt-link:focus-visible {
+  outline: 2px solid var(--accent-hover); outline-offset: -2px;
+}
+
+/* Lists */
+.tt-body { display: flex; flex-direction: column; gap: 10px; }
+.tt-kind { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 10px; }
+.tt-kind:first-child { margin-top: 0; }
+.tt-card { border: 1px solid var(--border); border-radius: 6px; background: var(--bg-primary); padding: 12px 14px; }
+.tt-g { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 20px; align-items: center; }
+.tt-g-main { display: flex; flex-direction: column; gap: 8px; }
+.tt-g-btns { justify-content: flex-end; flex-wrap: nowrap; }
+.tt-empty { padding: 34px 16px; text-align: center; color: var(--text-secondary); display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.tt-empty p { font-size: 0.88rem; line-height: 1.5; }
+.tt-error h4 { color: var(--m-danger-text, var(--danger)); }
+.tt-more { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: center; padding: 4px 0; }
+.tt-more-note { text-align: center; }
+
+/* The tags of a group: click the name to keep it, the small button leaves one out. */
+.tt-mem { display: flex; flex-wrap: wrap; gap: 8px; }
+.tt-m {
+  display: inline-flex; align-items: stretch; max-width: 100%; overflow: hidden;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--bg-tertiary);
+}
+.tt-m button, .tt-m-new {
+  font: inherit; font-size: 0.88rem; color: var(--text-primary); text-align: left;
+  border: 0; border-radius: 0; background: none; min-height: 34px; padding: 4px 10px;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.tt-m button { cursor: pointer; }
+.tt-m button:hover { background: var(--tint-06); }
+.tt-m-name, .tt-m-new { overflow-wrap: anywhere; }
+.tt-n { font-size: 0.78rem; color: var(--text-secondary); flex: none; font-variant-numeric: tabular-nums; font-weight: 400; }
+.tt-m .tt-x { border-left: 1px solid var(--border); color: var(--text-secondary); flex: none; justify-content: center; min-width: 34px; }
+.tt-m .tt-x .vi { width: 14px; height: 14px; }
+.tt-m.tt-keep { border-color: var(--accent); background: var(--accent-bg); }
+.tt-m.tt-keep .tt-m-name, .tt-m.tt-keep .tt-m-new { font-weight: 600; }
+.tt-m.tt-out { background: none; border-style: dashed; }
+.tt-m.tt-out .tt-m-name { color: var(--text-secondary); text-decoration: line-through; }
+
+.tt-link { font-size: 0.86rem; min-height: 28px; }
+.tt-name { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0; }
+.tt-input {
+  font: inherit; font-size: 0.9rem; color: var(--text-primary); background: var(--bg-secondary);
+  border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; min-height: 36px; width: 210px; max-width: 100%;
+}
+.tt-input:focus { outline: none; border-color: var(--accent-hover); }
+.tt-input::placeholder { color: var(--text-muted); }
+
+/* Example files of an "often used together" group */
+.tt-ex { display: flex; flex-direction: column; gap: 6px; }
+.tt-ex-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 10px; }
+.tt-ex-file {
+  font: inherit; font-size: 0.8rem; color: var(--text-secondary); text-align: left; cursor: pointer;
+  display: flex; align-items: center; gap: 8px; padding: 3px; border: 1px solid transparent; border-radius: 6px; background: none;
+}
+.tt-ex-file:hover { border-color: var(--border); background: var(--tint-06); color: var(--text-primary); }
+.tt-ex-pic { width: 58px; height: 36px; flex: none; border-radius: 4px; overflow: hidden; background: var(--bg-tertiary); display: block; }
+.tt-ex-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tt-ex-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* All tags */
+.tt-q { width: 300px; }
+.tt-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 4px 14px; margin-top: 10px; }
+.tt-list label { display: flex; gap: 9px; align-items: center; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 0.88rem; min-height: 34px; }
+.tt-list label:hover { background: var(--tint-06); }
+.tt-list input { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--accent-native); }
+.tt-list-name { overflow-wrap: anywhere; }
+.tt-list .tt-small { margin-left: auto; flex: none; font-variant-numeric: tabular-nums; }
+.tt-merged-into { margin-top: 10px; }
+/* The ticked tags, above the list: a search hides rows, never a tick. */
+.tt-picked { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+[data-tt-picked]:empty { display: none; }
+.tt-merged-into b { color: var(--text-primary); }
+
+@media (max-width: 620px) {
+  .tt-g { grid-template-columns: minmax(0, 1fr); }
+  .tt-g-btns { justify-content: flex-start; flex-wrap: wrap; }
+  .tt-push { margin-left: 0; }
+  .tt-q, .tt-input { width: 100%; }
+  .tt-m button, .tt-m-new, .tt-tabs button, .tt-list label { min-height: 44px; }
+  .tt-m .tt-x { min-width: 44px; }
+}

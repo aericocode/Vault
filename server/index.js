@@ -1359,7 +1359,14 @@ app.get('/api/dbinfo', (req, res) => {
 app.post('/api/media/:id/metadata', (req, res) => {
   const id = parseId(req.params.id);
   if (!id) return res.status(400).json({ error: 'bad id' });
-  const ok = db.setAiFields(id, req.body || {});
+  let ok;
+  try {
+    ok = db.setAiFields(id, req.body || {});
+  } catch (err) {
+    // Tags refused in plain words (too many of the user's own on one file).
+    if (err && err.status === 400) return res.status(400).json({ error: err.message, code: err.code });
+    throw err;
+  }
   if (!ok) return res.status(400).json({ error: 'no valid fields or row not found' });
   embeddings.invalidateCache(); // edited text should re-rank in semantic search
   res.json(db.getById(id));
@@ -3350,7 +3357,7 @@ app.post('/api/media/:id/rescan', async (req, res) => {
     }
     const result = await aiSlots.runScan({ mediaId: id, scan: true, vision, signal: cut.signal }, () => processFile(
       { path: row.filepath, name: row.filename, mediaType: row.media_type },
-      { reprocess: true, retryErrors: true }
+      { reprocess: true, retryErrors: true, ...require('../lib/tag-tidy').scanVocab(db.get()) }
     ));
 
     embeddings.invalidateCache();
@@ -4265,6 +4272,9 @@ app.use('/api', require('./stash-routes').buildRouter({ spawnPicker, pickCancel:
 //    from the library's tags — see lib/stream-tags.js) ─────────────────────
 app.use('/api', require('./stream-tags-routes').buildRouter());
 
+// ── Tag clean-up: merges, kept apart, a file's own and AI tags (lib/tag-tidy.js)
+app.use('/api', require('./tags-routes').buildRouter());
+
 // ── Subtitles (whisper transcription + OPUS-MT translation — lib/subtitles/)
 app.use('/api', require('./subtitle-routes').buildRouter());
 
@@ -4941,6 +4951,13 @@ function start(args = process.argv.slice(2)) {
     require('../lib/start-jobs').wireSelfHeal({
       settle, onChange: (cb) => vault.onChange(cb), isLocked: () => vault.isLocked(),
       run: (opts) => require('../lib/self-heal').run(opts),
+    });
+
+    // Tag clean-up (lib/tag-tidy.js): finish a merge a restart or a lock cut
+    // short, and tidy the spellings of a library that never had it. Only here,
+    // after the server listens, and in the quiet start like the jobs above.
+    require('../lib/start-jobs').wireTagTidy({
+      settle, onChange: (cb) => vault.onChange(cb), isLocked: () => vault.isLocked(),
     });
 
     // Missing marks outside watched folders (a drive plugged back in, files

@@ -506,7 +506,7 @@ const SEL_ACTIONS = [
   // Files that scanned fine, again from scratch (a better model, vague tags).
   { id: 'rescan', group: 'library', bar: 'Rescan with AI', emoji: '✨', icon: 'spark', cls: 'sel-rescan',
     n: (c) => c.rescannable,
-    title: (c) => `Scan ${selFiles(c.rescannable)} with AI again and replace their tags and descriptions`,
+    title: (c) => `Scan ${selFiles(c.rescannable)} with AI again and replace their AI tags and descriptions. Your own tags stay`,
     visible: (c) => c.rescannable > 0 && c.count > c.retryable && !(typeof window !== 'undefined' && window.vaultAiScan && window.vaultAiScan.isOff()),
     run: () => rescanSelected() },
   // Force refresh: read the errored files again and remake their thumbnails,
@@ -1193,7 +1193,7 @@ async function rescanFilteredTargets() {
 }
 
 // What a rescan of a file that scanned fine costs (also metadata-edit.js rescanMedia).
-const RESCAN_REPLACES = 'New tags and descriptions replace the current ones, including any you edited by hand.';
+const RESCAN_REPLACES = 'New AI tags and descriptions replace the current ones, including a description you edited by hand. Your own tags stay, and tags you removed stay off.';
 
 let _rescanBtnSeq = 0;
 

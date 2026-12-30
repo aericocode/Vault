@@ -1,0 +1,163 @@
+/* =========================================================================
+   MEDIA TAGS - a file's tags as two groups, "My tags" and "AI tags"
+   (player-lib/media-tags.js). Shown in the Info panel's Details tab (the
+   library's details window and the player's side panel) and in the preview
+   pane. Colors come from the theme's own variables, so every theme, light
+   and dark, is covered. Corners are 4 to 6 px, never pills.
+   ========================================================================= */
+
+.mt {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.mt[aria-busy="true"] .mt-tag,
+.mt[aria-busy="true"] .mt-menu-item { cursor: progress; }
+.mt-group { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+
+/* The group's label: the surface's own label look, with a link at its end. */
+.mt .mt-lbl {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0;
+  min-height: 1.5rem;
+}
+
+.mt-link {
+  flex: none;
+  padding: 0.15rem 0.3rem;
+  background: none;
+  border: none;
+  border-radius: 4px;
+  color: var(--accent-text);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+}
+.mt-link:hover { text-decoration: underline; }
+
+.mt-tags { display: flex; flex-wrap: wrap; gap: 0.35rem; min-width: 0; }
+
+.mt-tag {
+  display: inline-block;
+  max-width: 100%;
+  margin: 0;
+  padding: 0.25rem 0.55rem;
+  background: var(--tag-bg);
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.8rem;
+  line-height: 1.3;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.mt-tag-own { background: var(--accent-bg); border-color: var(--accent-text); }
+.mt-tag-gone { background: none; border: 1px dashed var(--border); color: var(--text-secondary); }
+.mt-tag-wait { cursor: default; color: var(--text-secondary); }
+button.mt-tag:hover { background: var(--bg-hover); }
+button.mt-tag-own:hover { background: var(--accent-bg); border-color: var(--text-primary); }
+.mt-tag.is-open { border-color: var(--text-primary); }
+
+.mt-link:focus-visible,
+.mt-tag:focus-visible,
+.mt-menu-item:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 1px;
+}
+
+.mt-note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.mt-note b { color: var(--text-primary); font-weight: 600; }
+.mt-warn { color: var(--warning-text, var(--text-primary)); }
+.mt-none { font-size: 0.8rem; }
+
+/* A tag's menu, under its group. */
+.mt-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.mt-menu .mt-note { padding: 0.2rem 0.5rem 0.3rem; }
+.mt-menu-item {
+  padding: 0.4rem 0.5rem;
+  background: none;
+  border: none;
+  border-radius: 4px;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.85rem;
+  text-align: left;
+  cursor: pointer;
+}
+.mt-menu-item:hover { background: var(--bg-hover); }
+
+/* Add a tag: the box and what it offers. */
+.mt-add { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mt-input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 0.4rem 0.55rem;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.85rem;
+}
+.mt-input::placeholder { color: var(--text-muted); }
+.mt-input:focus { outline: none; border-color: var(--accent-text); }
+.mt-sug {
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.mt-sug[hidden] { display: none; }
+.mt-sug-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: 4px;
+  font-size: 0.85rem;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.mt-sug-item:hover,
+.mt-sug-item.is-active { background: var(--bg-hover); }
+.mt-sug-item.is-active { box-shadow: inset 2px 0 0 var(--accent-text); }
+.mt-sug-text { min-width: 0; overflow-wrap: anywhere; }
+.mt-sug-note { flex: none; max-width: 60%; color: var(--text-secondary); font-size: 0.75rem; text-align: right; overflow-wrap: anywhere; }
+.mt-sug-none { padding: 0.35rem 0.5rem; color: var(--text-secondary); font-size: 0.8rem; }
+
+.mt-gone { display: flex; flex-direction: column; gap: 0.4rem; }
+
+/* Phones: fingers need more to hit. */
+@media (max-width: 620px) {
+  .mt-tag { padding: 0.4rem 0.65rem; }
+  .mt-link { padding: 0.4rem 0.4rem; }
+  .mt-menu-item, .mt-sug-item { padding: 0.6rem 0.55rem; }
+  .mt .mt-input.m-field, .mt .mt-input { font-size: 16px; }   /* no zoom on focus */
+}

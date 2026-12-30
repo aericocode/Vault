@@ -127,6 +127,11 @@ const SETTINGS_INDEX = [
     desc: 'Bring your notes, tags, ratings, views, people, studios and groups over from Stash.',
     keywords: ['stash', 'stashapp', 'import', 'move', 'switch', 'migrate', 'transfer', 'tags', 'performers',
       'studios', 'ratings', 'o counter', 'groups', 'movies', 'saved filters', 'backup', 'sqlite'] },
+  // Tidy up tags (player-lib/tag-tidy.js)
+  { page: 'library', id: 'tagTidy', label: 'Tidy up tags',
+    desc: 'Merge tags that mean the same thing, like beach and beaches.',
+    keywords: ['tags', 'tidy', 'clean up', 'cleanup', 'merge', 'duplicate tags', 'spelling', 'plural', 'rename tag',
+      'same tag', 'consistent'] },
   { page: 'library', id: 'mig-prefix', label: 'Quick move',
     desc: 'Moved your files to a new drive or folder? Change the start of their paths, no rescan.',
     keywords: ['relink', 'move', 'moved', 'migrate', 'drive', 'path', 'prefix', 'moved your files'] },
