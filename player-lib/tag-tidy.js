@@ -27,6 +27,7 @@ const TT_NAME_MAX = 100;     // the server's cap for one tag
 const TT_PICK_MAX = 50;      // the server's cap for one merge
 const TT_POLL_MS = 1200;
 const TT_JOB_MS = 600;
+const TT_SLOW_MS = 1500;     // work that ends sooner than this shows nothing
 
 /* ── Small pieces ──────────────────────────────────────────────────────── */
 
@@ -182,7 +183,7 @@ function ttReviewHtml(st) {
     if (!list.length) continue;
     const mergeable = groups.filter(g => g.kind === k && ttGoing(g, st.ui[g.id]).length);
     h += `<div class="tt-kind"><h4>${TT_KINDS[k][0]}</h4><span class="tt-small">${TT_KINDS[k][1]}</span>`
-      + (k === 'spelling' && mergeable.length > 1 ? `<button type="button" class="vault-btn tt-push" data-tt="mergeAll" data-k="mergeAll">Merge all ${ttNum(mergeable.length)}</button>` : '')
+      + (mergeable.length > 1 ? `<button type="button" class="vault-btn tt-push" data-tt="mergeAll" data-kind="${k}" data-k="mergeAll|${k}">Merge all ${ttNum(mergeable.length)}</button>` : '')
       + '</div>';
     h += list.map(g => ttGroupHtml(g, st.ui[g.id])).join('');
   }
@@ -305,7 +306,11 @@ function ttTabsHtml(st) {
     + `${st.data ? ` <span class="tt-small">${ttNum(counts[k])}</span>` : ''}</button>`).join('');
 }
 
-/** The line under the checkbox while something runs: a merge, a split, or the count of the tags. */
+/**
+ * What is running: a merge, a split, or the count of the tags. ttDraw shows it
+ * over the bottom edge of the window, and only when the work takes a while, so
+ * nothing on the page moves for it.
+ */
 function ttStatusHtml(st) {
   const d = st.data || {};
   let text = '';
@@ -314,9 +319,10 @@ function ttStatusHtml(st) {
     const what = st.job.kind === 'split' ? 'Splitting' : st.job.kind === 'spelling' ? 'Merging spelling differences' : 'Merging';
     p = st.job;
     text = Number(p.total) > 0 ? `${what}. ${ttNum(p.done)} of ${ttNum(p.total)} files checked.` : `${what}.`;
-  } else if (st.busy) {
-    text = 'Working.';
-  } else if (d.state === 'working') {
+  } else if (st.batch) {
+    p = st.batch;
+    text = `Merging. ${ttNum(p.done)} of ${ttNum(p.total)} groups done.`;
+  } else if (!st.busy && d.state === 'working') {
     p = d.progress || null;
     text = p && Number(p.total) > 0
       ? `Vault is going through your tags. ${ttNum(p.done)} of ${ttNum(p.total)} files checked. The list may be a little behind.`
@@ -346,9 +352,9 @@ function ttShellHtml(st) {
     </div>
     <label class="tt-auto"><input type="checkbox" data-tt-auto data-k="auto"${st.data && st.data.autoSpelling === false ? '' : ' checked'}${st.data ? '' : ' disabled'}>
       <span>Merge spelling differences automatically<br><span class="tt-small">Like beach and beaches, or close up and close-up. Tags with different words always wait here for you.</span></span></label>
-    <div class="tt-status" data-tt-status aria-live="polite">${ttStatusHtml(st)}</div>
     <div class="tt-tabs" data-tt-tabs>${ttTabsHtml(st)}</div>
-    <div class="tt-body" data-tt-body>${ttBodyHtml(st)}</div>`;
+    <div class="tt-body" data-tt-body>${ttBodyHtml(st)}</div>
+    <div class="tt-status" data-tt-status aria-live="polite"></div>`;
 }
 
 function ttNewState() {
@@ -500,7 +506,18 @@ function ttDraw(st, part) {
   }
 
   const status = m.q('[data-tt-status]');
-  if (status) status.innerHTML = ttStatusHtml(st);
+  if (status) {
+    let html = ttStatusHtml(st);
+    if (!html) {
+      clearTimeout(st.slowTimer);
+      st.slowSince = null;
+    } else if (st.slowSince == null) {
+      st.slowSince = Date.now();
+      st.slowTimer = setTimeout(() => ttDraw(st, 'status'), TT_SLOW_MS);
+      html = '';
+    } else if (Date.now() - st.slowSince < TT_SLOW_MS - 20) html = '';
+    status.innerHTML = html ? `<div class="tt-status-box">${html}</div>` : '';
+  }
   if (part !== 'status') {
     tabs.innerHTML = ttTabsHtml(st);
     body.innerHTML = ttBodyHtml(st);
@@ -543,6 +560,7 @@ function ttDraw(st, part) {
 function ttClose(st) {
   clearTimeout(st.timer);
   clearTimeout(st.qTimer);
+  clearTimeout(st.slowTimer);
   if (st.m && !st.m.closed) st.m.close();
   if (_ttOpen === st) _ttOpen = null;
   document.body.classList.remove('tt-open');
@@ -721,6 +739,7 @@ async function ttBusy(st, fn) {
   catch (err) { ok = false; ttFail(err, st); }
   st.busy = false;
   st.job = null;
+  st.batch = null;
   return ok;
 }
 
@@ -733,8 +752,16 @@ async function ttMerge(st, jobs, message) {
   const kept = [];
   let made = 0;
   const ok = await ttBusy(st, async (tick) => {
-    for (const j of jobs) {
-      const r = await ttApi('POST', '/api/tags/merge', { tags: [j.keep, ...j.from], keep: j.keep });
+    for (const [i, j] of jobs.entries()) {
+      if (jobs.length > 1) { st.batch = { done: i, total: jobs.length }; ttDraw(st, 'status'); }
+      let r;
+      try { r = await ttApi('POST', '/api/tags/merge', { tags: [j.keep, ...j.from], keep: j.keep }); }
+      catch (err) {
+        // Groups can share tags: an earlier merge of this run may have done this one already.
+        if (jobs.length < 2 || !made || err.code !== 'NOTHING_TO_MERGE') throw err;
+        st.hidden[j.gid] = true;
+        continue;
+      }
       made++;
       if (r.undo) tokens.push(r.undo);
       kept.push(typeof r.keep === 'string' && r.keep ? r.keep : j.keep);
@@ -857,8 +884,16 @@ function ttWire(st) {
       return ttMerge(st, [job], (kept) => `Merged ${job.from.length === 1 ? '1 tag' : `${ttNum(job.from.length)} tags`} into ${kept[0] || job.keep}`);
     }
     if (a === 'mergeAll') {
-      const jobs = ttAllGroups(st).filter(x => x.kind === 'spelling').map(x => ttJobOf(st, x)).filter(j => j.from.length);
-      if (!jobs.length) return undefined;
+      const kind = b.dataset.kind;
+      const find = () => ttAllGroups(st).filter(x => x.kind === kind).map(x => ttJobOf(st, x)).filter(j => j.from.length);
+      if (kind === 'together' && typeof vaultConfirm === 'function') {
+        const n = find().length;
+        if (!await vaultConfirm(
+          `These tags may mean different things. Groups that share a tag end up as one tag.\n\nYou can undo this right after.`,
+          { title: `Merge all ${ttNum(n)} groups?`, okLabel: 'Merge all' })) return undefined;
+      }
+      const jobs = find();
+      if (!jobs.length || st.busy) return undefined;
       return ttMerge(st, jobs, (kept) => `Merged ${kept.length === 1 ? '1 group' : `${ttNum(kept.length)} groups`}`);
     }
     if (a === 'apart' && g) {

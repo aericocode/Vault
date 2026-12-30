@@ -137,7 +137,10 @@ test('To review: the kinds in order with the mockup\'s words, Merge all for spel
   assert.match(h, /Look them over, then merge them one by one or all at once\./);
   assert.match(h, /Different words that look like one tag\. A quick look is enough\./);
   assert.match(h, /Vault never merges these unless you say so\./);
-  assert.match(h, /data-tt="mergeAll"[^>]*>Merge all 2<\/button>/);
+  assert.match(h, /data-tt="mergeAll" data-kind="spelling"[^>]*>Merge all 2<\/button>/);
+  // Every kind with more than one group has the button.
+  const twice = TT.ttReviewHtml(stateWith([...groups, group({ id: 'n2' }), { ...groups[3], id: 't2' }]));
+  for (const k of ['spelling', 'same', 'together']) assert.match(twice, new RegExp(`data-kind="${k}"[^>]*>Merge all 2</button>`));
   // "together": Merge is not the main button, it says how many files have both, and shows up to 4 files.
   const card = h.slice(h.indexOf('data-group="t1"'));
   assert.match(card, /class="vault-btn" data-tt="merge"/);
@@ -189,7 +192,11 @@ test('states: loading, working with progress, empty, no tags, error and locked',
   assert.match(s, /Merging\. 500 of 1,000 files checked\./);
   assert.match(s, /aria-valuenow="50"/);
   assert.match(TT.ttStatusHtml(stateWith([], { busy: true, job: { running: true, kind: 'split', done: 1, total: 4 } })), /Splitting\./);
-  assert.match(TT.ttStatusHtml(stateWith([], { busy: true })), /Working\./);
+  assert.strictEqual(TT.ttStatusHtml(stateWith([], { busy: true })), '', 'a quick change says nothing');
+  assert.match(TT.ttStatusHtml(stateWith([], { busy: true, batch: { done: 3, total: 52 } })), /Merging\. 3 of 52 groups done\./);
+  // It comes after the list, so it never pushes the tabs or the list down.
+  const shell = TT.ttShellHtml(stateWith([group()]));
+  assert.ok(shell.indexOf('data-tt-status') > shell.indexOf('data-tt-body'));
   assert.strictEqual(TT.ttStatusHtml(stateWith([group()])), '');
 
   assert.match(TT.ttReviewHtml(stateWith([])), /<h4>All tidy<\/h4><p>New look-alikes will show up here after a scan\.<\/p>/);

@@ -33,9 +33,12 @@ body.tt-open .undo-toast, body.tt-open #toast { z-index: 9600; }
 }
 .tt-auto input { width: 18px; height: 18px; margin: 3px 0 0; flex: none; accent-color: var(--accent-native); }
 
-/* Progress and "working" */
-.tt-status { display: flex; flex-direction: column; gap: 6px; }
-.tt-status:empty { display: none; }
+/* Progress of long work: laid over the bottom edge of the window, so nothing moves when it comes or goes. */
+.tt-status { position: sticky; bottom: 0; height: 0; margin-top: -12px; z-index: 2; }
+.tt-status-box {
+  position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 6px;
+  padding: 10px 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-secondary);
+}
 .tt-bar { height: 6px; border-radius: 3px; background: var(--bg-tertiary); overflow: hidden; }
 .tt-bar > i { display: block; height: 100%; background: var(--accent); transition: width 0.3s; }
 .tt-bar-busy > i { animation: tt-busy 1.4s ease-in-out infinite; }
@@ -44,7 +47,7 @@ body.tt-open .undo-toast, body.tt-open #toast { z-index: 9600; }
   .tt-bar > i { transition: none; }
   .tt-bar-busy > i { animation: none; width: 100% !important; opacity: 0.5; }
 }
-.tt-body.tt-busy { opacity: 0.6; }
+.tt-body.tt-busy { opacity: 0.6; transition: opacity 0.2s 0.6s; }   /* only fades when it takes a while */
 
 /* Tabs */
 .tt-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--border); }
